@@ -257,6 +257,23 @@ R-02 保持准备态，M4 / G4 的法务前置继续挂起，但不会误报达�
 - 禁止措辞仍有效：不得写「公共 DHT 已发布」「公网可发现」「FR-25 公网侧已验证」「R-02 已关闭」；
   开启闸门 ≠ 已有公网可达性结论。
 
+### 决定 7 执行结果（2026-11-28 23:17，如实记录）
+
+- **DHT 闸门已开启并验证生效**：本地配置 `announce_public=true` + 配额 4/min、200/日；
+  用当前源码重建 daemon（旧二进制缺闸门字段），`/health.dht.public_announce` 显示
+  `enabled=true / killed=false / sent=8 / refused=0`，审计有放行记录。
+  `status=token_unavailable`（对端未签 token，`announce_peer` 未真正落地）。
+  证据 `tests/ARCHIVE/evidence/dht-gate-open-20261128/health-snapshot.json`。
+- **公网双轨发布已启动但作废（VOID，证据为空）**：2026-11-28 13:50Z 起执行，
+  前置四步全过；但探针工具两处缺陷（每 key 重跑完整收敛 + 输出全缓冲）导致运行 87 分钟、
+  超判据 `wall_clock_cap_s=900` 5.8 倍，agent 主动终止后 `r02-live.json` / stderr 均为 0 字节，
+  **逐包证据全部丢失**。已发出的公网包不可撤回，但不据此得出任何结论。
+  作废声明见 `tests/ARCHIVE/evidence/r02-operational-rate-20261128T135022Z/VOID-STATEMENT.md`。
+- **状态回退**：`r02_operational_rate_review.status` 保持 `prepared`，R-02 仍准备态；
+  不判 pass、不报成功率 / 可达率、不回填 spikes 结论字段。
+- **下一步（未执行）**：修复探针（强制 wall clock cap + 流式落盘 + 收敛复用），
+  以新判据（新时间戳 + 新 sha）重新预注册后再采样；L2 书面意见仍缺，R-11 未关闭。
+
 ---
 
 ## 附：以后我提决定时固定用这个格式

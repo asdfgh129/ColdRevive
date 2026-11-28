@@ -1,0 +1,67 @@
+{
+  "captured_at": "2026-11-28T13:53:47.726600+00:00",
+  "gate_config": {
+    "announce_public": true,
+    "max_per_min": 4,
+    "daily_cap": 200
+  },
+  "health_dht": {
+    "enabled": true,
+    "status": "token_unavailable",
+    "last_cycle_status": "token_unavailable",
+    "local_addr": "0.0.0.0:56363",
+    "bootstrap": [
+      "router.bittorrent.com:6881",
+      "dht.transmissionbt.com:6881",
+      "router.utorrent.com:6881"
+    ],
+    "seeds": 1,
+    "attempts": 4,
+    "verified": 0,
+    "no_token": 2,
+    "failed": 4,
+    "cycles": 1,
+    "requests": 6,
+    "discovered": 0,
+    "resource_skipped": 0,
+    "last_cycle_at_ms": 1795874005311,
+    "last_error": "announce_peer: DHT 查询超时 2000 ms（announce_peer）",
+    "public_announce": {
+      "enabled": true,
+      "killed": false,
+      "sent": 4,
+      "refused": 0,
+      "last_refusal": null,
+      "audit": [
+        {
+          "at": 1795874009,
+          "info_hash": "4089abe229c699aaf35e363bc6ad05948e96b1ef",
+          "refused": null,
+          "action": null
+        },
+        {
+          "at": 1795874010,
+          "info_hash": "4089abe229c699aaf35e363bc6ad05948e96b1ef",
+          "refused": null,
+          "action": null
+        },
+        {
+          "at": 1795874012,
+          "info_hash": "4089abe229c699aaf35e363bc6ad05948e96b1ef",
+          "refused": null,
+          "action": null
+        },
+        {
+          "at": 1795874012,
+          "info_hash": "4089abe229c699aaf35e363bc6ad05948e96b1ef",
+          "refused": null,
+          "action": null
+        }
+      ],
+      "note": "公共宣告授权闸门：默认关闭，开启后仍受每分钟/每日配额约束"
+    },
+    "note": "本地 Mainline DHT 宣告；不代表公网可发现，不改 S3/S6 判据"
+  },
+  "authorization": "DOC-35 decision 6+7",
+  "note": "闸门已开并放行4次公共宣告；status=token_unavailable 表示对端未签发 token，announce_peer 未真正落地；不代表公网可发现"
+}

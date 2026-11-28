@@ -1,3 +1,13 @@
+## [2.4.167] - 2026-11-28 — R-02 执行：闸门已开 + 公网发布作废（证据为空）
+
+> DHT 闸门已用当前源码重建 daemon 并确认生效：`/health.dht.public_announce`
+> `enabled=true / sent=8 / refused=0`，`status=token_unavailable`（对端未签 token）。
+> 公网双轨发布执行作废：前置四步全过，但探针两处缺陷（每 key 重跑收敛 + 输出全缓冲）
+> 导致运行 87 分钟、超判据 900 s 上限 5.8 倍，终止后结果文件 0 字节、逐包证据全丢。
+> 已发公网包不可撤回但不据此下结论；R-02 仍准备态，不判 pass、不报成功率 / 可达率。
+> 证据 `tests/ARCHIVE/evidence/r02-operational-rate-20261128T135022Z/VOID-STATEMENT.md`
+> 与 `dht-gate-open-20261128/health-snapshot.json`。门禁机器字段全部原样。
+
 ## [2.4.166] - 2026-11-28 — R-02 公网授权落签（决定 6 授权动作 / 7 选 C + 立即开闸门）
 
 > 纯文档授权落签：不动代码、不动门禁、不动判据、未发任何公网包。

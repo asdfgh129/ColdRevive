@@ -9,3 +9,8 @@ regression-full-20261127-v159.log -text
 regression-full-20261127-v160.log -text
 regression-full-20261128-v162.log -text
 regression-full-20261128-v163.log -text
+
+# R-02 DHT gate open evidence (2026-11-28)
+dht-gate-open-20261128/health-snapshot.json -text
+
+tests/ARCHIVE/evidence/r02-operational-rate-20261128T135022Z/* -text

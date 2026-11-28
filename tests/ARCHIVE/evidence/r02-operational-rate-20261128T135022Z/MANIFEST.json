@@ -1,0 +1,16 @@
+{
+  "schema": "coldrevive.r02.evidence-manifest/v1",
+  "created_at": "2026-11-28T15:17:27.216902+00:00",
+  "criteria_sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a",
+  "bootstrap_sha256": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+  "binary_sha256": "44d8c65075b643d669c24b4220d30473bd5957964a20f316ab544fe1c5977335",
+  "git_commit": "633436cb5ff6d4db568cd56897a8d2d59d4ef9d1",
+  "files": {
+    "r02-live.json": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "r02-live.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "verdict": "VOID_NO_EVIDENCE",
+  "void_reason": "wall clock 87min > criteria cap 900s; probe output buffered and lost on termination; two result files are 0 bytes",
+  "no_auto_pass": true,
+  "spikes_status_after": "prepared"
+}
