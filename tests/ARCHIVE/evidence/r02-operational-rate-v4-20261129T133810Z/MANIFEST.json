@@ -1,0 +1,40 @@
+{
+  "schema": "coldrevive.r02.evidence-manifest/v2",
+  "created_at": "2026-11-29T13:49:25.594532+00:00",
+  "started_at": "2026-11-29T13:38:10.805336+00:00",
+  "finished_at": "2026-11-29T13:49:25.585805+00:00",
+  "criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+  "criteria_version": "r02-operational-rate-v4",
+  "wall_clock_cap_s": 900.0,
+  "key_count": 24,
+  "max_protocol_ratio": 0.5,
+  "min_success_samples": 3,
+  "bootstrap_sha256": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+  "bootstrap_capture_time": "2026-11-28T13:03:50.597145+00:00",
+  "binary_sha256": "5c20b4eedc41430f7aa88236172f0c367bfdafe3972d7af9462ad5c32a1c634e",
+  "git_commit": "fa63da6211f2257f2430a5a5a70b87d7a181465c",
+  "outer_timeout_s": 930.0,
+  "outer_timed_out": false,
+  "probe_exit": 0,
+  "per_key_lines": 24,
+  "raw_packet_lines": 815,
+  "evidence_streams": [
+    "per_key.jsonl",
+    "raw_packets.jsonl",
+    "summary.json",
+    "criteria.toml",
+    "bootstrap.targets.json"
+  ],
+  "probe_verdict": "inconclusive_probe_capability",
+  "run_statement_sha256": "a8bca7d3e81f241b3d4012f866fd3b94188f4ad42bb8b4b6f51f0fa8a3871258",
+  "files": {
+    "bootstrap.targets.json": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+    "criteria.toml": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+    "per_key.jsonl": "533cbe0486a99ca0780e9f92aa656da7d71506380cf092b24b01a5163894d88d",
+    "probe.stderr.txt": "ddf7fcb070f4a939958f845e927448774356eea1241474828896d2cb0799e9f4",
+    "probe.stdout.txt": "aa1729b243a0a0f5748f5b62d3bce1e13bc5c38f497be6831b1155a6c22a9483",
+    "RUN-STATEMENT.md": "a8bca7d3e81f241b3d4012f866fd3b94188f4ad42bb8b4b6f51f0fa8a3871258",
+    "raw_packets.jsonl": "80b909676eb264cb53e31b26d40fa23a3c591d5c5276075488c31d161e269003",
+    "summary.json": "aa1729b243a0a0f5748f5b62d3bce1e13bc5c38f497be6831b1155a6c22a9483"
+  }
+}

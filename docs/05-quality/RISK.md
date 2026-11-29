@@ -67,7 +67,10 @@ updated: 2026-11-29
 **v4 已于 2026-11-29 21:35:09+08:00 预注册**（sha `0ec153f8…`，24 key，
 `max_protocol_ratio=0.50` / `min_success_samples=3`）；根因是 `0x44` 源轨的距离判据用
 fileID 而 v3 误用 keyword-key 目标，v4 改为两轨各自收敛并加 PUBLISH_RES 回显校验。
-采样前校验通过但尚未发公网包；R-02 仍开放。
+2026-11-29 21:38 已执行 24/24 key / 674.74 s，但第一桶 22/24、成功桶 0，
+  预注册能力门槛未达，工具 verdict `inconclusive_probe_capability`；**R-02 仍开放**，
+  既不判 pass，也不把静默解释为索引层拒绝。证据见
+  [v4 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v4-20261129T133810Z/RUN-STATEMENT.md)。
 
 **前置条件失败不是一个桶（2026-11-10 P4 实测补充）**：若实验执行环境本身过滤公网
 高位 UDP（出站或回程），整次实验应判 `inconclusive_environment_blocked` 并整批作废，
