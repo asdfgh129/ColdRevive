@@ -2794,7 +2794,7 @@
     "criteria_chain": [
       { "version": "r02-operational-rate-v1", "sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a", "outcome": "VOID_NO_EVIDENCE" },
       { "version": "r02-operational-rate-v2", "sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03", "outcome": "inconclusive_wall_clock_cap, 41/64 keys, evidence complete" },
-      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "prepared before sampling" }
+      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict pending" }
     ],
     "previous_criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
     "previous_run": {
@@ -2828,7 +2828,7 @@
       "bootstrap_absolute_path_normalized": "2026-11-29 pre-sampling fix: wrapper resolves --bootstrap to absolute path before spawning probe with cwd=tests/spikes/s2",
       "criteria_version_bound": "2026-11-29 19:19 pre-v3-sampling fix: TOML version parsed and passed to probe; summary/MANIFEST carry v3 instead of hardcoded v2"
     },
-    "last_run": {
+    "v2_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
       "criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
       "git_commit": "f57ab1b7e2c4215f2eefc2471535b03d13172004",
@@ -2847,6 +2847,31 @@
       "counts_toward_r02_pass": false,
       "human_verdict_recorded": false,
       "note": "超时标注，不判 pass；逐 key / 逐包证据已 fsync 归档；status 保持 prepared，门禁字段未动"
+    },
+    "last_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v3-20261129T112154Z",
+      "criteria_version": "r02-operational-rate-v3",
+      "criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+      "git_commit": "fd29f6653596cf8a422d9f3e12f345a14e38a248",
+      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+      "probe_verdict": "no_rejection_warning",
+      "completed_keys": 32,
+      "key_count": 32,
+      "wall_clock_elapsed_s": 741.2224212,
+      "wall_clock_cap_reached": false,
+      "per_key_lines": 32,
+      "raw_packet_lines": 681,
+      "bucket_counts": {
+        "protocol_unparseable": 29,
+        "index_rejected": 3,
+        "success": 0
+      },
+      "reject_ratio": 0.09375,
+      "warning_threshold_exceeded": false,
+      "distinct_nodes": 85,
+      "counts_toward_r02_pass": false,
+      "human_verdict_recorded": false,
+      "note": "32/32 key 在 741.22s 内完成，未触 900s 帽；自动 warning=false 不是 pass；逐 key / 逐包证据 fsync 归档，status 保持 prepared"
     }
   }
 }

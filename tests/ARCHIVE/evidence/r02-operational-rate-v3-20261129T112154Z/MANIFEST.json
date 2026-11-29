@@ -1,0 +1,38 @@
+{
+  "schema": "coldrevive.r02.evidence-manifest/v2",
+  "created_at": "2026-11-29T11:34:16.145676+00:00",
+  "started_at": "2026-11-29T11:21:54.881125+00:00",
+  "finished_at": "2026-11-29T11:34:16.137905+00:00",
+  "criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+  "criteria_version": "r02-operational-rate-v3",
+  "wall_clock_cap_s": 900.0,
+  "key_count": 32,
+  "bootstrap_sha256": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+  "bootstrap_capture_time": "2026-11-28T13:03:50.597145+00:00",
+  "binary_sha256": "98476b577ba906afb2bc0424a96c156cf8f905f626d52dcf33030cbde7d89df7",
+  "git_commit": "fd29f6653596cf8a422d9f3e12f345a14e38a248",
+  "outer_timeout_s": 930.0,
+  "outer_timed_out": false,
+  "probe_exit": 0,
+  "per_key_lines": 32,
+  "raw_packet_lines": 681,
+  "evidence_streams": [
+    "per_key.jsonl",
+    "raw_packets.jsonl",
+    "summary.json",
+    "criteria.toml",
+    "bootstrap.targets.json"
+  ],
+  "probe_verdict": "no_rejection_warning",
+  "verdict_note": "32/32 key 在 741.22s 内完成；自动 warning 布尔为 false，但不是 pass；人工结论待回填；RUN-STATEMENT.md 逐文件 sha 于本条补登。",
+  "files": {
+    "bootstrap.targets.json": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+    "criteria.toml": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+    "per_key.jsonl": "3b78fc38cae5e988874055776c32f630b5f9f099c888803ba1b415794de311a8",
+    "probe.stderr.txt": "68cb3f3a2bcff943f44358038c4635c7118071702cc967dd706a789d4427ab67",
+    "probe.stdout.txt": "cdf3eb272607293888deaf3156c4a02b8929c6be99fd3ead180449e936c365c8",
+    "RUN-STATEMENT.md": "b9b0588fd38f594ffdbfe4aba398a5d9e4ab935e612e0a853d85ad4970a46d5f",
+    "raw_packets.jsonl": "c1db02901ad4e27ec70a3d73a25c8d5371614d72ce2059589661607471627440",
+    "summary.json": "cdf3eb272607293888deaf3156c4a02b8929c6be99fd3ead180449e936c365c8"
+  }
+}

@@ -1,3 +1,24 @@
+## [2.4.172] - 2026-11-29 — R-02 v3 重跑完成：32/32 key，741 s，无自动预警但人工结论仍空
+
+> 门禁机器字段一字未动：`g2_claim=true`、`s6_status=not_run`、
+> `evidence_valid_for_pass=false`、`auto_pass=false`、EX-1 v1 FAIL 78/80、
+> `runtime_verified=false`、`counts_toward_nfr02=false`。判据 v3 sha 未改。
+> `no_rejection_warning` 是工具自动枚举结果，**不是** R-02 pass；不报成功率 / 可达率。
+
+- 按 v3（`key_count=32`、192 PUBLISH 上限、pps 1.0、双轨、fanout 3）执行公网双轨发布：
+  前置六步全过，探针 exit 0；实测 **741.22 s < 900 s**，**32/32 key** 全部完成，
+  `wall_clock_cap_reached=false`，外层 930 s 未触发。v2 的 900 s 帽矛盾已解开。
+- 自动观测：protocol_unparseable 29 / index_rejected 3 / success 0，effective 32，
+  第二桶占比 0.09375（低于 0.20），distinct_nodes 85，`precondition_distinct_nodes_ok=true`。
+  这些不等于人工复审结论；R-02 未关闭。
+- 逐 key 与逐包证据归档于
+  `tests/ARCHIVE/evidence/r02-operational-rate-v3-20261129T112154Z/`：
+  `per_key.jsonl` 32 行、`raw_packets.jsonl` 681 行（send 448 / recv 233）、
+  `summary.json`、`criteria.toml` / `bootstrap.targets.json` 原件、`MANIFEST.json`
+  逐文件 sha、`RUN-STATEMENT.md` 人工结论说明。
+- `spikes.json` 把 v2 run 留为 `v2_run`，新增 v3 `last_run`；`status` 仍 `prepared`，
+  人工结论未回填。v2 未完成结论不被 v3 回写；L2 书面法务意见仍缺，R-11 / G4 法务门槛仍挂起。
+
 ## [2.4.171] - 2026-11-29 — R-02 v3 判据预注册（采样前；解决 900 s 帽矛盾）
 
 > 所有者 19:17 明示「先按新判据重跑一版，把撞 900 s 的矛盾解开」。本版只固定 v3
