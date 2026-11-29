@@ -1,0 +1,20 @@
+{
+  "schema": "coldrevive.r02.gate-rerun/v1",
+  "recorded_at": "2026-11-29T19:52:28+08:00",
+  "criteria_version": "r02-operational-rate-v3",
+  "criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+  "key_count": 32,
+  "wall_clock_cap_s": 900,
+  "public_packets_sent": false,
+  "gate_fields_changed": false,
+  "wrapper_verdict": "DRY_RUN_GATE_PASSED",
+  "probe_gate_passed": true,
+  "probe_public_kad_contacted": false,
+  "files": {
+    "GATE-RERUN-STATEMENT.md": "782c79e6866f602d1cfc194ed825d3b78b9ab83ee76d22f67d079267c7890fa8",
+    "gate-rerun-wrapper.json": "974d05eef9da2c0226575636c4a403a262ad78263fff43c9531d368de848e22d",
+    "probe-gate-check.json": "046d3670f39820657438f7455215f4bac1c92bfe78b041a7bea868175dd4579d",
+    "probe-gate-check.stderr.txt": "bd96f196751761768f345c9b4524e2b5b4bbfcc0104bc9467db791d7aa8ae312"
+  },
+  "note": "只读门禁重跑；不判 pass，R-02 未关闭，机器门禁字段原样"
+}

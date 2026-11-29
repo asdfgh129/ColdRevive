@@ -1,0 +1,68 @@
+{
+  "schema": "coldrevive.r02.run-wrapper/v1",
+  "generated_at": "2026-11-29T11:52:34.616163+00:00",
+  "execute_requested": false,
+  "steps": [
+    {
+      "step": "criteria_sha256",
+      "ok": true,
+      "detail": {
+        "actual": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+        "registered": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1"
+      }
+    },
+    {
+      "step": "criteria_params_parsed",
+      "ok": true,
+      "detail": {
+        "wall_clock_cap_s": 900.0,
+        "key_count": 32,
+        "version": "r02-operational-rate-v3"
+      }
+    },
+    {
+      "step": "bootstrap_freshness",
+      "ok": true,
+      "detail": {
+        "age_hours": 22.81,
+        "max_hours": 48
+      }
+    },
+    {
+      "step": "bootstrap_public_only",
+      "ok": true,
+      "detail": {
+        "nodes": 20,
+        "bad": []
+      }
+    },
+    {
+      "step": "gate_check",
+      "ok": true,
+      "detail": {
+        "schema": "coldrevive.r02.operational-rate/v2",
+        "generated_at": "2026-11-29T11:52:34Z",
+        "mode": "r02-live-gate-check",
+        "public_kad_contacted": false,
+        "evidence_valid_for_pass": false,
+        "r02_status": "not_run",
+        "gate": {
+          "passed": true,
+          "blockers": [],
+          "info": [
+            "registered_criteria_sha256=b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+            "criteria_sha256_match=true",
+            "criteria_version=r02-operational-rate-v3",
+            "bootstrap_nodes=20 public_validation=passed",
+            "wall_clock_cap_s=900",
+            "key_count=32"
+          ],
+          "attested": true,
+          "check_only": true
+        },
+        "note": "仅 --check 或门禁未通过：未发送任何报文。"
+      }
+    }
+  ],
+  "verdict": "DRY_RUN_GATE_PASSED"
+}

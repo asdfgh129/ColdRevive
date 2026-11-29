@@ -2794,7 +2794,7 @@
     "criteria_chain": [
       { "version": "r02-operational-rate-v1", "sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a", "outcome": "VOID_NO_EVIDENCE" },
       { "version": "r02-operational-rate-v2", "sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03", "outcome": "inconclusive_wall_clock_cap, 41/64 keys, evidence complete" },
-      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict pending" }
+      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict backfilled 2026-11-29 19:52: no pass, R-02 not closed" }
     ],
     "previous_criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
     "previous_run": {
@@ -2870,8 +2870,38 @@
       "warning_threshold_exceeded": false,
       "distinct_nodes": 85,
       "counts_toward_r02_pass": false,
-      "human_verdict_recorded": false,
-      "note": "32/32 key 在 741.22s 内完成，未触 900s 帽；自动 warning=false 不是 pass；逐 key / 逐包证据 fsync 归档，status 保持 prepared"
+      "human_verdict_recorded": true,
+      "human_verdict": {
+        "recorded_at": "2026-11-29T19:52:28+08:00",
+        "recorded_by": "项目所有者（2026-11-29 19:51 指令：把 v3 结论回填到 R-02；执行人代录）",
+        "basis_evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v3-20261129T112154Z",
+        "verdict": "v3 执行完成：32/32 key、741.2224s < 900s、三桶 29/3/0、占比 0.09375、distinct_nodes=85；工具自动枚举 no_rejection_warning",
+        "boundary": "该结论不是 R-02 通过；不判 pass、不报成功率/可达率、R-02 未关闭；门禁机器字段全部原样",
+        "counts_toward_r02_pass": false,
+        "r02_closed": false,
+        "gate_fields_changed": false
+      },
+      "note": "32/32 key 在 741.22s 内完成，未触 900s 帽；自动 warning=false 不是 pass；v3 观察结论已按所有者指令人工回填（不判 pass、未关闭）；逐 key / 逐包证据 fsync 归档，status 保持 prepared"
+    },
+    "gate_rerun": {
+      "recorded_at": "2026-11-29T19:52:28+08:00",
+      "basis": "所有者 2026-11-29 19:51 指令：门禁机器字段按 v3 新判据重跑一遍",
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-v3-gate-rerun-20261129T115228Z",
+      "criteria_version": "r02-operational-rate-v3",
+      "criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+      "wrapper_verdict": "DRY_RUN_GATE_PASSED",
+      "probe_gate_passed": true,
+      "public_packets_sent": false,
+      "gate_snapshot": {
+        "g2_claim": true,
+        "s6_status": "not_run",
+        "evidence_valid_for_pass": false,
+        "auto_pass": false,
+        "runtime_verified": false,
+        "counts_toward_nfr02": false
+      },
+      "fields_changed": false,
+      "note": "只读门禁重跑；工具字段表示工具不替人下结论，不因 v3 no_rejection_warning 翻转"
     }
   }
 }

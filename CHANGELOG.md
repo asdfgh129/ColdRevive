@@ -1,3 +1,23 @@
+## [2.4.173] - 2026-11-29 — R-02 v3 结论回填 + 门禁按 v3 只读重跑
+
+> 门禁机器字段一字未动：`g2_claim=true`、`s6_status=not_run`、
+> `evidence_valid_for_pass=false`、`auto_pass=false`、`runtime_verified=false`、
+> `counts_toward_nfr02=false`；EX-1 v1 FAIL 78/80 未改。
+> 回填的是 v3 观测结论，**不是 pass**；R-02 未关闭，不报成功率 / 可达率。
+
+- 按所有者 19:51「把 v3 结论回填到 R-02」，`spikes.json.r02_operational_rate_review.last_run`
+  新增 `human_verdict`（记录时间 19:52:28、依据 v3 证据目录、事实值 32/32 key /
+  741.22 s / 三桶 29/3/0 / 占比 0.09375 / distinct_nodes 85），并显式写明边界：
+  不判 pass、R-02 未关闭、门禁字段不变。`human_verdict_recorded=true`，
+  `status` 仍 `prepared`；`criteria_chain` v3 的 `outcome` 同步。
+- 按所有者 19:51「门禁机器字段也按新判据重跑一遍」：wrapper dry-run 得
+  `DRY_RUN_GATE_PASSED`（sha / 参数 / bootstrap / 公网校验 / 门禁五步全过），
+  探针 `--check` 得 `gate.passed=true`、`check_only=true`、
+  `public_kad_contacted=false`；**未发任何公网包**。
+- 六个机器字段在判据 `[gate_snapshot]` 与 v3 `summary.json.gate_snapshot` 逐项一致。
+  证据 `tests/ARCHIVE/evidence/r02-v3-gate-rerun-20261129T115228Z/`：
+  `GATE-RERUN-STATEMENT.md`、两份门禁输出、`MANIFEST.json` 逐文件 sha。
+
 ## [2.4.172] - 2026-11-29 — R-02 v3 重跑完成：32/32 key，741 s，无自动预警但人工结论仍空
 
 > 门禁机器字段一字未动：`g2_claim=true`、`s6_status=not_run`、
