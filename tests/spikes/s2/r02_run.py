@@ -80,6 +80,16 @@ def main():
     import re
     m = re.search(r"bootstrap_max_age_hours\s*=\s*(\d+)", criteria_text)
     max_age_h = int(m.group(1)) if m else 48
+    # v2 修复：墙钟上限与 key 数由判据文件读出后显式传给探针，
+    # 绝不依赖探针内置默认值（否则「判据固定后工具可悄悄放宽」）。
+    mcap = re.search(r"wall_clock_cap_s\s*=\s*([0-9.]+)", criteria_text)
+    wall_cap = float(mcap.group(1)) if mcap else None
+    mkey = re.search(r"key_count\s*=\s*(\d+)", criteria_text)
+    key_count = int(mkey.group(1)) if mkey else None
+    step("criteria_params_parsed", wall_cap is not None and key_count is not None,
+         {"wall_clock_cap_s": wall_cap, "key_count": key_count})
+    if wall_cap is None or key_count is None:
+        return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
     with open(args.bootstrap, encoding="utf-8") as f:
@@ -94,7 +104,9 @@ def main():
         step("binary_exists", False, MINI); return dump(result)
 
     base = [MINI, "r02-live", "--bootstrap", args.bootstrap,
-            "--criteria-sha256", actual, "--attest-i-am-the-experiment-operator"]
+            "--criteria-sha256", actual,
+            "--wall-clock-cap-s", str(wall_cap), "--key-count", str(key_count),
+            "--attest-i-am-the-experiment-operator"]
 
     # 3. gate check
     chk = subprocess.run(base + ["--check"], capture_output=True, text=True, cwd=HERE)
@@ -116,26 +128,61 @@ def main():
         step("execute_attestation", False, "需要 --attest 才执行不可逆公网发布")
         return dump(result)
 
-    # 4. real run
+    # 4. real run — 探针 --stream-dir 直接写证据目录，逐 key 落盘 + fsync。
     out_name = args.out or ("r02-operational-rate-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     outdir = os.path.join(EVID, out_name)
     os.makedirs(outdir, exist_ok=True)
-    live = subprocess.run(base, capture_output=True, text=True, cwd=HERE)
-    report_path = os.path.join(outdir, "r02-live.json")
-    with open(report_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(live.stdout[live.stdout.find("{"):] if "{" in live.stdout else live.stdout)
-    with open(os.path.join(outdir, "r02-live.stderr.txt"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(live.stderr)
-    step("live_run_capture", os.path.getsize(report_path) > 0,
-         {"exit": live.returncode, "report": report_path})
+    cmd = base + ["--stream-dir", outdir]
+    # 外层硬超时 = 判据墙钟上限 + 30s 收尾余量。即使探针内部守门失效，
+    # 外层也会杀掉进程；已 fsync 的 per_key.jsonl 不会丢（v1 全缓冲的教训）。
+    outer_timeout = wall_cap + 30.0
+    started = dt.datetime.now(dt.timezone.utc)
+    timed_out = False
+    try:
+        live = subprocess.run(cmd, capture_output=True, text=True, cwd=HERE, timeout=outer_timeout)
+        rc, stdout, stderr = live.returncode, live.stdout, live.stderr
+    except subprocess.TimeoutExpired as exc:
+        timed_out = True
+        rc, stdout, stderr = -99, (exc.stdout or b"").decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or ""), (exc.stderr or b"").decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+    finished = dt.datetime.now(dt.timezone.utc)
+
+    with open(os.path.join(outdir, "probe.stdout.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(stdout)
+    with open(os.path.join(outdir, "probe.stderr.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(stderr)
+
+    # v2 修复：证据在 per_key.jsonl / summary.json（探针流式写入），
+    # 不再依赖 stdout 全缓冲；强杀也能保住已完成样本。
+    per_key_path = os.path.join(outdir, "per_key.jsonl")
+    summary_path = os.path.join(outdir, "summary.json")
+    per_key_lines = 0
+    if os.path.exists(per_key_path):
+        with open(per_key_path, encoding="utf-8") as f:
+            per_key_lines = sum(1 for line in f if line.strip())
+    summary = None
+    if os.path.exists(summary_path):
+        try:
+            summary = json.load(open(summary_path, encoding="utf-8"))
+        except Exception:
+            summary = None
+    evidence_ok = per_key_lines > 0 and summary is not None
+    step("live_streamed_evidence", evidence_ok,
+         {"exit": rc, "timed_out": timed_out,
+          "per_key_lines": per_key_lines, "summary_present": summary is not None})
 
     # 5. manifest: sha of every artifact, NO pass verdict
-    manifest = {"schema": "coldrevive.r02.evidence-manifest/v1",
+    manifest = {"schema": "coldrevive.r02.evidence-manifest/v2",
                 "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "started_at": started.isoformat(), "finished_at": finished.isoformat(),
                 "criteria_sha256": actual,
+                "criteria_version": "r02-operational-rate-v2",
+                "wall_clock_cap_s": wall_cap, "key_count": key_count,
                 "bootstrap_sha256": sha256(args.bootstrap),
                 "binary_sha256": sha256(MINI),
                 "git_commit": git_commit(),
+                "outer_timeout_s": outer_timeout, "outer_timed_out": timed_out,
+                "probe_exit": rc, "per_key_lines": per_key_lines,
+                "probe_verdict": summary.get("verdict") if summary else None,
                 "files": {}}
     for fn in sorted(os.listdir(outdir)):
         fp = os.path.join(outdir, fn)
@@ -144,7 +191,9 @@ def main():
     with open(os.path.join(outdir, "MANIFEST.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     result["evidence_dir"] = outdir
-    result["verdict"] = "EXECUTED_NEEDS_HUMAN_VERDICT"
+    result["probe_verdict"] = manifest["probe_verdict"]
+    result["per_key_lines"] = per_key_lines
+    result["verdict"] = "EXECUTED_NEEDS_HUMAN_VERDICT" if evidence_ok else "BLOCKED_NO_STREAMED_EVIDENCE"
     return dump(result)
 
 

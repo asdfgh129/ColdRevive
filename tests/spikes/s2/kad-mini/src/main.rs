@@ -19,7 +19,7 @@ mod wire;
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2416,6 +2416,44 @@ struct R02Args {
     criteria_sha256: Option<String>,
     attest: bool,
     check_only: bool,
+    /// 判据 wall_clock_cap_s 与 key_count：由 r02_run.py 从判据文件读取后显式传入，
+    /// 不得在探针里硬编码，避免「判据固定后工具悄悄放宽」。
+    wall_clock_cap_s: Option<f64>,
+    key_count: Option<usize>,
+    /// 流式落盘目录：每个 key 结束即追加一行 JSONL 并 fsync，强杀也不丢已完成样本。
+    stream_dir: Option<PathBuf>,
+}
+
+/// 共享路由池：bootstrap 只做一次，已知/已验证/已查询集合跨 key 复用。
+/// v1 的致命缺陷是每个 key 都重跑 bootstrap + 16 跳收敛（64 × 120 次查询），
+/// 在 1 pps 下限必定远超 900 s 墙钟上限。
+#[derive(Default)]
+struct R02State {
+    known: Vec<Contact>,
+    seen: HashSet<SocketAddr>,
+    verified: HashSet<SocketAddr>,
+    bootstrapped: bool,
+}
+
+/// R-02 恒等 fanout：判据 v2 把单 key 的发布目标数固定为 3，
+/// 使 64 key × 2 轨 × 3 目标 = 384 条 PUBLISH，在 1 pps 下 < 900 s 上限。
+const R02_FANOUT: usize = 3;
+/// 每 key 收敛跳数上限。判据未固定跳数，只要求收敛到 in-zone 或 skip_and_record；
+/// v1 用全局 MAX_FIND_HOPS=16 × 64 key，是超时主因之一。有界 6 跳 + 共享池足够。
+const R02_MAX_HOPS: usize = 6;
+
+/// 追加一行 JSONL 并 flush + fsync。流式落盘的核心：进程被强杀时，
+/// 此前每个已完成 key 的记录都已在磁盘上，不会像 v1 那样全缓冲后一次性丢失。
+fn append_jsonl(path: &Path, lines: &[String]) -> Result<(), String> {
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(path)
+        .map_err(|e| format!("jsonl open {}: {e}", path.display()))?;
+    for line in lines {
+        f.write_all(line.as_bytes()).map_err(|e| format!("jsonl write: {e}"))?;
+        f.write_all(b"\n").map_err(|e| format!("jsonl write: {e}"))?;
+    }
+    f.flush().map_err(|e| format!("jsonl flush: {e}"))?;
+    f.sync_all().map_err(|e| format!("jsonl fsync: {e}"))?;
+    Ok(())
 }
 
 fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
@@ -2488,55 +2526,97 @@ fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
     if !args.attest {
         blockers.push("缺少 --attest-i-am-the-experiment-operator".into());
     }
+    // v2 修复：墙钟上限与 key 数必须由包装器从判据文件读出后显式传入，
+    // 探针不得用内置默认值悄悄替换判据（防止「判据固定后工具放宽」）。
+    match args.wall_clock_cap_s {
+        Some(v) if v > 0.0 && v <= 900.0 => info.push(format!("wall_clock_cap_s={v}")),
+        Some(v) => blockers.push(format!("--wall-clock-cap-s={v} 非法（须 0<v<=900）")),
+        None => blockers.push("缺少 --wall-clock-cap-s（须由判据文件传入）".into()),
+    }
+    match args.key_count {
+        Some(v) if (1..=64).contains(&v) => info.push(format!("key_count={v}")),
+        Some(v) => blockers.push(format!("--key-count={v} 非法（须 1..=64）")),
+        None => blockers.push("缺少 --key-count（须由判据文件传入）".into()),
+    }
+    // 流式落盘目录只在真实运行时必填；--check 不发包，不要求。
+    if !args.check_only && args.stream_dir.is_none() {
+        blockers.push("真实运行缺少 --stream-dir（v2 起禁止全缓冲输出）".into());
+    }
     (blockers.is_empty(), blockers, info)
 }
 
-/// 从 fresh bootstrap 收敛出 in-zone 且已验证的发布目标；复用 live 验证过的
-/// frontier-guard 迭代策略。返回 (targets, diagnostics)。
-fn r02_converge(
+/// v2 修复：bootstrap **只做一次**（v1 每个 key 都做，64×20=1280 次查询），
+/// 发现的联系人沉淀到共享 `R02State`，后续 key 复用。发现类查询走 `disc_limiter`
+/// （非判据速率）；判据 pps 只约束 PUBLISH。全程受墙钟 deadline 约束。
+fn r02_bootstrap_once(
     client: &mut Client,
-    key: &KadId,
+    state: &mut R02State,
     nodes: &[SocketAddr],
-    limiter: &mut Limiter,
-) -> (Vec<Contact>, Vec<(&'static str, J)>) {
+    disc: &mut Limiter,
+    deadline: Instant,
+) -> Vec<(&'static str, J)> {
     let mut diag: Vec<(&'static str, J)> = Vec::new();
-    let mut known: Vec<Contact> = Vec::new();
-    let mut seen: HashSet<SocketAddr> = HashSet::new();
-    let mut verified: HashSet<SocketAddr> = HashSet::new();
-
-    for dest in nodes {
-        match client.exchange(
-            *dest, &bootstrap_req(), op::BOOTSTRAP_RES,
-            "r02: BOOTSTRAP_REQ", "r02: BOOTSTRAP_RES", limiter, None,
-        ) {
-            Ok((p, _)) => {
-                if let Ok(r) = parse_bootstrap_res(&p) {
-                    for c in r.contacts {
-                        if !known.iter().any(|k| k.id == c.id) {
-                            known.push(c);
+    let expired = || Instant::now() >= deadline;
+    let mut contacted = 0usize;
+    let mut replied = 0usize;
+    if !state.bootstrapped {
+        for dest in nodes {
+            if expired() { break; }
+            contacted += 1;
+            match client.exchange(
+                *dest, &bootstrap_req(), op::BOOTSTRAP_RES,
+                "r02: BOOTSTRAP_REQ", "r02: BOOTSTRAP_RES", disc, None,
+            ) {
+                Ok((p, _)) => {
+                    replied += 1;
+                    if let Ok(r) = parse_bootstrap_res(&p) {
+                        for c in r.contacts {
+                            if !state.known.iter().any(|k| k.id == c.id) { state.known.push(c); }
                         }
                     }
+                    state.verified.insert(*dest);
                 }
-                verified.insert(*dest);
+                Err(_) => {}
             }
-            Err(_) => {}
         }
+        state.bootstrapped = true;
     }
+    diag.push(("bootstrap_contacted", n(contacted as f64)));
+    diag.push(("bootstrap_replied", n(replied as f64)));
+    diag.push(("known_contacts", n(state.known.len() as f64)));
+    diag.push(("verified_contacts", n(state.verified.len() as f64)));
+    diag.push(("discovery_wall_clock_expired", b(expired())));
+    diag
+}
+
+/// 每个 key 的有界收敛：复用共享池，最多 R02_MAX_HOPS 跳，找到 in-zone 已验证
+/// 目标即停；未收敛按判据 unconverged_policy=skip_and_record 处理（跳过该样本）。
+/// 关键：convergence 在共享池上增量进行，不重复 bootstrap，跳数上限远低于 v1。
+fn r02_converge_key(
+    client: &mut Client,
+    state: &mut R02State,
+    key: &KadId,
+    disc: &mut Limiter,
+    deadline: Instant,
+) -> (Vec<Contact>, usize, Vec<(&'static str, J)>) {
+    let mut diag: Vec<(&'static str, J)> = Vec::new();
+    let expired = || Instant::now() >= deadline;
     let global = |c: &Contact| c.udp != 0 && is_global_ipv4(contact_addr(c).ip());
-    let verified_zone = |contacts: &[Contact], verified: &HashSet<SocketAddr>| -> Vec<Contact> {
-        contacts.iter().filter(|c| {
-            global(c) && verified.contains(&contact_addr(c)) && top_chunk(&c.id, key) <= SEARCHTOLERANCE
+    let zone_of = |st: &R02State| -> Vec<Contact> {
+        st.known.iter().filter(|c| {
+            global(c) && st.verified.contains(&contact_addr(c)) && top_chunk(&c.id, key) <= SEARCHTOLERANCE
         }).cloned().collect()
     };
 
     let mut hops = 0usize;
     let mut widened = 0usize;
-    while hops < MAX_FIND_HOPS && verified_zone(&known, &verified).len() < MIN_ZONE_TARGETS {
-        let best = known.iter().filter(|c| global(c)).map(|c| top_chunk(&c.id, key)).min().unwrap_or(u32::MAX);
+    while hops < R02_MAX_HOPS && zone_of(state).len() < MIN_ZONE_TARGETS {
+        if expired() { break; }
+        let best = state.known.iter().filter(|c| global(c)).map(|c| top_chunk(&c.id, key)).min().unwrap_or(u32::MAX);
         let cap = ((best as u64) * FRONTIER_FACTOR).max(SEARCHTOLERANCE as u64).min(u32::MAX as u64) as u32;
         let pick = |use_cap: bool| -> Vec<Contact> {
-            closest(key, &known, known.len()).into_iter()
-                .filter(|c| !seen.contains(&contact_addr(c)))
+            closest(key, &state.known, state.known.len()).into_iter()
+                .filter(|c| !state.seen.contains(&contact_addr(c)))
                 .filter(|c| global(c))
                 .filter(|c| !use_cap || top_chunk(&c.id, key) <= cap)
                 .take(ALPHA_QUERY).cloned().collect()
@@ -2546,34 +2626,33 @@ fn r02_converge(
         if candidates.is_empty() { break; }
         let mut learned: Vec<Contact> = Vec::new();
         for c in candidates {
+            if expired() { break; }
             let addr = contact_addr(&c);
-            if !global(&c) || !seen.insert(addr) { continue; }
-            let req = find_node_req(key, &c.id, 0x0B);
+            if !global(&c) || !state.seen.insert(addr) { continue; }
             if let Ok((p, _)) = client.exchange(
-                addr, &req, op::RES,
-                "r02: KADEMLIA2_REQ", "r02: KADEMLIA2_RES", limiter, None,
+                addr, &find_node_req(key, &c.id, 0x0B), op::RES,
+                "r02: KADEMLIA2_REQ", "r02: KADEMLIA2_RES", disc, None,
             ) {
-                verified.insert(addr);
-                if let Ok(r) = parse_find_node_res(&p) {
-                    learned.extend(r.contacts);
-                }
+                state.verified.insert(addr);
+                if let Ok(r) = parse_find_node_res(&p) { learned.extend(r.contacts); }
             }
         }
         hops += 1;
         for c in learned {
-            if !known.iter().any(|k| k.id == c.id) { known.push(c); }
+            if !state.known.iter().any(|k| k.id == c.id) { state.known.push(c); }
         }
     }
-    let vz = verified_zone(&known, &verified);
-    let targets: Vec<Contact> = vz.iter().take(PUBLISH_FANOUT).cloned().collect();
+    let zone = zone_of(state);
+    let zone_count = zone.len();
+    let targets = closest(key, &zone, zone.len()).into_iter().take(R02_FANOUT).cloned().collect();
     diag.push(("iteration_hops", n(hops as f64)));
     diag.push(("frontier_widened_hops", n(widened as f64)));
-    diag.push(("known_contacts", n(known.len() as f64)));
-    diag.push(("verified_contacts", n(verified.len() as f64)));
-    diag.push(("zone_verified_contacts", n(vz.len() as f64)));
-    diag.push(("queried_contacts", n(seen.len() as f64)));
-    diag.push(("tolerance_reached", b(!vz.is_empty())));
-    (targets, diag)
+    diag.push(("zone_contacts", n(zone_count as f64)));
+    diag.push(("known_contacts", n(state.known.len() as f64)));
+    diag.push(("verified_contacts", n(state.verified.len() as f64)));
+    diag.push(("tolerance_reached", b(!zone.is_empty())));
+    diag.push(("wall_clock_expired", b(expired())));
+    (targets, zone_count, diag)
 }
 
 fn run_r02_live(args: &R02Args) -> Result<J, String> {
@@ -2587,7 +2666,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     ]);
     if args.check_only || !ok {
         return Ok(obj(vec![
-            ("schema", s("coldrevive.r02.operational-rate/v1")),
+            ("schema", s("coldrevive.r02.operational-rate/v2")),
             ("generated_at", s(utc_iso(unix_ms()))),
             ("mode", s("r02-live-gate-check")),
             ("public_kad_contacted", b(false)),
@@ -2598,34 +2677,61 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ]));
     }
 
+    // v2 修复 A：墙钟上限从判据显式传入，硬约束发现 + 发布全流程。
+    let cap = args.wall_clock_cap_s.unwrap();
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs_f64(cap);
+    let expired = || Instant::now() >= deadline;
+
+    // v2 修复 B：流式落盘。先建目录并截断，之后每个 key 结束即追加 + fsync。
+    let stream_dir = args.stream_dir.as_ref().unwrap();
+    fs::create_dir_all(stream_dir).map_err(|e| format!("create stream_dir: {e}"))?;
+    let per_key_path = stream_dir.join("per_key.jsonl");
+    let summary_path = stream_dir.join("summary.json");
+    fs::write(&per_key_path, "").map_err(|e| format!("truncate per_key.jsonl: {e}"))?;
+    let _ = fs::remove_file(&summary_path); // 旧 summary 不得残留
+
     let text = fs::read_to_string(args.bootstrap.as_ref().unwrap()).map_err(|e| format!("bootstrap read: {e}"))?;
     let nodes = parse_bootstrap_file(&text)?;
     let mut client = Client::bind_any("r02-live", node_id("r02-live"))
         .map_err(|e| format!("bind socket: {e}"))?;
-    let mut limiter = Limiter::new(1.0); // 判据固定 pps=1.0
+    // 发现类查询用快速 limiter；判据 pps 只约束 PUBLISH（v1 把 pps 套到所有查询是超时主因之一）。
+    let mut disc = Limiter::new(20.0);
+    let mut limiter = Limiter::new(1.0); // 判据固定 pps=1.0，仅 PUBLISH
+    let key_count = args.key_count.unwrap();
 
-    // 判据固定：64 key，每个派生 kw/src 两条轨道。
-    let key_count: usize = 64;
-    let mut bucket_protocol: u64 = 0;   // 协议层不可解析（不进预警分母）
-    let mut bucket_rejected: u64 = 0;   // 索引层拒绝（进预警分母）
-    let mut bucket_success: u64 = 0;    // 确认且取回
-    let mut per_key: Vec<J> = Vec::new();
+    // v2 修复 C：bootstrap 只做一次，路由池跨 key 增量复用。
+    let mut state = R02State::default();
+    let boot_diag = r02_bootstrap_once(&mut client, &mut state, &nodes, &mut disc, deadline);
+
+    let mut bucket_protocol: u64 = 0;
+    let mut bucket_rejected: u64 = 0;
+    let mut bucket_success: u64 = 0;
     let mut distinct_nodes: HashSet<IpAddr> = HashSet::new();
+    let mut wall_clock_cap_reached = expired();
+    let mut completed = 0usize;
 
     for seq in 0..key_count {
-        let kw_logical = format!("R02_V1:{seq}:kw");
+        if expired() { wall_clock_cap_reached = true; break; }
+        let kw_logical = format!("R02_V2:{seq}:kw");
         let kw_key = kad_keyword_hash(&kw_logical);
-        let file_hash = ed2k_hash(format!("R02_V1:{seq}:src").as_bytes());
+        let file_hash = ed2k_hash(format!("R02_V2:{seq}:src").as_bytes());
         let filename = format!("r02-{seq}.bin");
         let fsize = 64u64 + seq as u64;
-        let (targets, diag) = r02_converge(&mut client, &kw_key, &nodes, &mut limiter);
+
+        // 有界收敛（<=6 跳）在共享池上增量进行；未收敛按 skip_and_record 记协议桶。
+        let (targets, zone_count, conv_diag) =
+            r02_converge_key(&mut client, &mut state, &kw_key, &mut disc, deadline);
         if targets.is_empty() {
             bucket_protocol += 1;
-            per_key.push(obj(vec![
+            let mut rec: Vec<(&str, J)> = vec![
                 ("seq", n(seq as f64)),
-                ("skipped", s("no verified in-zone target")),
+                ("skipped", s("no verified in-zone target after bounded convergence")),
                 ("bucket", s("protocol_unparseable")),
-            ]));
+            ];
+            rec.extend(conv_diag.iter().cloned());
+            append_jsonl(&per_key_path, &[obj(rec).dump()])?;
+            completed += 1;
             continue;
         }
         for t in &targets { distinct_nodes.insert(contact_addr(t).ip()); }
@@ -2639,18 +2745,21 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         let mut src_ack = false;
         let mut kw_hit = false;
         for t in &targets {
+            if expired() { wall_clock_cap_reached = true; break; }
             let addr = contact_addr(t);
             if client.exchange(addr, &publish_key_req(&kw_key, &[entry.clone()]), op::PUBLISH_RES,
                 "r02: PUBLISH_KEY_REQ (0x43)", "r02: PUBLISH_RES (kw)", &mut limiter, None).is_ok() {
                 kw_ack = true;
             }
+            if expired() { wall_clock_cap_reached = true; break; }
             if client.exchange(addr, &publish_source_req(&file_hash, &file_hash, &tags), op::PUBLISH_RES,
                 "r02: PUBLISH_SOURCE_REQ (0x44)", "r02: PUBLISH_RES (src)", &mut limiter, None).is_ok() {
                 src_ack = true;
             }
-            if kw_ack {
+            if kw_ack && !expired() {
+                // SEARCH 是读操作，非 PUBLISH；判据 pps=1.0 只约束发布速率，读走快速 limiter。
                 if let Ok((p, _)) = client.exchange(addr, &search_key_req(&kw_key), op::SEARCH_RES,
-                    "r02: SEARCH_KEY_REQ (0x33)", "r02: SEARCH_RES (kw)", &mut limiter, None) {
+                    "r02: SEARCH_KEY_REQ (0x33)", "r02: SEARCH_RES (kw)", &mut disc, None) {
                     if let Ok(sr) = parse_search_res(&p) {
                         if sr.answers.iter().any(|a| a.source_id == file_hash) { kw_hit = true; }
                     }
@@ -2660,8 +2769,6 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         let bucket = if kw_ack && src_ack && kw_hit {
             bucket_success += 1; "success"
         } else if kw_ack || src_ack {
-            // 有 PUBLISH_RES 但未取回：按 RISK 口径，未确认成功也未明示拒绝 ->
-            // 保守计入索引层拒绝桶（载荷上限/命名空间 Key 被丢弃的表现）。
             bucket_rejected += 1; "index_rejected"
         } else {
             bucket_protocol += 1; "protocol_unparseable"
@@ -2669,28 +2776,50 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         let mut rec: Vec<(&str, J)> = vec![
             ("seq", n(seq as f64)), ("bucket", s(bucket)),
             ("keyword_ack", b(kw_ack)), ("source_ack", b(src_ack)), ("keyword_hit", b(kw_hit)),
+            ("zone_contacts", n(zone_count as f64)),
+            ("targets_used", n(targets.len() as f64)),
         ];
-        rec.extend(diag);
-        per_key.push(obj(rec));
+        rec.extend(conv_diag.iter().cloned());
+        // 每个 key 完成即落盘 + fsync，强杀不丢已完成样本。
+        append_jsonl(&per_key_path, &[obj(rec).dump()])?;
+        completed += 1;
     }
+    if expired() { wall_clock_cap_reached = true; }
 
     let effective = bucket_protocol + bucket_rejected + bucket_success;
     let reject_ratio = if effective > 0 { bucket_rejected as f64 / effective as f64 } else { 0.0 };
     let warning = reject_ratio > 0.20 && effective >= 10;
-    let precondition_ok = distinct_nodes.len() >= 10;
+    let precondition_ok = distinct_nodes.len() >= 10 && completed >= key_count && !wall_clock_cap_reached;
+    let verdict = if wall_clock_cap_reached { "inconclusive_wall_clock_cap" }
+        else if completed < key_count { "inconclusive_incomplete" }
+        else if !precondition_ok { "inconclusive_environment_blocked" }
+        else if warning { "rejection_warning" }
+        else { "no_rejection_warning" };
 
-    Ok(obj(vec![
-        ("schema", s("coldrevive.r02.operational-rate/v1")),
+    let elapsed_s = started.elapsed().as_secs_f64();
+    // public_kad_contacted 必须据实：墙钟在发现前就到期时一个包都没发。
+    let public_kad_contacted = client.records.iter().any(|r| r.direction == "send");
+    let summary = obj(vec![
+        ("schema", s("coldrevive.r02.operational-rate/v2")),
         ("generated_at", s(utc_iso(unix_ms()))),
         ("mode", s("r02-live")),
-        ("public_kad_contacted", b(true)),
+        ("public_kad_contacted", b(public_kad_contacted)),
         ("evidence_valid_for_pass", b(false)),
         ("r02_status", s("not_run")),
         ("gate", gate),
         ("criteria_sha256_registered", s(args.criteria_sha256.clone().unwrap_or_default())),
         ("key_count", n(key_count as f64)),
+        ("completed_keys", n(completed as f64)),
         ("tracks_per_key", n(2.0)),
+        ("fanout_per_key", n(R02_FANOUT as f64)),
         ("rate_limit_pps", n(1.0)),
+        ("discovery_limiter_pps", n(20.0)),
+        ("bootstrap_once", b(true)),
+        ("max_converge_hops_per_key", n(R02_MAX_HOPS as f64)),
+        ("boot_diag", J::Obj(boot_diag.iter().cloned().map(|(k, v)| (k.to_string(), v)).collect())),
+        ("wall_clock_cap_s", n(cap)),
+        ("wall_clock_elapsed_s", n(elapsed_s)),
+        ("wall_clock_cap_reached", b(wall_clock_cap_reached)),
         ("bucket_protocol_unparseable", n(bucket_protocol as f64)),
         ("bucket_index_rejected", n(bucket_rejected as f64)),
         ("bucket_success", n(bucket_success as f64)),
@@ -2699,12 +2828,14 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("warning_threshold_exceeded", b(warning)),
         ("distinct_nodes", n(distinct_nodes.len() as f64)),
         ("precondition_distinct_nodes_ok", b(precondition_ok)),
-        ("verdict", s(if !precondition_ok { "inconclusive_environment_blocked" }
-                      else if warning { "rejection_warning" } else { "no_rejection_warning" })),
-        ("per_key", J::Arr(per_key)),
-        ("raw_records", J::Arr(client.records.iter().map(Record::json).collect())),
-        ("note", s("自动枚举三桶并给出预警布尔值；不判 pass、不改 spikes.json、不报成功率/可达率。结论由实验执行人据原始报文人工回填。")),
-    ]))
+        ("verdict", s(verdict)),
+        ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); summary.json")),
+        ("note", s("v2: 单次发现+共享池复用 + 硬墙钟上限 + 逐 key 流式落盘。三桶自动枚举、预警布尔值仅供参考；不判 pass、不改 spikes.json、不报成功率/可达率。结论由实验执行人据逐包证据人工回填。")),
+    ]);
+    // summary 单独落盘，包装器逐文件登记 sha256。
+    fs::write(&summary_path, format!("{}\n", summary.dump()))
+        .map_err(|e| format!("write summary.json: {e}"))?;
+    Ok(summary)
 }
 
 fn live_gate(args: &LiveArgs) -> (bool, Vec<String>, Vec<String>) {
@@ -3754,7 +3885,8 @@ fn print_usage() {
     println!("            --attest-i-am-the-experiment-operator");
     println!("  kad-mini r02-live --check         inspect R-02 operational-rate gate, send nothing");
     println!("  kad-mini r02-live --bootstrap FILE --criteria-sha256 SHA \\");
-    println!("            --attest-i-am-the-experiment-operator  (DOC-35 decision 7=C; full dual-track)\n");
+    println!("            --wall-clock-cap-s CAP --key-count N --stream-dir DIR \\");
+    println!("            --attest-i-am-the-experiment-operator  (DOC-35 decision 7=C; v2 bounded)\n");
     println!("See tests/spikes/s2/PLAN.md. Never contacts public KAD unless all gates pass.");
 }
 
@@ -3850,6 +3982,9 @@ fn main() {
                 criteria_sha256: arg_value(&argv, "--criteria-sha256"),
                 attest: argv.iter().any(|a| a == "--attest-i-am-the-experiment-operator"),
                 check_only: argv.iter().any(|a| a == "--check"),
+                wall_clock_cap_s: arg_value(&argv, "--wall-clock-cap-s").and_then(|v| v.parse().ok()),
+                key_count: arg_value(&argv, "--key-count").and_then(|v| v.parse().ok()),
+                stream_dir: arg_value(&argv, "--stream-dir").map(PathBuf::from),
             };
             let check_only = args.check_only;
             run_r02_live(&args).map(|r| {

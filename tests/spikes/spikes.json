@@ -2749,11 +2749,11 @@
     "spike_status_changed": false
   },
   "r02_operational_rate_review": {
-    "recorded_at": "2026-11-28T20:57:00+08:00",
+    "recorded_at": "2026-11-29T10:09:00+08:00",
     "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track)",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a",
+    "criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
     "public_gate_requested": true,
     "public_gate_config": {
       "max_per_min": 4,
@@ -2784,6 +2784,21 @@
       "不得写公共 DHT 已发布/公网可发现/FR-25 公网侧已验证",
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
-    ]
+    ],
+    "criteria_version": "r02-operational-rate-v2",
+    "previous_criteria_sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a",
+    "previous_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-20261128T135022Z",
+      "verdict": "VOID_NO_EVIDENCE",
+      "reason": "87min > cap 900s; buffered output lost on kill",
+      "counts_toward_r02": false
+    },
+    "tool_fixes": {
+      "wall_clock_cap_enforced": true,
+      "streaming_jsonl": true,
+      "bootstrap_once": true,
+      "discovery_rate_decoupled": true,
+      "bounded_converge_hops": 6
+    }
   }
 }

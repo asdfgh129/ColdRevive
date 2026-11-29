@@ -1,3 +1,19 @@
+## [2.4.168] - 2026-11-29 — R-02 工具修复 + v2 判据预注册 + 法务确认边界
+
+> 三处工具缺陷已修并验证：`kad-mini` r02-live 现强制墙钟上限（探针 deadline +
+> 包装器外层 cap+30s）、逐 key 流式落盘 `per_key.jsonl` + fsync、bootstrap 只做一次 +
+> 路由池跨 key 复用（每 key 收敛上限 6 跳，发现 20 pps 与 PUBLISH pps=1.0 解耦）。
+> 实测 selftest 48/48、gate passed、dry-run 五步全过；0.001 s 极限墙钟测试确认
+> 超限不发任何包（`public_kad_contacted=false`）。未执行任何公网采样。
+>
+> 新判据 `r02-operational-rate-v2` sha256 `36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03`
+> 已在采样前固定；旧 v1 sha 与作废 run 留痕在 `spikes.json`。
+>
+> DOC-35 决定 8：所有者「法务意见我全部同意」按确认材料包 L1–L6 技术事实与风险自担登记，
+> **不是**外部书面法律意见；`written_opinion_received=false`、R-11 未关闭、G4 法务门槛仍挂起。
+> 门禁字段全部原样（EX-1 v1 FAIL 78/80、g2_claim=true、s6_status=not_run、
+> evidence_valid_for_pass=false、auto_pass=false）。
+
 ## [2.4.167] - 2026-11-28 — R-02 执行：闸门已开 + 公网发布作废（证据为空）
 
 > DHT 闸门已用当前源码重建 daemon 并确认生效：`/health.dht.public_announce`
