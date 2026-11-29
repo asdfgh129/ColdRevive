@@ -2902,6 +2902,18 @@
       },
       "fields_changed": false,
       "note": "只读门禁重跑；工具字段表示工具不替人下结论，不因 v3 no_rejection_warning 翻转"
+    },
+    "review_decision_9": {
+      "recorded_at": "2026-11-29T21:27:00+08:00",
+      "decision_doc": "docs/06-plan/OWNER-DECISIONS-2026-11-29.md",
+      "owner_selection": "A",
+      "owner_instruction": "按A执行",
+      "r02_closed": false,
+      "residual_risk_accepted": false,
+      "action": "补 PUBLISH_RES 解析/响应捕获能力，预注册 v4 新 sha 后重采并逐 key 归档",
+      "status_after_decision": "prepared",
+      "gate_fields_changed": false,
+      "note": "v3 机械预警线不等于风险关闭；第一桶 29/32 与成功桶 0 触发 RISK §2 的补协议实现要求；不判 pass、不报成功率/可达率"
     }
   }
 }

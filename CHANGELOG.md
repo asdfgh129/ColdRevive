@@ -1,3 +1,15 @@
+## [2.4.175] - 2026-11-29 — DOC-39 决定 9 已签 A：R-02 不关闭，补协议能力后重采
+
+> 所有者 21:27 明示「按A执行」。签署栏已回填：不关闭、未接受残余风险、v4 新 sha 重采。
+> 门禁机器字段一个未动；v3 证据与结论不被回写，不判 pass、不报成功率 / 可达率。
+
+- [DOC-39](docs/06-plan/OWNER-DECISIONS-2026-11-29.md) 改为 `status: 已签` / 版本 1.1，
+  保留原有证据表、缺口与三项利弊，仅填 §8 签署栏并在开头记执行口径。
+- `spikes.json.r02_operational_rate_review.review_decision_9` 记录 A、时间、动作与
+  `r02_closed=false` / `residual_risk_accepted=false`；`status` 仍 `prepared`。
+- RISK DOC-13 升 2.4：R-02 行、三桶口径与顶层三项同步「已签 A、v4 重采前不关闭」；
+  DOC-38 / DOC-36 去掉「待签」，改为已签 A 的后续动作。
+
 ## [2.4.174] - 2026-11-29 — R-02 复审结论单起草（DOC-39，待所有者签）
 
 > 纯文档：不改判据、不判 pass、不改门禁机器字段，R-02 仍未关闭。
