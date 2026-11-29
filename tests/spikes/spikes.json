@@ -2798,7 +2798,10 @@
       "streaming_jsonl": true,
       "bootstrap_once": true,
       "discovery_rate_decoupled": true,
-      "bounded_converge_hops": 6
+      "bounded_converge_hops": 6,
+      "raw_packets_streamed_per_key": "2026-11-29 pre-sampling fix: client.records send/recv appended to raw_packets.jsonl with fsync; fills v2 [evidence].raw_packets without changing criteria",
+      "evidence_field_map_and_source_snapshot": "2026-11-29 pre-sampling fix: summary.json records per_node_counts / gate_snapshot / bootstrap_capture_time / evidence_field_map; wrapper archives criteria.toml and bootstrap.targets.json byte-exact",
+      "bootstrap_absolute_path_normalized": "2026-11-29 pre-sampling fix: wrapper resolves --bootstrap to absolute path before spawning probe with cwd=tests/spikes/s2"
     }
   }
 }

@@ -1,3 +1,18 @@
+## [2.4.169] - 2026-11-29 — R-02 v2 证据流补齐（采样前；判据未改）
+
+> 纯工具修复，判据 v2 sha256 仍为 `36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03`，
+> 阈值/采样参数一字未动；本版尚**未**执行公网采样，不判 R-02 pass。门禁机器字段原样。
+
+- `kad-mini r02-live` 新增 `raw_packets.jsonl`：每 key 结束把 `client.records`
+  的 send/recv 原始记录（含 wire_hex）按阶段追加并 `flush + fsync`，与 `per_key.jsonl`
+  的 `raw_packets_streamed` 计数一一对应；墙钟到点也补写中断阶段的已记录包。
+- `summary.json` 补齐 v2 `[evidence].required_fields` 的落点映射：`per_node_counts`、
+  `gate_snapshot`（声明式，非自动 pass）、`bootstrap_capture_time`、`evidence_field_map`。
+- `r02_run.py` 随证据归档 `criteria.toml` 与 `bootstrap.targets.json` 原件；
+  把 `--bootstrap` 归一为绝对路径后再启动 cwd 为 spikes/s2 的探针；MANIFEST 登记
+  逐文件 sha256 与 raw 行数。selftest 48/48、dry-run 五步全过、0.001 s 墙钟冒烟
+  确认 `public_kad_contacted=false`。
+
 ## [2.4.168] - 2026-11-29 — R-02 工具修复 + v2 判据预注册 + 法务确认边界
 
 > 三处工具缺陷已修并验证：`kad-mini` r02-live 现强制墙钟上限（探针 deadline +

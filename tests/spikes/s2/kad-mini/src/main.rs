@@ -2456,6 +2456,35 @@ fn append_jsonl(path: &Path, lines: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// v2 证据补齐：把 client.records 中尚未落盘的 send/recv 原始记录按 key 阶段
+/// 追加到 raw_packets.jsonl（同样 flush + fsync）。游标只前进，不重复写同一条记录；
+/// 即使墙钟到点被强杀，此前每个 key 的原始包仍在盘上。
+fn append_raw_since(
+    path: &Path,
+    records: &[Record],
+    cursor: &mut usize,
+    seq: i64,
+    stage: &str,
+) -> Result<usize, String> {
+    let mut lines: Vec<String> = Vec::new();
+    for rec in records.iter().skip(*cursor) {
+        let fields = match rec.json() {
+            J::Obj(v) => v,
+            _ => return Err("raw record is not a JSON object".into()),
+        };
+        let mut pairs: Vec<(&str, J)> = vec![("seq", n(seq as f64)), ("stage", s(stage))];
+        for (k, v) in &fields {
+            pairs.push((k.as_str(), v.clone()));
+        }
+        lines.push(obj(pairs).dump());
+    }
+    *cursor = records.len();
+    if !lines.is_empty() {
+        append_jsonl(path, &lines)?;
+    }
+    Ok(lines.len())
+}
+
 fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
     let mut blockers = Vec::new();
     let mut info = Vec::new();
@@ -2687,8 +2716,10 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let stream_dir = args.stream_dir.as_ref().unwrap();
     fs::create_dir_all(stream_dir).map_err(|e| format!("create stream_dir: {e}"))?;
     let per_key_path = stream_dir.join("per_key.jsonl");
+    let raw_path = stream_dir.join("raw_packets.jsonl");
     let summary_path = stream_dir.join("summary.json");
     fs::write(&per_key_path, "").map_err(|e| format!("truncate per_key.jsonl: {e}"))?;
+    fs::write(&raw_path, "").map_err(|e| format!("truncate raw_packets.jsonl: {e}"))?;
     let _ = fs::remove_file(&summary_path); // 旧 summary 不得残留
 
     let text = fs::read_to_string(args.bootstrap.as_ref().unwrap()).map_err(|e| format!("bootstrap read: {e}"))?;
@@ -2702,7 +2733,10 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
 
     // v2 修复 C：bootstrap 只做一次，路由池跨 key 增量复用。
     let mut state = R02State::default();
-    let boot_diag = r02_bootstrap_once(&mut client, &mut state, &nodes, &mut disc, deadline);
+    let mut boot_diag = r02_bootstrap_once(&mut client, &mut state, &nodes, &mut disc, deadline);
+    // v2 证据补齐：bootstrap 原始包先落盘；seq=-1 表示 bootstrap 阶段。
+    let mut raw_cursor = 0usize;
+    let boot_raw = append_raw_since(&raw_path, &client.records, &mut raw_cursor, -1, "bootstrap")?;
 
     let mut bucket_protocol: u64 = 0;
     let mut bucket_rejected: u64 = 0;
@@ -2710,6 +2744,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let mut distinct_nodes: HashSet<IpAddr> = HashSet::new();
     let mut wall_clock_cap_reached = expired();
     let mut completed = 0usize;
+    boot_diag.push(("raw_packets_streamed", n(boot_raw as f64)));
 
     for seq in 0..key_count {
         if expired() { wall_clock_cap_reached = true; break; }
@@ -2724,10 +2759,13 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
             r02_converge_key(&mut client, &mut state, &kw_key, &mut disc, deadline);
         if targets.is_empty() {
             bucket_protocol += 1;
+            let raw_appended = append_raw_since(&raw_path, &client.records, &mut raw_cursor,
+                seq as i64, "key_skip")?;
             let mut rec: Vec<(&str, J)> = vec![
                 ("seq", n(seq as f64)),
                 ("skipped", s("no verified in-zone target after bounded convergence")),
                 ("bucket", s("protocol_unparseable")),
+                ("raw_packets_streamed", n(raw_appended as f64)),
             ];
             rec.extend(conv_diag.iter().cloned());
             append_jsonl(&per_key_path, &[obj(rec).dump()])?;
@@ -2773,11 +2811,14 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         } else {
             bucket_protocol += 1; "protocol_unparseable"
         };
+        let raw_appended = append_raw_since(&raw_path, &client.records, &mut raw_cursor,
+            seq as i64, "key")?;
         let mut rec: Vec<(&str, J)> = vec![
             ("seq", n(seq as f64)), ("bucket", s(bucket)),
             ("keyword_ack", b(kw_ack)), ("source_ack", b(src_ack)), ("keyword_hit", b(kw_hit)),
             ("zone_contacts", n(zone_count as f64)),
             ("targets_used", n(targets.len() as f64)),
+            ("raw_packets_streamed", n(raw_appended as f64)),
         ];
         rec.extend(conv_diag.iter().cloned());
         // 每个 key 完成即落盘 + fsync，强杀不丢已完成样本。
@@ -2785,6 +2826,50 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         completed += 1;
     }
     if expired() { wall_clock_cap_reached = true; }
+    // 墙钟到点可能中断某 key 的后半段；把该阶段已产生的包也落盘，seq=-2。
+    let final_raw = append_raw_since(&raw_path, &client.records, &mut raw_cursor, -2, "final")?;
+
+    // v2 [evidence].required_fields：逐节点收发计数直接取自 client.records，
+    // 不把「本地写入」当「对端收到」（ADR-012）。
+    let mut per_node: HashMap<String, (u64, u64)> = HashMap::new();
+    for r in &client.records {
+        let ip = r.peer.rsplit_once(':').map(|p| p.0).unwrap_or(&r.peer).to_string();
+        let e = per_node.entry(ip).or_insert((0, 0));
+        if r.direction == "send" { e.0 += 1; } else if r.direction == "recv" { e.1 += 1; }
+    }
+    let mut per_node_counts: Vec<(String, (u64, u64))> = per_node.into_iter().collect();
+    per_node_counts.sort_by(|a, b| a.0.cmp(&b.0));
+    let per_node_counts = J::Obj(per_node_counts.into_iter().map(|(ip, (sent, recv))| {
+        (ip, obj(vec![("send", n(sent as f64)), ("recv", n(recv as f64))]))
+    }).collect());
+    let bootstrap_capture_time = fs::metadata(args.bootstrap.as_ref().unwrap())
+        .ok().and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| s(utc_iso(d.as_millis() as u64)))
+        .unwrap_or_else(|| s("unavailable"));
+    // 声明式门禁快照，与判据文件 [gate_snapshot] 逐字段一致；不构成自动 pass。
+    let gate_snapshot = obj(vec![
+        ("g2_claim", b(true)),
+        ("s6_status", s("not_run")),
+        ("evidence_valid_for_pass", b(false)),
+        ("auto_pass", b(false)),
+        ("runtime_verified", b(false)),
+        ("counts_toward_nfr02", b(false)),
+        ("source", s("criteria fixture tests/fixtures/r02-operational-rate.toml [gate_snapshot]")),
+    ]);
+    let evidence_field_map = obj(vec![
+        ("recorded_at", s("summary.json:generated_at")),
+        ("criteria_sha256", s("MANIFEST.json + summary.json")),
+        ("git_commit", s("MANIFEST.json")),
+        ("binary_sha256", s("MANIFEST.json")),
+        ("bootstrap_file_sha256", s("MANIFEST.json")),
+        ("bootstrap_capture_time", s("summary.json")),
+        ("per_node_counts", s("summary.json")),
+        ("bucket_counts", s("summary.json + per_key.jsonl")),
+        ("raw_packets", s("raw_packets.jsonl (client.records send/recv, fsync per key)")),
+        ("gate_snapshot", s("summary.json")),
+        ("wall_clock_elapsed", s("summary.json:wall_clock_elapsed_s")),
+    ]);
 
     let effective = bucket_protocol + bucket_rejected + bucket_success;
     let reject_ratio = if effective > 0 { bucket_rejected as f64 / effective as f64 } else { 0.0 };
@@ -2806,6 +2891,10 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("public_kad_contacted", b(public_kad_contacted)),
         ("evidence_valid_for_pass", b(false)),
         ("r02_status", s("not_run")),
+        ("bootstrap_capture_time", bootstrap_capture_time),
+        ("per_node_counts", per_node_counts),
+        ("gate_snapshot", gate_snapshot),
+        ("evidence_field_map", evidence_field_map),
         ("gate", gate),
         ("criteria_sha256_registered", s(args.criteria_sha256.clone().unwrap_or_default())),
         ("key_count", n(key_count as f64)),
@@ -2829,7 +2918,10 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("distinct_nodes", n(distinct_nodes.len() as f64)),
         ("precondition_distinct_nodes_ok", b(precondition_ok)),
         ("verdict", s(verdict)),
-        ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); summary.json")),
+        ("raw_packets_file", s("raw_packets.jsonl")),
+        ("raw_packets_recorded", n(client.records.len() as f64)),
+        ("raw_packets_final_flush", n(final_raw as f64)),
+        ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); raw_packets.jsonl (send/recv per key, fsync per key); summary.json")),
         ("note", s("v2: 单次发现+共享池复用 + 硬墙钟上限 + 逐 key 流式落盘。三桶自动枚举、预警布尔值仅供参考；不判 pass、不改 spikes.json、不报成功率/可达率。结论由实验执行人据逐包证据人工回填。")),
     ]);
     // summary 单独落盘，包装器逐文件登记 sha256。

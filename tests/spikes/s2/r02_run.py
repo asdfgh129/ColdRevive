@@ -16,6 +16,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -52,6 +53,9 @@ def main():
     ap.add_argument("--attest", action="store_true", help="operator attestation for live run")
     ap.add_argument("--out", help="evidence dir name (default: auto)")
     args = ap.parse_args()
+    # 探针子进程 cwd=HERE；把 bootstrap 统一成绝对路径，避免相对路径被解析到
+    # tests/spikes/s2/ 下而误报「无法读取 bootstrap」。
+    args.bootstrap = os.path.abspath(args.bootstrap)
 
     result = {"schema": "coldrevive.r02.run-wrapper/v1",
               "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -132,6 +136,12 @@ def main():
     out_name = args.out or ("r02-operational-rate-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     outdir = os.path.join(EVID, out_name)
     os.makedirs(outdir, exist_ok=True)
+    # 判据与 bootstrap 原件随证据归档；sha 由 MANIFEST 逐文件登记，
+    # bootstrap_capture_time 用原始文件 mtime（拷贝会改 mtime，故在此先取）。
+    bootstrap_capture = dt.datetime.fromtimestamp(
+        os.path.getmtime(args.bootstrap), dt.timezone.utc).isoformat()
+    shutil.copyfile(CRITERIA, os.path.join(outdir, "criteria.toml"))
+    shutil.copyfile(args.bootstrap, os.path.join(outdir, "bootstrap.targets.json"))
     cmd = base + ["--stream-dir", outdir]
     # 外层硬超时 = 判据墙钟上限 + 30s 收尾余量。即使探针内部守门失效，
     # 外层也会杀掉进程；已 fsync 的 per_key.jsonl 不会丢（v1 全缓冲的教训）。
@@ -154,21 +164,27 @@ def main():
     # v2 修复：证据在 per_key.jsonl / summary.json（探针流式写入），
     # 不再依赖 stdout 全缓冲；强杀也能保住已完成样本。
     per_key_path = os.path.join(outdir, "per_key.jsonl")
+    raw_path = os.path.join(outdir, "raw_packets.jsonl")
     summary_path = os.path.join(outdir, "summary.json")
     per_key_lines = 0
     if os.path.exists(per_key_path):
         with open(per_key_path, encoding="utf-8") as f:
             per_key_lines = sum(1 for line in f if line.strip())
+    raw_lines = 0
+    if os.path.exists(raw_path):
+        with open(raw_path, encoding="utf-8") as f:
+            raw_lines = sum(1 for line in f if line.strip())
     summary = None
     if os.path.exists(summary_path):
         try:
             summary = json.load(open(summary_path, encoding="utf-8"))
         except Exception:
             summary = None
-    evidence_ok = per_key_lines > 0 and summary is not None
+    evidence_ok = per_key_lines > 0 and raw_lines > 0 and summary is not None
     step("live_streamed_evidence", evidence_ok,
          {"exit": rc, "timed_out": timed_out,
-          "per_key_lines": per_key_lines, "summary_present": summary is not None})
+          "per_key_lines": per_key_lines, "raw_packet_lines": raw_lines,
+          "summary_present": summary is not None})
 
     # 5. manifest: sha of every artifact, NO pass verdict
     manifest = {"schema": "coldrevive.r02.evidence-manifest/v2",
@@ -178,10 +194,14 @@ def main():
                 "criteria_version": "r02-operational-rate-v2",
                 "wall_clock_cap_s": wall_cap, "key_count": key_count,
                 "bootstrap_sha256": sha256(args.bootstrap),
+                "bootstrap_capture_time": bootstrap_capture,
                 "binary_sha256": sha256(MINI),
                 "git_commit": git_commit(),
                 "outer_timeout_s": outer_timeout, "outer_timed_out": timed_out,
                 "probe_exit": rc, "per_key_lines": per_key_lines,
+                "raw_packet_lines": raw_lines,
+                "evidence_streams": ["per_key.jsonl", "raw_packets.jsonl", "summary.json",
+                                     "criteria.toml", "bootstrap.targets.json"],
                 "probe_verdict": summary.get("verdict") if summary else None,
                 "files": {}}
     for fn in sorted(os.listdir(outdir)):
@@ -193,6 +213,7 @@ def main():
     result["evidence_dir"] = outdir
     result["probe_verdict"] = manifest["probe_verdict"]
     result["per_key_lines"] = per_key_lines
+    result["raw_packet_lines"] = raw_lines
     result["verdict"] = "EXECUTED_NEEDS_HUMAN_VERDICT" if evidence_ok else "BLOCKED_NO_STREAMED_EVIDENCE"
     return dump(result)
 
