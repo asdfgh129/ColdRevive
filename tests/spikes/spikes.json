@@ -2802,6 +2802,26 @@
       "raw_packets_streamed_per_key": "2026-11-29 pre-sampling fix: client.records send/recv appended to raw_packets.jsonl with fsync; fills v2 [evidence].raw_packets without changing criteria",
       "evidence_field_map_and_source_snapshot": "2026-11-29 pre-sampling fix: summary.json records per_node_counts / gate_snapshot / bootstrap_capture_time / evidence_field_map; wrapper archives criteria.toml and bootstrap.targets.json byte-exact",
       "bootstrap_absolute_path_normalized": "2026-11-29 pre-sampling fix: wrapper resolves --bootstrap to absolute path before spawning probe with cwd=tests/spikes/s2"
+    },
+    "last_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
+      "criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
+      "git_commit": "f57ab1b7e2c4215f2eefc2471535b03d13172004",
+      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+      "probe_verdict": "inconclusive_wall_clock_cap",
+      "completed_keys": 41,
+      "key_count": 64,
+      "wall_clock_elapsed_s": 900.9686104,
+      "per_key_lines": 41,
+      "raw_packet_lines": 847,
+      "bucket_counts": {
+        "protocol_unparseable": 38,
+        "index_rejected": 3,
+        "success": 0
+      },
+      "counts_toward_r02_pass": false,
+      "human_verdict_recorded": false,
+      "note": "超时标注，不判 pass；逐 key / 逐包证据已 fsync 归档；status 保持 prepared，门禁字段未动"
     }
   }
 }

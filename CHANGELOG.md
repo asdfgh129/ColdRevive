@@ -1,3 +1,24 @@
+## [2.4.170] - 2026-11-29 — R-02 v2 公网双轨 run 执行完毕：超时未完成，不判 pass
+
+> 门禁机器字段一字未动：`g2_claim=true`、`s6_status=not_run`、
+> `evidence_valid_for_pass=false`、`auto_pass=false`、EX-1 v1 FAIL 78/80、
+> `runtime_verified=false`、`counts_toward_nfr02=false`。判据 v2 sha 未改。
+> 本版只归档执行事实，**不写 R-02 关闭 / 公平性达标 / 公网可发现 / 成功率 / 可达率**。
+
+- 按 `r02-operational-rate-v2` 执行公共 KAD 双轨发布（0x43 + 0x44，pps=1.0）：
+  前置六步全过，探针 exit 0；实测 900.97 s 触 900 s 墙钟帽，完成 **41/64 key**，
+  probe verdict `inconclusive_wall_clock_cap`，wrapper verdict
+  `EXECUTED_NEEDS_HUMAN_VERDICT`。外层 930 s 硬超时未触发。
+- 逐 key 归档已落盘：证据目录
+  `tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z/`，
+  `per_key.jsonl` 41 行、`raw_packets.jsonl` 847 行（send 552 / recv 295，含 wire_hex）、
+  `summary.json`、`probe.stdout/stderr.txt`、判据与 bootstrap 原件、`MANIFEST.json`
+  逐文件 sha256、`RUN-STATEMENT.md` 人工结论说明。
+- 三桶自动枚举 38 / 3 / 0、distinct_nodes=105 只是观测值；因 run 未完成且触帽，
+  不构成预警结论或复审通过。`spikes.json` 仅追加 `last_run`，`status` 仍 `prepared`，
+  人工结论待回填。所有者口径「让它跑完，标注超时不判 pass」已执行。
+- DOC-38 / M3 剩余卡点清单同步现况；L2 书面法务意见仍缺，R-11 与 G4 法务门槛仍挂起。
+
 ## [2.4.169] - 2026-11-29 — R-02 v2 证据流补齐（采样前；判据未改）
 
 > 纯工具修复，判据 v2 sha256 仍为 `36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03`，

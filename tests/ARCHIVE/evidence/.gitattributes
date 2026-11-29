@@ -14,3 +14,4 @@ regression-full-20261128-v163.log -text
 dht-gate-open-20261128/health-snapshot.json -text
 
 tests/ARCHIVE/evidence/r02-operational-rate-20261128T135022Z/* -text
+r02-operational-rate-v2-20261129T105243Z/* -text
