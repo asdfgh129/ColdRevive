@@ -92,9 +92,17 @@ def main():
     key_count = int(mkey.group(1)) if mkey else None
     mver = re.search(r'^version\s*=\s*"([^"]+)"', criteria_text, re.M)
     criteria_version = mver.group(1) if mver else None
-    step("criteria_params_parsed", wall_cap is not None and key_count is not None and criteria_version is not None,
-         {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version})
-    if wall_cap is None or key_count is None or criteria_version is None:
+    mproto = re.search(r"^max_protocol_ratio\s*=\s*([0-9.]+)", criteria_text, re.M)
+    max_protocol_ratio = float(mproto.group(1)) if mproto else None
+    msuccess = re.search(r"^min_success_samples\s*=\s*(\d+)", criteria_text, re.M)
+    min_success_samples = int(msuccess.group(1)) if msuccess else None
+    step("criteria_params_parsed",
+         wall_cap is not None and key_count is not None and criteria_version is not None
+         and max_protocol_ratio is not None and min_success_samples is not None,
+         {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version,
+          "max_protocol_ratio": max_protocol_ratio, "min_success_samples": min_success_samples})
+    if (wall_cap is None or key_count is None or criteria_version is None
+            or max_protocol_ratio is None or min_success_samples is None):
         return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
@@ -112,6 +120,8 @@ def main():
     base = [MINI, "r02-live", "--bootstrap", args.bootstrap,
             "--criteria-sha256", actual, "--criteria-version", criteria_version,
             "--wall-clock-cap-s", str(wall_cap), "--key-count", str(key_count),
+            "--max-protocol-ratio", str(max_protocol_ratio),
+            "--min-success-samples", str(min_success_samples),
             "--attest-i-am-the-experiment-operator"]
 
     # 3. gate check
@@ -195,6 +205,8 @@ def main():
                 "criteria_sha256": actual,
                 "criteria_version": criteria_version,
                 "wall_clock_cap_s": wall_cap, "key_count": key_count,
+                "max_protocol_ratio": max_protocol_ratio,
+                "min_success_samples": min_success_samples,
                 "bootstrap_sha256": sha256(args.bootstrap),
                 "bootstrap_capture_time": bootstrap_capture,
                 "binary_sha256": sha256(MINI),

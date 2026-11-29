@@ -358,18 +358,31 @@ impl Limiter {
 
 // ------------------------------------------------------------------- client --
 
+#[derive(Clone)]
+struct CapturedResponse {
+    from: SocketAddr,
+    opcode: u8,
+    payload: Vec<u8>,
+    at_ms: u64,
+}
+
 struct Client {
     name: String,
     sock: UdpSocket,
     id: KadId,
     records: Vec<Record>,
+    /// v4 response-capture fix: a delayed PUBLISH_RES / SEARCH_RES from a
+    /// different target used to be discarded by `exchange`'s peer filter.
+    /// Keep those datagrams so the per-key accounting can still credit them
+    /// after echo validation; raw packets were already fsynced either way.
+    captured: Vec<CapturedResponse>,
 }
 
 impl Client {
     fn bind(name: &str, id: KadId) -> io::Result<Self> {
         let sock = UdpSocket::bind("127.0.0.1:0")?;
         sock.set_read_timeout(Some(Duration::from_secs(2)))?;
-        Ok(Client { name: name.into(), sock, id, records: Vec::new() })
+        Ok(Client { name: name.into(), sock, id, records: Vec::new(), captured: Vec::new() })
     }
     /// Only used by `lan-probe`: binding to 0.0.0.0 is required for replies from
     /// a LAN peer to reach us (a 127.0.0.1-bound socket would advertise itself
@@ -377,7 +390,7 @@ impl Client {
     fn bind_any(name: &str, id: KadId) -> io::Result<Self> {
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.set_read_timeout(Some(Duration::from_secs(3)))?;
-        Ok(Client { name: name.into(), sock, id, records: Vec::new() })
+        Ok(Client { name: name.into(), sock, id, records: Vec::new(), captured: Vec::new() })
     }
     fn addr(&self) -> SocketAddr {
         self.sock.local_addr().expect("bound")
@@ -403,7 +416,52 @@ impl Client {
         let data = buf[..len].to_vec();
         self.records
             .push(rec(&self.name, "recv", &from.to_string(), &data, detail));
+        // v4: retain late index responses even when this `exchange` is waiting
+        // for a different peer. Only the two response opcodes are buffered;
+        // everything else stays in the fsynced raw packet stream only.
+        if let Ok((opcode, payload)) = decode_wire(&data) {
+            if opcode == op::PUBLISH_RES || opcode == op::SEARCH_RES {
+                self.captured.push(CapturedResponse {
+                    from,
+                    opcode,
+                    payload,
+                    at_ms: unix_ms(),
+                });
+            }
+        }
         Ok((from, data))
+    }
+
+    /// v4: take a buffered PUBLISH_RES only if its echoed Key matches the one
+    /// we published. A stale ACK for a previous key is consumed and rejected,
+    /// never credited to the current key.
+    fn take_publish_ack(&mut self, from: SocketAddr, expected_key: &KadId) -> Option<u8> {
+        if let Some(pos) = self.captured.iter().position(|c| {
+            c.opcode == op::PUBLISH_RES && c.from == from
+        }) {
+            let c = self.captured.remove(pos);
+            if let Ok(res) = parse_publish_res(&c.payload) {
+                if res.key == *expected_key {
+                    return Some(res.load);
+                }
+            }
+        }
+        None
+    }
+
+    /// v4: a delayed SEARCH_RES is credited only when its target and answer
+    /// both match the exact key / source id under review.
+    fn take_search_hit(&mut self, from: SocketAddr, target: &KadId, source_id: &KadId) -> bool {
+        if let Some(pos) = self.captured.iter().position(|c| {
+            c.opcode == op::SEARCH_RES && c.from == from
+        }) {
+            let c = self.captured.remove(pos);
+            if let Ok(res) = parse_search_res(&c.payload) {
+                return res.target == *target
+                    && res.answers.iter().any(|a| a.source_id == *source_id);
+            }
+        }
+        false
     }
     /// Send one request, wait for one datagram, verify the expected opcode.
     fn exchange(
@@ -2422,6 +2480,10 @@ struct R02Args {
     /// 不得在探针里硬编码，避免「判据固定后工具悄悄放宽」。
     wall_clock_cap_s: Option<f64>,
     key_count: Option<usize>,
+    /// v4 预注册的能力门槛：第一桶占比上限与最小成功样本数。必须由包装器
+    /// 从判据文件传入；不达标记 `inconclusive_probe_capability`，不自动 pass。
+    max_protocol_ratio: Option<f64>,
+    min_success_samples: Option<usize>,
     /// 流式落盘目录：每个 key 结束即追加一行 JSONL 并 fsync，强杀也不丢已完成样本。
     stream_dir: Option<PathBuf>,
 }
@@ -2574,6 +2636,16 @@ fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
         Some(v) if (1..=64).contains(&v) => info.push(format!("key_count={v}")),
         Some(v) => blockers.push(format!("--key-count={v} 非法（须 1..=64）")),
         None => blockers.push("缺少 --key-count（须由判据文件传入）".into()),
+    }
+    match args.max_protocol_ratio {
+        Some(v) if (0.0..=1.0).contains(&v) => info.push(format!("max_protocol_ratio={v}")),
+        Some(v) => blockers.push(format!("--max-protocol-ratio={v} 非法（须 0..=1）")),
+        None => blockers.push("缺少 --max-protocol-ratio（须由判据文件传入）".into()),
+    }
+    match args.min_success_samples {
+        Some(v) if v >= 1 => info.push(format!("min_success_samples={v}")),
+        Some(v) => blockers.push(format!("--min-success-samples={v} 非法（须 >=1）")),
+        None => blockers.push("缺少 --min-success-samples（须由判据文件传入）".into()),
     }
     // 流式落盘目录只在真实运行时必填；--check 不发包，不要求。
     if !args.check_only && args.stream_dir.is_none() {
@@ -2756,31 +2828,39 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
 
     for seq in 0..key_count {
         if expired() { wall_clock_cap_reached = true; break; }
-        let kw_logical = format!("R02_V2:{seq}:kw");
+        let kw_logical = format!("R02_V4:{seq}:kw");
         let kw_key = kad_keyword_hash(&kw_logical);
-        let file_hash = ed2k_hash(format!("R02_V2:{seq}:src").as_bytes());
+        let file_hash = ed2k_hash(format!("R02_V4:{seq}:src").as_bytes());
         let filename = format!("r02-{seq}.bin");
         let fsize = 64u64 + seq as u64;
 
-        // 有界收敛（<=6 跳）在共享池上增量进行；未收敛按 skip_and_record 记协议桶。
-        let (targets, zone_count, conv_diag) =
+        // v4 protocol fix: 0x43 的距离判据用 keyword key，0x44 的距离判据用
+        // fileID（PROTO §2.2.1）。v3 把两轨都发给 keyword-zone 目标，源轨
+        // 几乎必然越界而被静默丢弃；v4 对两条轨道各自做有界收敛。
+        let (kw_targets, kw_zone_count, kw_conv_diag) =
             r02_converge_key(&mut client, &mut state, &kw_key, &mut disc, deadline);
-        if targets.is_empty() {
+        let (src_targets, src_zone_count, src_conv_diag) =
+            r02_converge_key(&mut client, &mut state, &file_hash, &mut disc, deadline);
+        if kw_targets.is_empty() {
             bucket_protocol += 1;
             let raw_appended = append_raw_since(&raw_path, &client.records, &mut raw_cursor,
                 seq as i64, "key_skip")?;
-            let mut rec: Vec<(&str, J)> = vec![
-                ("seq", n(seq as f64)),
-                ("skipped", s("no verified in-zone target after bounded convergence")),
-                ("bucket", s("protocol_unparseable")),
-                ("raw_packets_streamed", n(raw_appended as f64)),
+            let mut rec: Vec<(String, J)> = vec![
+                ("seq".into(), n(seq as f64)),
+                ("skipped".into(), s("no verified in-zone keyword target after bounded convergence")),
+                ("bucket".into(), s("protocol_unparseable")),
+                ("raw_packets_streamed".into(), n(raw_appended as f64)),
+                ("keyword_zone_contacts".into(), n(kw_zone_count as f64)),
+                ("source_zone_contacts".into(), n(src_zone_count as f64)),
             ];
-            rec.extend(conv_diag.iter().cloned());
-            append_jsonl(&per_key_path, &[obj(rec).dump()])?;
+            rec.extend(kw_conv_diag.iter().map(|(k, v)| (format!("keyword_{k}"), v.clone())));
+            rec.extend(src_conv_diag.iter().map(|(k, v)| (format!("source_{k}"), v.clone())));
+            append_jsonl(&per_key_path, &[J::Obj(rec).dump()])?;
             completed += 1;
             continue;
         }
-        for t in &targets { distinct_nodes.insert(contact_addr(t).ip()); }
+        for t in &kw_targets { distinct_nodes.insert(contact_addr(t).ip()); }
+        for t in &src_targets { distinct_nodes.insert(contact_addr(t).ip()); }
 
         let entry = IndexEntry {
             source_id: file_hash,
@@ -2790,25 +2870,62 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         let mut kw_ack = false;
         let mut src_ack = false;
         let mut kw_hit = false;
-        for t in &targets {
+        let mut kw_ack_immediate = false;
+        let mut src_ack_immediate = false;
+        let mut kw_ack_captured = false;
+        let mut src_ack_captured = false;
+        let mut kw_hit_captured = false;
+        let mut kw_ack_addr: Option<SocketAddr> = None;
+
+        for t in &kw_targets {
             if expired() { wall_clock_cap_reached = true; break; }
             let addr = contact_addr(t);
-            if client.exchange(addr, &publish_key_req(&kw_key, &[entry.clone()]), op::PUBLISH_RES,
-                "r02: PUBLISH_KEY_REQ (0x43)", "r02: PUBLISH_RES (kw)", &mut limiter, None).is_ok() {
-                kw_ack = true;
+            if let Ok((p, _)) = client.exchange(addr, &publish_key_req(&kw_key, &[entry.clone()]), op::PUBLISH_RES,
+                "r02: PUBLISH_KEY_REQ (0x43)", "r02: PUBLISH_RES (kw)", &mut limiter, None) {
+                if parse_publish_res(&p).map(|r| r.key == kw_key).unwrap_or(false) {
+                    kw_ack = true; kw_ack_immediate = true; kw_ack_addr = Some(addr);
+                }
             }
+        }
+        for t in &src_targets {
             if expired() { wall_clock_cap_reached = true; break; }
-            if client.exchange(addr, &publish_source_req(&file_hash, &file_hash, &tags), op::PUBLISH_RES,
-                "r02: PUBLISH_SOURCE_REQ (0x44)", "r02: PUBLISH_RES (src)", &mut limiter, None).is_ok() {
-                src_ack = true;
+            let addr = contact_addr(t);
+            if let Ok((p, _)) = client.exchange(addr, &publish_source_req(&file_hash, &file_hash, &tags), op::PUBLISH_RES,
+                "r02: PUBLISH_SOURCE_REQ (0x44)", "r02: PUBLISH_RES (src)", &mut limiter, None) {
+                if parse_publish_res(&p).map(|r| r.key == file_hash).unwrap_or(false) {
+                    src_ack = true; src_ack_immediate = true;
+                }
             }
-            if kw_ack && !expired() {
-                // SEARCH 是读操作，非 PUBLISH；判据 pps=1.0 只约束发布速率，读走快速 limiter。
+        }
+        // v4: credit delayed responses captured while waiting on another peer.
+        if !kw_ack {
+            for t in &kw_targets {
+                if client.take_publish_ack(contact_addr(t), &kw_key).is_some() {
+                    kw_ack = true; kw_ack_captured = true; kw_ack_addr = Some(contact_addr(t));
+                    break;
+                }
+            }
+        }
+        if !src_ack {
+            for t in &src_targets {
+                if client.take_publish_ack(contact_addr(t), &file_hash).is_some() {
+                    src_ack = true; src_ack_captured = true;
+                    break;
+                }
+            }
+        }
+        if let Some(addr) = kw_ack_addr {
+            if !expired() {
+                // SEARCH 是读操作；判据 pps=1.0 只约束 PUBLISH，读走快速 limiter。
                 if let Ok((p, _)) = client.exchange(addr, &search_key_req(&kw_key), op::SEARCH_RES,
                     "r02: SEARCH_KEY_REQ (0x33)", "r02: SEARCH_RES (kw)", &mut disc, None) {
-                    if let Ok(sr) = parse_search_res(&p) {
-                        if sr.answers.iter().any(|a| a.source_id == file_hash) { kw_hit = true; }
+                    if parse_search_res(&p).map(|sr| sr.target == kw_key
+                        && sr.answers.iter().any(|a| a.source_id == file_hash)).unwrap_or(false) {
+                        kw_hit = true;
                     }
+                }
+                if !kw_hit && client.take_search_hit(addr, &kw_key, &file_hash) {
+                    kw_hit = true; kw_hit_captured = true;
                 }
             }
         }
@@ -2821,16 +2938,25 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         };
         let raw_appended = append_raw_since(&raw_path, &client.records, &mut raw_cursor,
             seq as i64, "key")?;
-        let mut rec: Vec<(&str, J)> = vec![
-            ("seq", n(seq as f64)), ("bucket", s(bucket)),
-            ("keyword_ack", b(kw_ack)), ("source_ack", b(src_ack)), ("keyword_hit", b(kw_hit)),
-            ("zone_contacts", n(zone_count as f64)),
-            ("targets_used", n(targets.len() as f64)),
-            ("raw_packets_streamed", n(raw_appended as f64)),
+        let mut rec: Vec<(String, J)> = vec![
+            ("seq".into(), n(seq as f64)), ("bucket".into(), s(bucket)),
+            ("keyword_ack".into(), b(kw_ack)), ("source_ack".into(), b(src_ack)),
+            ("keyword_hit".into(), b(kw_hit)),
+            ("keyword_ack_immediate".into(), b(kw_ack_immediate)),
+            ("source_ack_immediate".into(), b(src_ack_immediate)),
+            ("keyword_ack_captured".into(), b(kw_ack_captured)),
+            ("source_ack_captured".into(), b(src_ack_captured)),
+            ("keyword_hit_captured".into(), b(kw_hit_captured)),
+            ("keyword_zone_contacts".into(), n(kw_zone_count as f64)),
+            ("source_zone_contacts".into(), n(src_zone_count as f64)),
+            ("keyword_targets_used".into(), n(kw_targets.len() as f64)),
+            ("source_targets_used".into(), n(src_targets.len() as f64)),
+            ("raw_packets_streamed".into(), n(raw_appended as f64)),
         ];
-        rec.extend(conv_diag.iter().cloned());
+        rec.extend(kw_conv_diag.iter().map(|(k, v)| (format!("keyword_{k}"), v.clone())));
+        rec.extend(src_conv_diag.iter().map(|(k, v)| (format!("source_{k}"), v.clone())));
         // 每个 key 完成即落盘 + fsync，强杀不丢已完成样本。
-        append_jsonl(&per_key_path, &[obj(rec).dump()])?;
+        append_jsonl(&per_key_path, &[J::Obj(rec).dump()])?;
         completed += 1;
     }
     if expired() { wall_clock_cap_reached = true; }
@@ -2877,15 +3003,23 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("raw_packets", s("raw_packets.jsonl (client.records send/recv, fsync per key)")),
         ("gate_snapshot", s("summary.json")),
         ("wall_clock_elapsed", s("summary.json:wall_clock_elapsed_s")),
+        ("dual_track_convergence", s("per_key.jsonl: keyword_* / source_* convergence fields; summary.json")),
+        ("publish_ack_echo_validation", s("per_key.jsonl: *_ack_immediate / *_ack_captured")),
+        ("protocol_capability_gate", s("summary.json: protocol_ratio / capability_gate_met")),
     ]);
 
     let effective = bucket_protocol + bucket_rejected + bucket_success;
     let reject_ratio = if effective > 0 { bucket_rejected as f64 / effective as f64 } else { 0.0 };
+    let protocol_ratio = if effective > 0 { bucket_protocol as f64 / effective as f64 } else { 0.0 };
+    let max_protocol_ratio = args.max_protocol_ratio.unwrap();
+    let min_success_samples = args.min_success_samples.unwrap();
     let warning = reject_ratio > 0.20 && effective >= 10;
+    let capability_ok = protocol_ratio <= max_protocol_ratio && bucket_success >= min_success_samples as u64;
     let precondition_ok = distinct_nodes.len() >= 10 && completed >= key_count && !wall_clock_cap_reached;
     let verdict = if wall_clock_cap_reached { "inconclusive_wall_clock_cap" }
         else if completed < key_count { "inconclusive_incomplete" }
         else if !precondition_ok { "inconclusive_environment_blocked" }
+        else if !capability_ok { "inconclusive_probe_capability" }
         else if warning { "rejection_warning" }
         else { "no_rejection_warning" };
 
@@ -2893,7 +3027,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     // public_kad_contacted 必须据实：墙钟在发现前就到期时一个包都没发。
     let public_kad_contacted = client.records.iter().any(|r| r.direction == "send");
     let summary = obj(vec![
-        ("schema", s("coldrevive.r02.operational-rate/v2")),
+        ("schema", s("coldrevive.r02.operational-rate/v3")),
         ("generated_at", s(utc_iso(unix_ms()))),
         ("mode", s("r02-live")),
         ("public_kad_contacted", b(public_kad_contacted)),
@@ -2914,6 +3048,14 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("discovery_limiter_pps", n(20.0)),
         ("bootstrap_once", b(true)),
         ("max_converge_hops_per_key", n(R02_MAX_HOPS as f64)),
+        ("dual_track_convergence", b(true)),
+        ("publish_ack_echo_validated", b(true)),
+        ("late_response_capture", b(true)),
+        ("max_protocol_ratio", n(max_protocol_ratio)),
+        ("min_success_samples", n(min_success_samples as f64)),
+        ("protocol_ratio", n(protocol_ratio)),
+        ("capability_gate_met", b(capability_ok)),
+        ("captured_responses_remaining", n(client.captured.len() as f64)),
         ("boot_diag", J::Obj(boot_diag.iter().cloned().map(|(k, v)| (k.to_string(), v)).collect())),
         ("wall_clock_cap_s", n(cap)),
         ("wall_clock_elapsed_s", n(elapsed_s)),
@@ -2924,6 +3066,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("effective_samples", n(effective as f64)),
         ("reject_ratio", n(reject_ratio)),
         ("warning_threshold_exceeded", b(warning)),
+        ("protocol_unparseable_ratio", n(protocol_ratio)),
         ("distinct_nodes", n(distinct_nodes.len() as f64)),
         ("precondition_distinct_nodes_ok", b(precondition_ok)),
         ("verdict", s(verdict)),
@@ -2931,7 +3074,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("raw_packets_recorded", n(client.records.len() as f64)),
         ("raw_packets_final_flush", n(final_raw as f64)),
         ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); raw_packets.jsonl (send/recv per key, fsync per key); summary.json")),
-        ("note", s("v2: 单次发现+共享池复用 + 硬墙钟上限 + 逐 key 流式落盘。三桶自动枚举、预警布尔值仅供参考；不判 pass、不改 spikes.json、不报成功率/可达率。结论由实验执行人据逐包证据人工回填。")),
+        ("note", s("v4: 双轨各自收敛到自己的 tolerance zone（0x43 用 keyword key，0x44 用 fileID）+ PUBLISH_RES 回显校验 + 迟包捕获；第一桶上限与最小成功数未达即 inconclusive_probe_capability。三桶布尔值仅供参考；不判 pass、不改 spikes.json、不报成功率/可达率。结论由实验执行人据逐包证据人工回填。")),
     ]);
     // summary 单独落盘，包装器逐文件登记 sha256。
     fs::write(&summary_path, format!("{}\n", summary.dump()))
@@ -4086,6 +4229,8 @@ fn main() {
                 check_only: argv.iter().any(|a| a == "--check"),
                 wall_clock_cap_s: arg_value(&argv, "--wall-clock-cap-s").and_then(|v| v.parse().ok()),
                 key_count: arg_value(&argv, "--key-count").and_then(|v| v.parse().ok()),
+                max_protocol_ratio: arg_value(&argv, "--max-protocol-ratio").and_then(|v| v.parse().ok()),
+                min_success_samples: arg_value(&argv, "--min-success-samples").and_then(|v| v.parse().ok()),
                 stream_dir: arg_value(&argv, "--stream-dir").map(PathBuf::from),
             };
             let check_only = args.check_only;
@@ -4280,6 +4425,14 @@ fn run_selftest() -> Result<J, String> {
         ("find_node_res", parse_find_node_res(&parse_frame(&find_node_res(&key, &[c.clone()])).unwrap().1).is_ok()),
         ("publish_key_req", parse_publish_key_req(&parse_frame(&publish_key_req(&key, &entries)).unwrap().1).is_ok()),
         ("publish_res", parse_publish_res(&parse_frame(&publish_res(&key, 0)).unwrap().1).is_ok()),
+        ("publish_res.echo_match", parse_publish_res(&parse_frame(&publish_res(&key, 0)).unwrap().1)
+            .map(|r| r.key == key).unwrap_or(false)),
+        ("publish_res.echo_mismatch_rejected", {
+            let mut other = key; other[0] ^= 0x01;
+            parse_publish_res(&parse_frame(&publish_res(&other, 0)).unwrap().1)
+                .map(|r| r.key != key).unwrap_or(false)
+        }),
+        ("publish_res.malformed_rejected", parse_publish_res(&[]).is_err()),
         ("search_key_req", parse_search_key_req(&parse_frame(&search_key_req(&key)).unwrap().1).is_ok()),
         ("search_res", parse_search_res(&parse_frame(&search_res(&c.id, &key, &entries)).unwrap().1).is_ok()),
         ("publish_source_req", {

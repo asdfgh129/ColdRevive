@@ -2750,10 +2750,11 @@
   },
   "r02_operational_rate_review": {
     "recorded_at": "2026-11-29T19:19:04+08:00",
-    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + owner 2026-11-29 19:17 instruction to rerun under new preregistered criteria",
+    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, fix protocol capability then resample under v4)",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+    "criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+    "v4_registered_at": "2026-11-29T21:35:09+08:00",
     "public_gate_requested": true,
     "public_gate_config": {
       "max_per_min": 4,
@@ -2762,15 +2763,21 @@
     },
     "g0_override": {
       "new_value": {
-        "sample_size": 64,
+        "sample_size": 48,
+        "key_count": 24,
         "rate_limit_pps": 1.0,
         "dual_track": true,
         "distinct_nodes_min": 10
       },
+      "v3_override_value": {
+        "sample_size": 64,
+        "key_count": 32,
+        "note": "v3 已完成但不判 pass；第一桶 29/32、成功桶 0，DOC-39 决定 9=A 不用其关闭 R-02"
+      },
       "v2_override_value": {
         "sample_size": 128,
         "key_count": 64,
-        "note": "v2 run 触 900s 帽未完成；历史值保留，不用于解释 v3 数据"
+        "note": "v2 run 触 900s 帽未完成；历史值保留，不用于解释 v3/v4 数据"
       },
       "old_value": {
         "sample_size": 3,
@@ -2779,7 +2786,7 @@
         "distinct_nodes_min": 10
       },
       "old_value_preserved_in": "spikes.S2.public_kad_approval.confirmed（不改写，作为历史判定记录）",
-      "reason": "决定 7=C 授权突破 G0 sample_size_max=10；v3 64=32 key x 双轨（v2 为 128=64 key x 双轨，因 900s 帽未完成）；pps 仍留 G0 上限内",
+      "reason": "决定 7=C 授权突破 G0 sample_size_max=10；v4 48=24 key x 双轨（v3 为 64=32 key x 双轨，v2 为 128=64 key x 双轨）；pps 仍留 G0 上限内",
       "red_line_note": "PLAN §2 红线 2「禁止批量发布测试 Key / --sample-size 硬上限 10」被决定 7=C 显式突破，风险由所有者签字承担；不靠 CLI 绕过，需在门禁逻辑中为 r02 模式单列路径"
     },
     "status": "prepared",
@@ -2790,13 +2797,14 @@
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
     ],
-    "criteria_version": "r02-operational-rate-v3",
+    "criteria_version": "r02-operational-rate-v4",
     "criteria_chain": [
       { "version": "r02-operational-rate-v1", "sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a", "outcome": "VOID_NO_EVIDENCE" },
       { "version": "r02-operational-rate-v2", "sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03", "outcome": "inconclusive_wall_clock_cap, 41/64 keys, evidence complete" },
-      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict backfilled 2026-11-29 19:52: no pass, R-02 not closed" }
+      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict backfilled 2026-11-29 19:52: no pass, R-02 not closed" },
+      { "version": "r02-operational-rate-v4", "sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483", "outcome": "preregistered before sampling after DOC-39 decision A; 24 keys, dual-track own-zone convergence, capability gate max_protocol_ratio=0.50 / min_success_samples=3" }
     ],
-    "previous_criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
+    "previous_criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
     "previous_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
       "verdict": "inconclusive_wall_clock_cap",
@@ -2817,6 +2825,14 @@
       "unchanged": "pps 1.0, dual track, fanout 3, bounded hops 6, min distinct nodes 10, bucket thresholds, evidence requirements",
       "no_retroactive_interpretation": true
     },
+    "v4_revision": {
+      "change": "两轨各自按自身 tolerance zone 收敛；PUBLISH_RES 解析+回显校验；迟到响应捕获；key_count 32 -> 24；key 前缀 R02_V2 -> R02_V4",
+      "root_cause": "aMule Process2PublishSourceRequest 的距离判据用 fileID；v3 把 0x44 发给 keyword-zone 目标，源轨大多数被静默丢弃",
+      "capability_gate": { "max_protocol_ratio": 0.5, "min_success_samples": 3, "failure_verdict": "inconclusive_probe_capability" },
+      "projection_s": "590-760",
+      "wall_clock_cap_s": 900,
+      "no_retroactive_interpretation": true
+    },
     "tool_fixes": {
       "wall_clock_cap_enforced": true,
       "streaming_jsonl": true,
@@ -2826,7 +2842,11 @@
       "raw_packets_streamed_per_key": "2026-11-29 pre-sampling fix: client.records send/recv appended to raw_packets.jsonl with fsync; fills v2 [evidence].raw_packets without changing criteria",
       "evidence_field_map_and_source_snapshot": "2026-11-29 pre-sampling fix: summary.json records per_node_counts / gate_snapshot / bootstrap_capture_time / evidence_field_map; wrapper archives criteria.toml and bootstrap.targets.json byte-exact",
       "bootstrap_absolute_path_normalized": "2026-11-29 pre-sampling fix: wrapper resolves --bootstrap to absolute path before spawning probe with cwd=tests/spikes/s2",
-      "criteria_version_bound": "2026-11-29 19:19 pre-v3-sampling fix: TOML version parsed and passed to probe; summary/MANIFEST carry v3 instead of hardcoded v2"
+      "criteria_version_bound": "2026-11-29 19:19 pre-v3-sampling fix: TOML version parsed and passed to probe; summary/MANIFEST carry current version instead of hardcoded v2",
+      "v4_dual_track_convergence": "2026-11-29 21:35 pre-v4-sampling fix: 0x43 targets converge on keyword key, 0x44 targets converge on fileID; per-key JSONL records keyword_* / source_* fields",
+      "v4_publish_ack_echo_validation": "2026-11-29 21:35 pre-v4-sampling fix: PUBLISH_RES payload parsed and echoed Key must match published key before counting ACK",
+      "v4_late_response_capture": "2026-11-29 21:35 pre-v4-sampling fix: delayed 0x4B/0x3B datagrams from other peers are buffered and credited only after Key echo validation",
+      "v4_capability_gate_bound": "2026-11-29 21:35 pre-v4-sampling fix: max_protocol_ratio and min_success_samples parsed from TOML and passed to probe; failure yields inconclusive_probe_capability, never auto pass"
     },
     "v2_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
