@@ -2749,11 +2749,11 @@
     "spike_status_changed": false
   },
   "r02_operational_rate_review": {
-    "recorded_at": "2026-11-29T10:09:00+08:00",
-    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track)",
+    "recorded_at": "2026-11-29T19:19:04+08:00",
+    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + owner 2026-11-29 19:17 instruction to rerun under new preregistered criteria",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
+    "criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
     "public_gate_requested": true,
     "public_gate_config": {
       "max_per_min": 4,
@@ -2762,10 +2762,15 @@
     },
     "g0_override": {
       "new_value": {
-        "sample_size": 128,
+        "sample_size": 64,
         "rate_limit_pps": 1.0,
         "dual_track": true,
         "distinct_nodes_min": 10
+      },
+      "v2_override_value": {
+        "sample_size": 128,
+        "key_count": 64,
+        "note": "v2 run 触 900s 帽未完成；历史值保留，不用于解释 v3 数据"
       },
       "old_value": {
         "sample_size": 3,
@@ -2774,7 +2779,7 @@
         "distinct_nodes_min": 10
       },
       "old_value_preserved_in": "spikes.S2.public_kad_approval.confirmed（不改写，作为历史判定记录）",
-      "reason": "决定 7=C 授权突破 G0 sample_size_max=10；128=64 key x 双轨；pps 仍留 G0 上限内",
+      "reason": "决定 7=C 授权突破 G0 sample_size_max=10；v3 64=32 key x 双轨（v2 为 128=64 key x 双轨，因 900s 帽未完成）；pps 仍留 G0 上限内",
       "red_line_note": "PLAN §2 红线 2「禁止批量发布测试 Key / --sample-size 硬上限 10」被决定 7=C 显式突破，风险由所有者签字承担；不靠 CLI 绕过，需在门禁逻辑中为 r02 模式单列路径"
     },
     "status": "prepared",
@@ -2785,13 +2790,32 @@
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
     ],
-    "criteria_version": "r02-operational-rate-v2",
-    "previous_criteria_sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a",
+    "criteria_version": "r02-operational-rate-v3",
+    "criteria_chain": [
+      { "version": "r02-operational-rate-v1", "sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a", "outcome": "VOID_NO_EVIDENCE" },
+      { "version": "r02-operational-rate-v2", "sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03", "outcome": "inconclusive_wall_clock_cap, 41/64 keys, evidence complete" },
+      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "prepared before sampling" }
+    ],
+    "previous_criteria_sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
     "previous_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
+      "verdict": "inconclusive_wall_clock_cap",
+      "reason": "900.97s > cap 900s; 41/64 keys; evidence complete but not a verdict",
+      "counts_toward_r02": false
+    },
+    "historical_void_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-20261128T135022Z",
       "verdict": "VOID_NO_EVIDENCE",
       "reason": "87min > cap 900s; buffered output lost on kill",
       "counts_toward_r02": false
+    },
+    "v3_revision": {
+      "change": "publish_corpus.key_count 64 -> 32; max_publish_requests 384 -> 192",
+      "reason": "v2 timing: bootstrap 15.9s, per-key span 18.9s + inter-key gap 2.7s; 64 keys cannot finish under 900s cap",
+      "projection_s": 707,
+      "wall_clock_cap_s": 900,
+      "unchanged": "pps 1.0, dual track, fanout 3, bounded hops 6, min distinct nodes 10, bucket thresholds, evidence requirements",
+      "no_retroactive_interpretation": true
     },
     "tool_fixes": {
       "wall_clock_cap_enforced": true,
@@ -2801,7 +2825,8 @@
       "bounded_converge_hops": 6,
       "raw_packets_streamed_per_key": "2026-11-29 pre-sampling fix: client.records send/recv appended to raw_packets.jsonl with fsync; fills v2 [evidence].raw_packets without changing criteria",
       "evidence_field_map_and_source_snapshot": "2026-11-29 pre-sampling fix: summary.json records per_node_counts / gate_snapshot / bootstrap_capture_time / evidence_field_map; wrapper archives criteria.toml and bootstrap.targets.json byte-exact",
-      "bootstrap_absolute_path_normalized": "2026-11-29 pre-sampling fix: wrapper resolves --bootstrap to absolute path before spawning probe with cwd=tests/spikes/s2"
+      "bootstrap_absolute_path_normalized": "2026-11-29 pre-sampling fix: wrapper resolves --bootstrap to absolute path before spawning probe with cwd=tests/spikes/s2",
+      "criteria_version_bound": "2026-11-29 19:19 pre-v3-sampling fix: TOML version parsed and passed to probe; summary/MANIFEST carry v3 instead of hardcoded v2"
     },
     "last_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",

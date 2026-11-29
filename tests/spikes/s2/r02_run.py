@@ -88,11 +88,13 @@ def main():
     # 绝不依赖探针内置默认值（否则「判据固定后工具可悄悄放宽」）。
     mcap = re.search(r"wall_clock_cap_s\s*=\s*([0-9.]+)", criteria_text)
     wall_cap = float(mcap.group(1)) if mcap else None
-    mkey = re.search(r"key_count\s*=\s*(\d+)", criteria_text)
+    mkey = re.search(r"^key_count\s*=\s*(\d+)", criteria_text, re.M)
     key_count = int(mkey.group(1)) if mkey else None
-    step("criteria_params_parsed", wall_cap is not None and key_count is not None,
-         {"wall_clock_cap_s": wall_cap, "key_count": key_count})
-    if wall_cap is None or key_count is None:
+    mver = re.search(r'^version\s*=\s*"([^"]+)"', criteria_text, re.M)
+    criteria_version = mver.group(1) if mver else None
+    step("criteria_params_parsed", wall_cap is not None and key_count is not None and criteria_version is not None,
+         {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version})
+    if wall_cap is None or key_count is None or criteria_version is None:
         return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
@@ -108,7 +110,7 @@ def main():
         step("binary_exists", False, MINI); return dump(result)
 
     base = [MINI, "r02-live", "--bootstrap", args.bootstrap,
-            "--criteria-sha256", actual,
+            "--criteria-sha256", actual, "--criteria-version", criteria_version,
             "--wall-clock-cap-s", str(wall_cap), "--key-count", str(key_count),
             "--attest-i-am-the-experiment-operator"]
 
@@ -191,7 +193,7 @@ def main():
                 "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "started_at": started.isoformat(), "finished_at": finished.isoformat(),
                 "criteria_sha256": actual,
-                "criteria_version": "r02-operational-rate-v2",
+                "criteria_version": criteria_version,
                 "wall_clock_cap_s": wall_cap, "key_count": key_count,
                 "bootstrap_sha256": sha256(args.bootstrap),
                 "bootstrap_capture_time": bootstrap_capture,
@@ -210,6 +212,7 @@ def main():
             manifest["files"][fn] = sha256(fp)
     with open(os.path.join(outdir, "MANIFEST.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
+    result["criteria_version"] = criteria_version
     result["evidence_dir"] = outdir
     result["probe_verdict"] = manifest["probe_verdict"]
     result["per_key_lines"] = per_key_lines

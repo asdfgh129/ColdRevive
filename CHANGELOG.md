@@ -1,3 +1,21 @@
+## [2.4.171] - 2026-11-29 — R-02 v3 判据预注册（采样前；解决 900 s 帽矛盾）
+
+> 所有者 19:17 明示「先按新判据重跑一版，把撞 900 s 的矛盾解开」。本版只固定 v3
+> 判据与工具参数绑定，**尚未执行公网采样**，不判 pass；门禁机器字段原样。
+
+- v2 逐包时间戳实测：bootstrap 15.9 s，每 key span 中位 17.4 s / 均值 18.9 s，
+  key 间隔均值 2.7 s，合计约 21.6 s/key；64 key 理论下界约 1408 s，
+  与 900 s 硬帽结构性不相容（v2 实际 41 key / 900.97 s）。
+- 新判据 `r02-operational-rate-v3`，sha256
+  `b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1`：
+  **key_count 64→32**、max_publish_requests 384→192（仍突破 G0 sample_size 上限 10）；
+  pps 1.0、双轨、fanout 3、有界收敛 6 跳、≥10 节点、三桶与 0.20 预警阈值、
+  wall_clock_cap_s 900、逐 key / 逐包证据要求全部不变。预估 32×21.6+16≈707 s。
+  这是新预注册，不回写、不重释 v2 未完成数据。
+- 工具绑定：TOML `version` 由包装器读出并经门禁传入探针，summary/MANIFEST 写 v3，
+  不再硬编码 v2；`key_count` 只认行首配置，避免散文串入解析。
+  selftest 48/48、dry-run 五步全过、0.001 s 墙钟冒烟 `public_kad_contacted=false`。
+
 ## [2.4.170] - 2026-11-29 — R-02 v2 公网双轨 run 执行完毕：超时未完成，不判 pass
 
 > 门禁机器字段一字未动：`g2_claim=true`、`s6_status=not_run`、

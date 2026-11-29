@@ -2414,6 +2414,8 @@ struct R02Args {
     bootstrap: Option<PathBuf>,
     /// 实验执行人提供的判据 sha256，必须与 spikes.json 授权块一致。
     criteria_sha256: Option<String>,
+    /// 判据版本由包装器从 TOML 读出后显式传入，避免 v3 证据写成 v2 schema 标签。
+    criteria_version: Option<String>,
     attest: bool,
     check_only: bool,
     /// 判据 wall_clock_cap_s 与 key_count：由 r02_run.py 从判据文件读取后显式传入，
@@ -2521,6 +2523,12 @@ fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
         }
     } else {
         blockers.push("授权块缺少 criteria_sha256".into());
+    }
+    // 判据版本必须显式传入；摘要会把它写入证据，防止 v3 样本沿用 v2 标签。
+    match &args.criteria_version {
+        Some(v) if v.starts_with("r02-operational-rate-v") => info.push(format!("criteria_version={v}")),
+        Some(v) => blockers.push(format!("--criteria-version={v} 非法")),
+        None => blockers.push("缺少 --criteria-version（须由判据文件传入）".into()),
     }
     // 新旧门禁值都必须留痕（决定 7=C 要求写清新旧值）。
     if !(block.contains("\"g0_override\"") && block.contains("\"old_value\"") && block.contains("\"new_value\"")) {
@@ -2896,6 +2904,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("gate_snapshot", gate_snapshot),
         ("evidence_field_map", evidence_field_map),
         ("gate", gate),
+        ("criteria_version", s(args.criteria_version.clone().unwrap_or_default())),
         ("criteria_sha256_registered", s(args.criteria_sha256.clone().unwrap_or_default())),
         ("key_count", n(key_count as f64)),
         ("completed_keys", n(completed as f64)),
@@ -4072,6 +4081,7 @@ fn main() {
             let args = R02Args {
                 bootstrap: arg_value(&argv, "--bootstrap").map(PathBuf::from),
                 criteria_sha256: arg_value(&argv, "--criteria-sha256"),
+                criteria_version: arg_value(&argv, "--criteria-version"),
                 attest: argv.iter().any(|a| a == "--attest-i-am-the-experiment-operator"),
                 check_only: argv.iter().any(|a| a == "--check"),
                 wall_clock_cap_s: arg_value(&argv, "--wall-clock-cap-s").and_then(|v| v.parse().ok()),
