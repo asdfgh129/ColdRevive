@@ -1,0 +1,282 @@
+{
+  "schema": "coldrevive.g3.baseline.v1",
+  "generated_at": "2026-11-30T13:42:33+00:00",
+  "fixture": "tests/fixtures/compat-matrix.toml",
+  "g3_status": "not_run",
+  "evidence_valid_for_pass": false,
+  "g3_status_declared": "closed_with_exceptions",
+  "g3_status_declared_source": "tests/fixtures/g3-closeout.toml",
+  "closeout": {
+    "present": true,
+    "source": "tests/fixtures/g3-closeout.toml",
+    "authority": "human",
+    "decided_by": "项目所有者",
+    "decided_at": "2026-11-16",
+    "decision": "close_with_exceptions",
+    "gate_status_declared": "closed_with_exceptions",
+    "commitment": "best-effort",
+    "rationale": "所有者 2026-11-16 决定：先按现状结案，不再为补齐残余边界追加环境改造；以后有机会再测。\n所以这里记的是「G3 结案，带 6 条明确例外」，不是「G3 全绿」。\n按 ADR-012 口径，本记录不含任何可达率/成功率数字，也不构成 SLA。",
+    "machine_inferred": false,
+    "row_verdicts": [
+      {
+        "id": "qbittorrent",
+        "verdict": "accepted_with_gap",
+        "observed": "qBittorrent v4.5.1 (nox, 192.168.1.222) 经 221 的 BEP23 tracker 完成 1 MiB 标准 .torrent 全量下载，SHA-1 匹配，seeder uploaded_bytes=1048576",
+        "gap": "喂的是 .torrent 文件而非 magnet 链接；『被唤醒的 A』这一环未参与（seeder 自始至终在线）"
+      },
+      {
+        "id": "transmission",
+        "verdict": "accepted",
+        "observed": "transmission-daemon 3.00 (192.168.1.221) 以种子文件为位置参数导入并完成 1 MiB 全量，SHA-1 匹配，seeder 计数交叉印证",
+        "gap": ""
+      },
+      {
+        "id": "bitcomet",
+        "verdict": "accepted_with_gap",
+        "observed": "BitComet 2.23.1 经 WebUI /panel 上传标准 .torrent，完成 1 MiB，SHA-1 f0f990bb… 匹配，tracker event=completed left=0，seeder uploaded_bytes=1048576",
+        "gap": "长效种子共存传输未验证：Long-Term Seeds 0 added / 0 received，标准 handshake 路径不受影响"
+      },
+      {
+        "id": "emule_amule",
+        "verdict": "accepted_with_gap",
+        "observed": "aMuleD 2.3.3 经标准 eD2k TCP 4662 交付 262144 B / 25 个 OP_SENDINGPART，独立重算 hash 19f7adef… 与逐字节比较均通过；同一轮 KAD 真实帧并发，重叠 30073 ms，aMule 自述 Kad 状态前后一致",
+        "gap": "aMule 自报 firewalled 时静默丢弃 PUBLISH，KAD 索引入库/回查未验证；『不污染彼此命名空间』只有类型层分离 + 同轮共存，未做交叉污染实测"
+      },
+      {
+        "id": "ariang",
+        "verdict": "accepted",
+        "observed": "AriaNg 1.3.15 对 aria2-next 3.1.0 /jsonrpc 显示 Connected，1 MiB 任务完成，tracker completed + seeder uploaded_bytes=1048576，SHA-1 匹配",
+        "gap": ""
+      },
+      {
+        "id": "browser_extension",
+        "verdict": "accepted_with_gap",
+        "observed": "MV3 插件（Edge）按运行地址渲染后推真实 .torrent，coldrevived 取回并用 cr_torrent::parse 解析，info_hash dbeabf89… 与脚本独立 bencode 复算一致，64 片 / 1048576 B",
+        "gap": "只到『取回并解析』，不下载内容——coldrevived 尚无 BT 下载引擎（W5.1）"
+      },
+      {
+        "id": "ui_closed",
+        "verdict": "accepted_with_gap",
+        "observed": "headless Edge 开真实 AriaNg，传到 376832 B 时杀浏览器进程树（PID 消失 + CDP 端口关闭），下载继续到 1048576 并 complete，SHA-1 与双侧计数一致",
+        "gap": "被关的 UI 是浏览器（AriaNg），不是 BitComet/qBittorrent 桌面窗口；数据面是 aria2，不是 ColdRevive 自家引擎"
+      },
+      {
+        "id": "motrix_aria2",
+        "verdict": "accepted",
+        "observed": "Motrix Next 捆绑 aria2 作第三方 seeder，rqbit cross-lee 拉取并逐片校验 128/128；本轮又作为下载端完成 1 MiB",
+        "gap": ""
+      }
+    ],
+    "exceptions": [
+      {
+        "id": "g3.wake_path_not_exercised",
+        "scope": "matrix",
+        "what": "全矩阵共同缺口：每一行的接收端都是『一直醒着的 A』，真实唤醒→连接这一环没有参与",
+        "why": "本轮目标是标准协议互通（旧客户端能否零改造下载我们发的东西），唤醒链路已在 G1 T0/T1 单独取证，不在此重复",
+        "recheck_trigger": "M2 唤醒路径接入『先查再打洞』之后，用真实休眠主机跑一轮端到端",
+        "needs_owner_action": false,
+        "owner_action": ""
+      },
+      {
+        "id": "g3.bitcomet_lt_seed",
+        "scope": "row:bitcomet",
+        "what": "长效种子（LT Seed）共存传输未触发，lt_seed_exercised=false",
+        "why": "要让 LT 计数非零，必须有第二个经 BitComet 自家分布式网络发现的 LT 对端，等于把测试 infohash 宣告到公共 DHT；G3 harness 纪律为 public_network_contacted=false",
+        "recheck_trigger": "所有者明确允许一次受控的公共 DHT 宣告时",
+        "needs_owner_action": true,
+        "owner_action": ""
+      },
+      {
+        "id": "g3.amule_kad_index",
+        "scope": "row:emule_amule",
+        "what": "aMule 的 KAD 索引入库/回查未验证，kad_publish_acked=false",
+        "why": "aMule 自报 Connected (firewalled) 时 Process2PublishKeyRequest 静默丢弃 PUBLISH。实测 BOOTSTRAP 924 ms 有回包（UDP 双向通）、PUBLISH/SEARCH 无回包，属源码级门控而非网络故障",
+        "recheck_trigger": "221 的 aMule 获得公网入向可达、脱离 firewalled 之后",
+        "needs_owner_action": true,
+        "owner_action": "为 aMule 开公网入向：UDP 4672（KAD）+ TCP 4662（eD2k）。注意 221 是 VMware 里的 Ubuntu，公网映射需落在宿主再转到 221，两跳都要通"
+      },
+      {
+        "id": "g3.browser_extension_no_download",
+        "scope": "row:browser_extension",
+        "what": "插件推的任务只被解析、不下载内容（downloads_content=false），任务停在 waiting",
+        "why": "coldrevived 还没有 BT 下载引擎，W5.1 才接入 rqbit",
+        "recheck_trigger": "W5.1 引擎接入后，同一 harness 直接断言进度到 100%",
+        "needs_owner_action": false,
+        "owner_action": ""
+      },
+      {
+        "id": "g3.ui_closed_ui_is_browser",
+        "scope": "row:ui_closed",
+        "what": "『关闭 UI』关的是浏览器里的 AriaNg，不是桌面客户端窗口；数据面是 aria2 不是 ColdRevive 引擎",
+        "why": "本机没有可脚本驱动的 BitComet/qBittorrent 桌面窗口，且 ColdRevive 自身还没有引擎",
+        "recheck_trigger": "W5.1 之后用 ColdRevive 自带 UI（W6.1/W6.4）关闭窗口验证",
+        "needs_owner_action": false,
+        "owner_action": ""
+      },
+      {
+        "id": "g3.namespace_pollution",
+        "scope": "row:emule_amule",
+        "what": "『不污染彼此命名空间』未做交叉污染实测",
+        "why": "本轮证明的是两条通道同轮共存、互不中断；16B Hash16 与 20B BT infohash 的类型分离是既有 S2 结论，但不是同一轮的污染实验",
+        "recheck_trigger": "aMule 脱离 firewalled、KAD 索引可写之后，用同一 16B 键做写入/回查对比",
+        "needs_owner_action": true,
+        "owner_action": ""
+      }
+    ],
+    "needs_owner_action": [
+      "g3.bitcomet_lt_seed",
+      "g3.amule_kad_index",
+      "g3.namespace_pollution"
+    ]
+  },
+  "note": "客户端可用性 + 历史素材清点；不运行互操作，不判 pass。g3_status 是机器口径（本脚本永远 not_run），g3_status_declared 是人工结案口径，两者分开读。",
+  "rows": [
+    {
+      "id": "qbittorrent",
+      "client": "qBittorrent",
+      "scenario": "拿 magnet 连接被唤醒的 A，正常下载",
+      "executable": null,
+      "version_observed": "qBittorrent v4.5.1",
+      "remote_client": {
+        "host": "192.168.1.222",
+        "executable": "/usr/bin/qbittorrent-nox",
+        "version_observed": "qBittorrent v4.5.1",
+        "mode": "nox (无 GUI)，种子文件作位置参数自动添加"
+      },
+      "evidence": [
+        "tests/e2e/g3/reports/qbittorrent-20261116.json"
+      ],
+      "evidence_note": "",
+      "status": "runnable_with_evidence",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "transmission",
+      "client": "Transmission",
+      "scenario": "导入伴随 .torrent，正常解析与下载",
+      "executable": null,
+      "version_observed": "transmission-daemon 3.00 (bb6b5a062e)",
+      "remote_client": {
+        "host": "192.168.1.221",
+        "executable": "/usr/bin/transmission-daemon",
+        "version_observed": "transmission-daemon 3.00 (bb6b5a062e)",
+        "mode": "transmission-remote RPC 驱动"
+      },
+      "evidence": [
+        "tests/e2e/g3/reports/transmission-20261116.json"
+      ],
+      "evidence_note": "",
+      "status": "runnable_with_evidence",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "bitcomet",
+      "client": "BitComet",
+      "scenario": "标准 handshake + 长效种子共存",
+      "executable": null,
+      "version_observed": "BitComet 2.23.1 (Linux AppImage)",
+      "remote_client": {
+        "host": "192.168.1.221",
+        "executable": "/opt/g3-clients/squashfs-root/usr/bin/BitComet",
+        "version_observed": "BitComet 2.23.1 (Linux AppImage)",
+        "mode": "Xvfb + WebUI /panel/task_add_bt_result；标准 .torrent 上传"
+      },
+      "evidence": [
+        "tests/e2e/g3/reports/bitcomet-20261116.json"
+      ],
+      "evidence_note": "标准 handshake 通过；LT seed 模块在跑但无对端，lt_seed_exercised=false",
+      "status": "runnable_with_evidence",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "emule_amule",
+      "client": "eMule / aMule",
+      "scenario": "ed2k 链接与 KAD 共存，不污染彼此命名空间",
+      "executable": null,
+      "version_observed": "aMuleD 2.3.3",
+      "remote_client": {
+        "host": "192.168.1.221",
+        "executable": "/usr/bin/amuled",
+        "version_observed": "aMuleD 2.3.3",
+        "mode": "amuled + EC 4712；标准 eD2k TCP 4662 直连"
+      },
+      "evidence": [
+        "tests/e2e/g3/reports/emule-coexist-1794832631.json"
+      ],
+      "evidence_note": "W3.17 emule_coexist.py：KAD 帧与 eD2k TCP 同轮并发（重叠 30 s）；KAD 索引面因 aMule firewalled 未验证",
+      "status": "runnable_with_evidence",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "ariang",
+      "client": "AriaNg",
+      "scenario": "通过 /jsonrpc 管理任务",
+      "executable": null,
+      "version_observed": "unknown",
+      "remote_client": null,
+      "evidence": [
+        "tests/e2e/g3/reports/ariang-20261116.json"
+      ],
+      "evidence_note": "AriaNg UI Connected + 1 MiB 完成；UI 关闭场景见 ui-closed 行",
+      "status": "evidence_collected",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "browser_extension",
+      "client": "浏览器插件",
+      "scenario": "推送下载链接到 ColdRevive，任务创建成功",
+      "executable": null,
+      "version_observed": "unknown",
+      "remote_client": null,
+      "evidence": [
+        "tests/e2e/g3/reports/browser-extension-1794834441.json",
+        "tests/e2e/g3/reports/browser-extension-1794834457.json"
+      ],
+      "evidence_note": "W3.17 browser_push.py：插件推真实 .torrent，ColdRevive 取回并解析出真实 info_hash；不下载内容",
+      "status": "evidence_collected",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "ui_closed",
+      "client": "关闭 UI 窗口",
+      "scenario": "后台下载/做种不中断",
+      "executable": null,
+      "version_observed": "unknown",
+      "remote_client": null,
+      "evidence": [
+        "tests/e2e/g3/reports/ui-closed-1794833087.json"
+      ],
+      "evidence_note": "W3.17 ui_closed.py：真实 UI 进程被 kill 后下载继续到完成（两方计数 + SHA-1）",
+      "status": "evidence_collected",
+      "g3_verdict": "not_run"
+    },
+    {
+      "id": "motrix_aria2",
+      "client": "Motrix Next (aria2)",
+      "scenario": "第三方客户端作 seeder，rqbit cross-lee 逐片校验",
+      "executable": "C:\\Program Files\\Rayburst\\aria2-next.exe",
+      "version_observed": "aria2-next version 3.1.0",
+      "remote_client": {
+        "host": "192.168.1.209",
+        "executable": "C:/Program Files/Rayburst/aria2-next.exe",
+        "version_observed": "aria2-next (Motrix Next 捆绑)",
+        "mode": "--bt-tracker 指向标准 tracker，DHT/LPD 关闭"
+      },
+      "evidence": [
+        "tests/spikes/s1/reports/s1-cross-lee-1794381637.json",
+        "tests/spikes/s1/reports/s1-cross-lee-1794381914.json"
+      ],
+      "evidence_note": "S1 cross_client_round：128/128 片校验；仅回环 TCP，非 G3 全行通过",
+      "status": "runnable_with_evidence",
+      "g3_verdict": "not_run"
+    }
+  ],
+  "summary": {
+    "total": 8,
+    "runnable_with_evidence": 5,
+    "runnable_no_evidence": 0,
+    "runnable_remote": 0,
+    "evidence_collected": 3,
+    "blocked_no_client": 0
+  }
+}

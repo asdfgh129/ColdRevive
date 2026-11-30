@@ -1,3 +1,25 @@
+## [2.4.189] - 2026-11-30 — KPI 首轮采样：T0 21/21、K-06 基线已采，K-01 整项仍 not_verified
+
+> 按 DOC-43 v1.0（sha `25630fb3…df50`）执行。**没有任何 KPI 项被判达标/pass**；
+> 门禁六字段原样，EX-1 与 macOS 口径未动；不报成功率／可达率。
+
+- **K-01**：T0 `--mode real` 21/21 PASS、`evidence_valid=true`；T1 只完成 nic 单机预检
+  （1 PASS / 10 BLOCKED、`evidence_valid=false`，A 绑 `192.168.1.210` 失败），
+  `--mode real` 双机 + 真实 NAT 未跑成——远端 222 现跑 11-25 旧二进制、221 无当前版本二进制/源码。
+  按签署规则「BLOCKED>0 整项 `not_verified`」，**K-01 不写 100%**。
+- **K-06**：`compat_matrix.py` self-test 4/4；8 行均有证据（5 `runnable_with_evidence` +
+  3 `evidence_collected`，0 blocked），机器 `g3_status=not_run`、人工结案
+  `closed_with_exceptions`（5 行带缺口、6 条例外）。只记观测，不写「矩阵全绿」。
+- **未采**：K-03（72 h soak）、K-04（前台 + 50 做种聚合）、K-05（污染注入）、
+  K-07（正式发布包）、K-08（14 天同意采集数据）均 `not_verified`；K-02 继承已关闭证据不重采。
+- **证据** `tests/ARCHIVE/evidence/kpi-sampling-20261130T134116Z/`：T0/T1/K-06 三份报告 +
+  RUN-STATEMENT + MANIFEST（逐文件 sha256）；台账 `TEST-RUNS-2026-11-30.md` 追加三条；
+  `.gitattributes` 目录级 `-text`。
+- **法务**：所有者 21:39 口述「法务书面意见为同意」，按
+  [LEGAL-REVIEW §5.1](docs/07-operations/LEGAL-REVIEW.md) 记为「待书面归档的转述」：
+  缺编号 / 日期 / 出具人 / L1～L6 逐项结论 / 覆盖范围 / 归档路径，
+  故 `written_opinion_received` 仍 `false`、R-11 未关、G4 第三句未满足；DOC-40 加指针。
+
 ## [2.4.188] - 2026-11-30 — 公测 KPI 口径签署（DOC-43，四组均 A）：只定怎么测，未采未判
 
 > 只新增判据定义与同步待决单，**未改代码、未改阈值、未采样、未改门禁机器字段**。

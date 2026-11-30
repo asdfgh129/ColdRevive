@@ -27,3 +27,6 @@ g4-security-20261130T081919Z/* -text
 
 # G4 S-6 dual-machine evidence (2026-11-30, criteria v2)
 g4-s6-lan-20261130T110243Z/* -text
+
+# Public beta KPI sampling (2026-11-30, criteria DOC-43 v1.0)
+kpi-sampling-20261130T134116Z/* -text
