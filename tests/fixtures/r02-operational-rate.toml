@@ -1,4 +1,4 @@
-# R-02 公共 KAD 运营速率判据（v5 预注册；在采集任何 v5 公网样本之前写入）
+# R-02 公共 KAD 运营速率判据（v6 预注册；在采集任何 v6 公网样本之前写入）
 #
 # 授权链：DOC-35 决定 6 授权公网发布动作本身；决定 7 选 C，授权突破 G0
 # sample_size 上限做真·全量双轨发布，并要求立即开公共 DHT 闸门（受控配额）。
@@ -7,68 +7,72 @@
 # 仅完成 41/64 key，verdict=inconclusive_wall_clock_cap，不判 pass。
 # v3 只缩窄语料规模（64→32 key），完成但第一桶 29/32、成功桶 0；DOC-39 决定 9
 # 已签 A（不关闭 R-02，补协议能力后重采）。v4（sha 0ec153f8…）修双轨收敛 +
-# PUBLISH_RES 回显 + 迟包捕获，24/24 key / 674.74 s 完成，但第一桶 22/24、
-# 成功桶 0，verdict=inconclusive_probe_capability，仍未关闭 R-02。
+# PUBLISH_RES 回显 + 迟包捕获，24/24 key / 674.74 s 完成，但成功桶 0，
+# verdict=inconclusive_probe_capability。
+# v5（sha 4c839838…）新增正向对照 + live KadID 刷新 + 解码器 ID 修正，
+# 24/24 key / 680.46 s，对照 2/2 peer 全闭环，但运营期仍 24/0/0、0 ACK/0 命中，
+# 证明探针能力可用，未证明运营期语料能被索引；R-02 未关闭。
 #
-# v5 问题定位（2026-11-30）：v4 的 135 条 PUBLISH 只拿到 2 条 PUBLISH_RES，
-# 逐包证据显示发出的 0x43/0x44 tag 帧与 LAN 真 aMule 已接受帧一致、所有回包
-# 均为可解析明文，故不是 tag 编码或响应解析缺陷；118 个发布目标中绝大多数
-# 静默，符合 aMule `Process2PublishKeyRequest/SourceRequest` 的接收端 firewalled
-# 与「按当前 KadID 判 SEARCHTOLERANCE」两条静默路径。v4 缺少正向对照，无法把
-# 「探针不会解析」与「对端不索引」分开；且 0x29 中学到的 KadID 来自快照，
-# 没有在发布前用 BOOTSTRAP_RES 的 self_id 复核；解码器还硬编码了
-# `node_id("live-probe")`，与实际绑定的 `node_id("r02-live")` 不一致。
-# v5 因此新增正向能力对照 + live KadID 刷新 + 解码器 ID 修正，并把能力门槛
-# 改为对照闭环阈值。v4 的第一桶 / 成功样本阈值作为观测字段原样保留，
-# 不用于解释 v5 数据，也不借此宣称索引层已接纳或 R-02 可关闭。
+# v6 问题定位（2026-11-30）：v5 的正向对照把 Key 取为对端 live KadID（top32 距离 0），
+# 两轨 ACK + SEARCH 命中全部成立；而运营期 Key 来自与对端 KadID 无关的合成字符串哈希，
+# 24 key 全部静默。两者差别在 Key 是否落在接收端当前 KadID 的 SEARCHTOLERANCE(2^24)
+# 责任区，而不在帧编码或响应解析。v6 因此把运营期语料改为「预注册可响应 peer 的
+# live KadID + 确定性低 64 位偏移」，并让该 peer 成为双轨首选发布目标；
+# 该设计只证明这些预注册 peer 的端到端协议闭环，**不是**公网可达性/成功率/
+# 索引层普遍不拒绝的证据，R-02 仍不关闭。
 #
 # 采样期间不得改动本文件。改任一项即须新时间戳 + 新 sha256 + 新证据，不得调
 # 阈值解释旧数据（降判据 ≠ 降证据）。
 
-recorded_at = "2026-11-30T08:47:00+08:00"
-version = "r02-operational-rate-v5"
-supersedes = "r02-operational-rate-v4 sha256 0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483（24/24 key 完成、inconclusive_probe_capability；不判 pass、R-02 未关闭）"
-scope = "公共 eMule KAD 真实 UDP 双轨发布（0x43 关键词 + 0x44 源）；非回环 / 非 LAN；不产出公网可达性或成功率结论"
-authorization = "DOC-35 决定 6 + 决定 7=C + 决定 8（所有者确认法务材料包 L1-L6，不构成书面法律意见）；DOC-39 决定 9=A（2026-11-29 21:27 所有者明示按 A 执行：不关闭 R-02，补协议能力后重采）；2026-11-30 所有者指令『查找问题并解决，重采一版，新判据新 sha 再跑一遍』"
-supersedes_g0 = "S2.public_kad_approval.confirmed.sample_size=3 与 hard_caps.sample_size_max=10；决定 7=C 明确突破，v5 仍突破（24 key × 双轨 = 48 条发布），须在 spikes.json 留痕新旧值"
+recorded_at = "2026-11-30T09:40:00+08:00"
+version = "r02-operational-rate-v6"
+supersedes = "r02-operational-rate-v5 sha256 4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0（24/24 key 完成、正向对照 2/2 闭环但运营期 24/0/0；不判 pass、R-02 未关闭）"
+scope = "公共 eMule KAD 真实 UDP 双轨发布（0x43 关键词 + 0x44 源）；非回环 / 非 LAN；运营期 ACK/命中仅限预注册分配 peer，不产出公网可达性或成功率结论"
+authorization = "DOC-35 决定 6 + 决定 7=C + 决定 8（所有者确认法务材料包 L1-L6，不构成书面法律意见）；DOC-39 决定 9=A（2026-11-29 21:27 所有者明示按 A 执行：不关闭 R-02，补协议能力后重采）；2026-11-30 所有者指令『先按 v6 判据重采一版，把运营期 ACK 和命中补上』"
+supersedes_g0 = "S2.public_kad_approval.confirmed.sample_size=3 与 hard_caps.sample_size_max=10；决定 7=C 明确突破，v6 仍突破（24 key × 双轨 = 48 条发布），须在 spikes.json 留痕新旧值"
 
 [revision_reason]
-change = "新增正向能力对照（固定 2 个公网 peer，以其当前 live KadID 作 Key 做 0x43/0x44/0x33 闭环）；发布目标按 BOOTSTRAP_RES self_id 刷新 live KadID；解码器按实际绑定 KadID 尝试去混淆；key 前缀 R02_V4 -> R02_V5；能力门槛改为对照闭环阈值"
-root_cause = "v4 的失败集中在接收端静默（firewalled 或当前 KadID 不在 tolerance zone），不是 tag 编码 / PUBLISH_RES 解析；但 v4 无正向对照且使用快照 KadID，无法排除探针自身能力缺陷"
-unchanged = "pps 1.0, tracks_per_key 2, fanout_per_key 3, key_count 24, bounded_converge_hops 6, min_distinct_nodes 10, 第二桶 0.20 预警阈值与 min_effective_samples 10, wall_clock_cap_s 900, 三桶语义, 全部原有证据字段"
-evidence_boundary = "不降低证据要求：逐 key JSONL、正向对照 JSONL、逐包 send/recv JSONL 均 fsync，MANIFEST 逐文件 sha，不自动 pass；对照样本不进入运营速率三桶；v4 门槛只作观测字段保留"
+change = "运营期语料由合成字符串哈希改为预注册 peer live KadID 的确定性低 64 位偏移（双轨各自 top32 距离 0）；分配 peer 注入共享路由池并置为双轨 fanout 首选；新增按分配 peer 归属统计的运营期 ACK/命中门槛；保留 v5 正向对照与全部流式证据"
+root_cause = "v5 已证明 0x43/0x44/0x33 编码、回显解析与命中读回在该公网环境可用；运营期 24 key 全部静默的差别在 Key 与接收端当前 KadID 的距离不在 tolerance zone，而非工具能力"
+unchanged = "pps 1.0, tracks_per_key 2, fanout_per_key 3, key_count 24, bounded_converge_hops 6, min_distinct_nodes 10, 第二桶 0.20 预警阈值与 min_effective_samples 10, wall_clock_cap_s 900, 三桶语义, v5 正向对照阈值, 全部原有证据字段"
+evidence_boundary = "不降低证据要求：逐 key JSONL、正向对照 JSONL、逐包 send/recv JSONL 均 fsync，MANIFEST 逐文件 sha，不自动 pass；对照样本不进入运营速率三桶；v4/v5 结论不被 v6 回写"
 
 [pre_registration_calibration]
 # 下面几包发生在写本判据之前，只是为定位 root cause 做的只读/能力校准，
-# 不计入 v5 三桶，也不作为 v5 的对照证据；v5 对照在判据 sha 登记后重跑。
-at = "2026-11-30T00:38:00Z 至 2026-11-30T00:42:00Z"
-actions = "对 v4 证据中曾回 PUBLISH_RES 的两个公网 peer 发 BOOTSTRAP_REQ（2 条），以各自 live self_id 为 Key 发 0x43 + 0x33（4 条）与 0x44（4 条）"
-result = "两 peer 均回 BOOTSTRAP_RES 且 live self_id 与 v4 快照一致；0x43 两条均回 PUBLISH_RES 且回显 Key 匹配，0x33 两条均命中；0x44 一条回 PUBLISH_RES、一条静默"
+# 不计入 v6 三桶，也不作为 v6 的对照证据。
+at = "2026-11-30T00:38:00Z 至 2026-11-30T01:20:00Z"
+actions = "对 v4 证据中曾回 PUBLISH_RES 的两个公网 peer 发 BOOTSTRAP_REQ；以各自 live self_id 为 Key 做 0x43/0x44/0x33 闭环；检查 live ID 与快照一致性及 tag 编码"
+result = "两 peer 均回 BOOTSTRAP_RES 且 live self_id 与 v4 快照一致；0x43 两条均回 PUBLISH_RES 且回显 Key 匹配、0x33 两条均命中；源轨 tag 类型修正后可回 PUBLISH_RES"
 not_counted = true
 
 [capability_gate]
-# v5 的能力证明方式：固定正向对照 peer 的 0x43 ACK / 0x44 ACK / 0x33 命中。
-# 达不到即 inconclusive_probe_capability；达到了也不判 pass，只说明本工具在
-# 本轮公网环境里确实能编码、回显校验并读回命中。
+# v5 的能力证明方式原样保留：固定正向对照 peer 的 0x43 ACK / 0x44 ACK / 0x33 命中。
 min_keyword_acks = 2
 min_source_acks = 1
 min_search_hits = 1
 capability_failure_verdict = "inconclusive_probe_capability"
 auto_close_r02 = false
-# 下面两项只是 v4 阈值的观测留痕，探针照原样写入 summary；v5 能力判定只使用
-# 本节的 min_keyword_acks / min_source_acks / min_search_hits。
 max_protocol_ratio = 0.50
 min_success_samples = 3
-legacy_v4_observation_only = "max_protocol_ratio=0.50 与 min_success_samples=3 原样写入 summary 作为观测字段，不参与 v5 能力判定，不回写 v4 结论"
+legacy_v4_observation_only = "max_protocol_ratio=0.50 与 min_success_samples=3 原样写入 summary 作为观测字段，不参与 v5/v6 能力判定，不回写 v4 结论"
 
 [positive_control]
-# 两个 peer 来自 v4 逐包证据中唯一回过 PUBLISH_RES 的公网节点，预注册后
-# 在 v5 执行时重新用 BOOTSTRAP_RES 取 live KadID；若任一 peer 当前不可达，
-# 对照计数不达标即 inconclusive_probe_capability，不临时换 peer。
 peers = ["5.50.30.179:1007", "46.253.133.34:4672"]
 key_derivation = "key = peer 当前 BOOTSTRAP_RES.self_id（top_chunk(key XOR self_id)=0）；source_id = ed2k_hash('R02_V5_CONTROL:<ip:port>')；0x44 的 fileID 同样用 self_id"
 purpose = "证明 0x43/0x44 帧编码、PUBLISH_RES 回显解析与 SEARCH_RES 命中解析在本轮公网可用；对照包不计入三桶"
 separate_stream = "control.jsonl（每个 peer 一行，flush + sync_all）"
+
+[operational_assignment]
+# v6 新增：运营期分配目标。必须是 v5 正向对照中已证明可响应的公网 peer；
+# 若任一 peer 当前不可达，相关 key 计入协议层桶并如实记录，不临时换 peer。
+peers = ["5.50.30.179:1007", "46.253.133.34:4672"]
+assignment = "seq % 2（seq=0..23，每个 peer 12 key）"
+key_derivation = "keyword_key = live_id XOR ((seq+1)*0x9E3779B97F4A7C15); file_id = live_id XOR ((seq+1)*0xBF58476D1CE4E5B9); 两个乘数均 < 2^64，故 top32(key XOR live_id)=0 <= SEARCHTOLERANCE(2^24)；48 个派生键互不相同且不等于对照键 live_id"
+routing_pool_injection = "正向对照阶段把 peer 以其 live KadID 注入 known/verified；有界收敛后该 peer 必为双轨最近 in-zone 目标，置于 fanout 首位；另 2 个目标仍取最近已验证 in-zone 联系人"
+min_operational_ack_hit_keys = 12
+operational_ack_hit_definition = "同一 key 同时满足 assigned_keyword_ack=true、assigned_source_ack=true、assigned_search_hit=true（ACK 与命中必须来自分配 peer，且 PUBLISH_RES 回显与 SEARCH_RES 的 source_id 均校验通过）"
+operational_gate_failure_verdict = "inconclusive_operational_capability"
+scope_note = "该门槛只证明预注册分配 peer 的端到端协议能力；不得写成公网可达性、成功率或索引层普遍不拒绝"
 
 [tool_fixes]
 wall_clock_cap_enforced = true
@@ -80,17 +84,20 @@ public_kad_contacted_from_records = true
 dual_track_convergence = true
 publish_res_echo_validation = true
 late_response_capture = true
-live_id_refresh = true                  # v5：发布前用 BOOTSTRAP_RES.self_id 复核在区性，每地址只刷新一次
-decode_uses_bound_client_id = true      # v5：去混淆先试 node_id("r02-live")，再退回历史 live-probe
-positive_capability_control = true      # v5：固定 peer 的 0x43/0x44/0x33 闭环
+live_id_refresh = true
+decode_uses_bound_client_id = true
+positive_capability_control = true
+assigned_zone_corpus = true             # v6：运营期 key 按分配 peer live KadID 派生
+assigned_peer_routing_injection = true  # v6：分配 peer 注入路由池并置 fanout 首位
+assigned_peer_ack_hit_gate = true       # v6：按分配 peer 归属统计 ACK/命中
 
 [publish_corpus]
-kind = "synthetic_unique_keys"
+kind = "synthetic_unique_keys_in_assigned_tolerance_zone"
 key_count = 24
 tracks_per_key = 2
 fanout_per_key = 3
 max_publish_requests = 144              # 24 key × 2 轨 × 3 目标；control 单列，不占此配额
-key_derivation = "keyword_key=MD4(UTF-8('R02_V5:<seq>:kw')); file_id=ed2k_hash(UTF-8('R02_V5:<seq>:src'))（单段 MD4，均取 128 bit），seq=0..key_count-1；v5 全新语料，不复用 v3/v4 key"
+key_derivation = "见 [operational_assignment].key_derivation；v6 全新语料，不复用 v3/v4/v5 key"
 payload = "128-bit key + Node_Descriptor Tag 列表；不含明文文件名（发布明文文件名是 LEGAL-REVIEW L2 待答问题）"
 search_after_publish = true
 
@@ -103,9 +110,9 @@ applies_to = "PUBLISH only (0x43/0x44，含 control 的 PUBLISH); discovery/SEAR
 [nodes]
 min_distinct_nodes = 10
 dedup_key = "source_ip"
-selection = "共享路由池 -> KADEMLIA2 有界迭代分别收敛到 keyword key / fileID 的 SEARCHTOLERANCE 邻域 -> 用 live self_id 复核后取 verified_in_zone（两轨目标可不同）"
+selection = "共享路由池 -> KADEMLIA2 有界迭代分别收敛到 keyword key / fileID 的 SEARCHTOLERANCE 邻域 -> 分配 peer 置双轨 fanout 首位 -> 其余目标用 live self_id 复核后取已验证 in-zone"
 bootstrap_max_age_hours = 48
-distribution = "closest verified in-zone per track, fanout 3"
+distribution = "closest verified in-zone per track, fanout 3（含 1 个预注册分配 peer）"
 unconverged_policy = "skip_and_record（该轨无目标即整体计入协议层桶，不猜测结果）"
 
 [window]
@@ -113,11 +120,11 @@ bootstrap_iteration_timeout_s = 30
 per_request_timeout_s = 10
 wall_clock_cap_s = 900
 wall_clock_enforced_in_probe = true
-wall_clock_enforced_in_wrapper = true   # 外层 cap+30s 硬超时，杀进程也保留已 fsync 样本
+wall_clock_enforced_in_wrapper = true
 day_window = "UTC，与 GateConfig.daily_cap 对齐"
 
 [buckets]
-protocol_unparseable = ["0xE5_zlib", "rc4", "timeout", "no_hello_verification", "not_converged_to_searchtolerance", "no_verified_in_zone_after_bounded_hops", "publish_res_parse_or_echo_mismatch"]
+protocol_unparseable = ["0xE5_zlib", "rc4", "timeout", "no_hello_verification", "not_converged_to_searchtolerance", "no_verified_in_zone_after_bounded_hops", "assigned_peer_BOOTSTRAP_RES_unavailable", "publish_res_parse_or_echo_mismatch"]
 protocol_unparseable_in_denominator = false
 index_rejected = ["PUBLISH_RES_explicit_reject", "payload_cap", "namespace_key_dropped", "no_PUBLISH_RES_after_verified_in_zone"]
 index_rejected_in_denominator = true
@@ -134,6 +141,7 @@ lan_emule_not_valid = true
 incomplete_run_verdict = "inconclusive_incomplete（completed_keys < key_count）"
 wall_clock_verdict = "inconclusive_wall_clock_cap（超上限即不合规，不由执行人改口径）"
 capability_verdict = "inconclusive_probe_capability（正向对照阈值未达；不是 pass，也不是索引层拒绝证据）"
+operational_verdict = "inconclusive_operational_capability（分配 peer 的 ACK/命中门槛未达；不是 pass）"
 
 [evidence]
 required_fields = [
@@ -142,6 +150,7 @@ required_fields = [
   "bucket_counts", "raw_packets", "gate_snapshot", "wall_clock_elapsed",
   "per_track_convergence", "publish_ack_echo_validation", "late_response_capture",
   "protocol_capability_gate", "positive_control", "live_id_refresh",
+  "assigned_zone_capability",
 ]
 streamed_per_key_jsonl = true
 streamed_control_jsonl = true
@@ -173,5 +182,6 @@ entries = [
   "不得用 v3 的 no_rejection_warning 关闭 R-02（DOC-39 决定 9=A 已签不关闭）",
   "不得把 v4 能力门槛未达解释为索引层拒绝",
   "不得把正向对照命中写成 R-02 通过或索引层不拒绝",
-  "不得把 v4 的 protocol_ratio / success 阈值移用于 v5 数据",
+  "不得把 v4/v5 的 protocol_ratio / success 阈值移用于 v6 数据",
+  "不得把预注册分配 peer 的运营期 ACK/命中写成公网普遍可发现、索引层不拒绝或成功率证据",
 ]

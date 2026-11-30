@@ -2750,10 +2750,10 @@
   },
   "r02_operational_rate_review": {
     "recorded_at": "2026-11-29T19:19:04+08:00",
-    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, fix protocol capability then resample; v5 preregistered 2026-11-30 with positive control)",
+    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, v6 preregistered 2026-11-30 with assigned-zone operational corpus; R-02 remains open)",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
+    "criteria_sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
     "v4_registered_at": "2026-11-29T21:35:09+08:00",
     "public_gate_requested": true,
     "public_gate_config": {
@@ -2797,7 +2797,7 @@
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
     ],
-    "criteria_version": "r02-operational-rate-v5",
+    "criteria_version": "r02-operational-rate-v6",
     "criteria_chain": [
       {
         "version": "r02-operational-rate-v1",
@@ -2823,9 +2823,14 @@
         "version": "r02-operational-rate-v5",
         "sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
         "outcome": "preregistered 2026-11-30 08:47+08:00; not executed at registration; positive-control capability gate; no pass implied"
+      },
+      {
+        "version": "r02-operational-rate-v6",
+        "sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
+        "outcome": "preregistered 2026-11-30 09:40+08:00; not executed at registration; assigned-zone operational ACK/hit gate 12; no pass implied"
       }
     ],
-    "previous_criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+    "previous_criteria_sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
     "previous_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
       "verdict": "inconclusive_wall_clock_cap",
@@ -3020,7 +3025,7 @@
       },
       "note": "按 DOC-39 决定 A 补协议能力后按 v4 重采；双轨各自收敛与 PUBLISH_RES 回显校验已生效，但第一桶 22/24 与成功桶 0 未过预注册能力门槛；逐 key / 逐包证据 fsync 归档，status 保持 prepared"
     },
-    "last_run": {
+    "v5_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v5-20261130T004800Z",
       "criteria_version": "r02-operational-rate-v5",
       "criteria_sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
@@ -3071,6 +3076,25 @@
         "gate_fields_changed": false
       },
       "note": "v5 按所有者指令查找问题并解决后重采；live KadID 刷新只丢弃 2 个 source 目标，2 个正向对照 peer 全闭环，说明 0x43/0x44/0x33 编码与回显解析可用；运营期全部静默仍待人工归因，不改写 v2/v3/v4 结论"
+    },
+    "v6_registered_at": "2026-11-30T09:40:00+08:00",
+    "v6_revision": {
+      "change": "v6 assigned-zone corpus: operational keys derived from preregistered responsive peer live KadID with deterministic 64-bit offsets; assigned peer injected into routing pool and placed first in both tracks; new operational ACK/hit gate keyed to assigned peer; v5 positive control retained",
+      "root_cause": "v5 proved frame encoding and response parsing work; all 24 operational keys were silent because their hashes were unrelated to receiver current KadID and therefore outside SEARCHTOLERANCE",
+      "assigned_peers": [
+        "5.50.30.179:1007",
+        "46.253.133.34:4672"
+      ],
+      "key_derivation": "key=live_id XOR ((seq+1)*mul), mul kw=0x9E3779B97F4A7C15 / src=0xBF58476D1CE4E5B9; top32 distance 0",
+      "operational_gate": {
+        "min_operational_ack_hit_keys": 12,
+        "definition": "assigned_keyword_ack AND assigned_source_ack AND assigned_search_hit on the same key",
+        "failure_verdict": "inconclusive_operational_capability"
+      },
+      "legacy_gates_observation_only": true,
+      "wall_clock_cap_s": 900,
+      "no_retroactive_interpretation": true,
+      "scope": "scoped to preregistered responsive peers; not public reachability/success/index-layer conclusion"
     }
   }
 }

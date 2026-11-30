@@ -1,3 +1,20 @@
+## [2.4.180] - 2026-11-30 — R-02 v6 判据预注册：运营期分配区语料（采样前）
+
+> 门禁机器字段一字未动；不判 pass，不报成功率 / 可达率。运营期 ACK/命中只限
+> 预注册可响应 peer 的端到端能力闭环，不是公网可发现或索引层不拒绝的证据。
+
+- 定位：v5 正向对照以对端 live KadID 为 Key，两轨 ACK + SEARCH 命中全成立；
+  运营期 Key 与对端 KadID 无关，24 key 全部静默。差别在 Key 是否落在接收端
+  当前 KadID 的 `SEARCHTOLERANCE(2^24)` 责任区，不在帧编码或响应解析。
+- 工具修复：运营期 key 改为分配 peer live KadID 的确定性低 64 位偏移
+  （双轨 top32 距离 0）；分配 peer 注入共享路由池并置双轨 fanout 首位；
+  按分配 peer 归属统计 ACK/命中，新增 `inconclusive_operational_capability`。
+- 判据 v6 在 2026-11-30 09:40+08:00 预注册，sha256
+  `5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93`；
+  `min_operational_ack_hit_keys=12`，v5 对照阈值原样保留，墙钟帽 900 s。
+- 验证：kad-mini cargo 21/21 + CLI selftest 53/53（含 v6 派生键在区性）、
+  wrapper dry-run 五步全过且 0 公网包；先提交推送判据与工具，再开始采样。
+
 ## [2.4.179] - 2026-11-30 — R-02 v5 重采完成：正向对照闭环，运营期仍全静默，不判 pass
 
 > 门禁机器字段一字未动；R-02 未关闭，不报成功率 / 可达率。

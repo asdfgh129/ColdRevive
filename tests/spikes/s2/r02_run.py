@@ -97,22 +97,39 @@ def main():
     msuccess = re.search(r"^min_success_samples\s*=\s*(\d+)", criteria_text, re.M)
     min_success_samples = int(msuccess.group(1)) if msuccess else None
     # v5 正向能力对照参数必须由判据读取，不能由探针内置默认值替代。
-    mpeers = re.search(r"^peers\s*=\s*\[([^\]]*)\]", criteria_text, re.M)
+    def toml_section(text, name):
+        m = re.search(r"^\[" + re.escape(name) + r"\]\s*$", text, re.M)
+        if not m:
+            return ""
+        nxt = re.search(r"^\[", text[m.end():], re.M)
+        return text[m.end(): m.end() + nxt.start()] if nxt else text[m.end():]
+
+    mpeers = re.search(r"^peers\s*=\s*\[([^\]]*)\]", toml_section(criteria_text, "positive_control"), re.M)
     control_peers = re.findall(r'"([^"]+)"', mpeers.group(1)) if mpeers else []
     mckw = re.search(r"^min_keyword_acks\s*=\s*(\d+)", criteria_text, re.M)
     mcsrc = re.search(r"^min_source_acks\s*=\s*(\d+)", criteria_text, re.M)
     mchit = re.search(r"^min_search_hits\s*=\s*(\d+)", criteria_text, re.M)
     control_thresholds = tuple(int(m.group(1)) for m in (mckw, mcsrc, mchit) if m)
+    # v6 运营期分配目标与 ACK/命中门槛必须来自判据文件，不能由工具内置。
+    assign_section = toml_section(criteria_text, "operational_assignment")
+    massign = re.search(r"^peers\s*=\s*\[([^\]]*)\]", assign_section, re.M)
+    assigned_peers = re.findall(r'"([^"]+)"', massign.group(1)) if massign else []
+    mops = re.search(r"^min_operational_ack_hit_keys\s*=\s*(\d+)", assign_section, re.M)
+    min_operational_ack_hit_keys = int(mops.group(1)) if mops else None
     step("criteria_params_parsed",
          wall_cap is not None and key_count is not None and criteria_version is not None
          and max_protocol_ratio is not None and min_success_samples is not None
-         and len(control_peers) >= 1 and len(control_thresholds) == 3,
+         and len(control_peers) >= 1 and len(control_thresholds) == 3
+         and len(assigned_peers) >= 1 and min_operational_ack_hit_keys is not None,
          {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version,
           "max_protocol_ratio": max_protocol_ratio, "min_success_samples": min_success_samples,
-          "control_peers": control_peers, "control_thresholds": control_thresholds})
+          "control_peers": control_peers, "control_thresholds": control_thresholds,
+          "assigned_peers": assigned_peers,
+          "min_operational_ack_hit_keys": min_operational_ack_hit_keys})
     if (wall_cap is None or key_count is None or criteria_version is None
             or max_protocol_ratio is None or min_success_samples is None
-            or len(control_peers) < 1 or len(control_thresholds) != 3):
+            or len(control_peers) < 1 or len(control_thresholds) != 3
+            or len(assigned_peers) < 1 or min_operational_ack_hit_keys is None):
         return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
@@ -136,6 +153,8 @@ def main():
             "--min-control-source-acks", str(control_thresholds[1]),
             "--min-control-search-hits", str(control_thresholds[2]),
             *[x for peer in control_peers for x in ("--control-peer", peer)],
+            "--min-operational-ack-hit-keys", str(min_operational_ack_hit_keys),
+            *[x for peer in assigned_peers for x in ("--assigned-peer", peer)],
             "--attest-i-am-the-experiment-operator"]
 
     # 3. gate check
@@ -221,6 +240,8 @@ def main():
                 "wall_clock_cap_s": wall_cap, "key_count": key_count,
                 "max_protocol_ratio": max_protocol_ratio,
                 "min_success_samples": min_success_samples,
+                "assigned_peers": assigned_peers,
+                "min_operational_ack_hit_keys": min_operational_ack_hit_keys,
                 "bootstrap_sha256": sha256(args.bootstrap),
                 "bootstrap_capture_time": bootstrap_capture,
                 "binary_sha256": sha256(MINI),
