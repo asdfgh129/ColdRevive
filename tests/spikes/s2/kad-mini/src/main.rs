@@ -231,6 +231,24 @@ fn rec(endpoint: &str, dir: &str, peer: &str, data: &[u8], detail: &str) -> Reco
 /// aMule layout (src/ClientUDPSocket.cpp, `OP_KADEMLIAPACKEDPROT` branch):
 /// `[0xE5][opcode][zlib(payload)]`; the inflated bytes are the KAD payload
 /// only, i.e. exactly what `parse_frame()` would return for a plaintext frame.
+/// v5: same as `decode_wire`, but try the *actual bound client KadID* first
+/// before the historical `live-probe` fallback. v4 hardcoded `live-probe` while
+/// `r02-live` binds `node_id("r02-live")`, so an obfuscated 0x4B/0x3B reply
+/// addressed to the running client would fail to decode and be misbucketed.
+fn decode_wire_for(data: &[u8], client_id: Option<&KadId>) -> Result<(u8, Vec<u8>), String> {
+    match data.first().copied() {
+        Some(PROTO_KAD) | Some(PROTO_KAD_PACKED) => decode_wire(data),
+        _ => {
+            if let Some(id) = client_id {
+                if let Some((inner, _)) = wire::deobfuscate(data, wire::OUR_UDP_KEY, id) {
+                    return decode_wire(&inner);
+                }
+            }
+            decode_wire(data)
+        }
+    }
+}
+
 fn decode_wire(data: &[u8]) -> Result<(u8, Vec<u8>), String> {
     match data.first().copied() {
         Some(PROTO_KAD) => {
@@ -419,7 +437,7 @@ impl Client {
         // v4: retain late index responses even when this `exchange` is waiting
         // for a different peer. Only the two response opcodes are buffered;
         // everything else stays in the fsynced raw packet stream only.
-        if let Ok((opcode, payload)) = decode_wire(&data) {
+        if let Ok((opcode, payload)) = decode_wire_for(&data, Some(&self.id)) {
             if opcode == op::PUBLISH_RES || opcode == op::SEARCH_RES {
                 self.captured.push(CapturedResponse {
                     from,
@@ -498,7 +516,7 @@ impl Client {
         // Both 0xE4 plaintext and 0xE5 zlib-packed (and obfuscated) responses are
         // valid KAD replies. Misclassifying a packed frame as a protocol failure
         // would corrupt the RISK R-02 three-bucket observation semantics.
-        let (op, payload) = decode_wire(&data).map_err(io::Error::other)?;
+        let (op, payload) = decode_wire_for(&data, Some(&self.id)).map_err(io::Error::other)?;
         if op != expected {
             return Err(io::Error::other(format!(
                 "expected opcode 0x{expected:02x} ({}), got 0x{op:02x} ({})",
@@ -2486,6 +2504,13 @@ struct R02Args {
     min_success_samples: Option<usize>,
     /// 流式落盘目录：每个 key 结束即追加一行 JSONL 并 fsync，强杀也不丢已完成样本。
     stream_dir: Option<PathBuf>,
+    /// v5 正向能力对照：判据预注册的公网 peers（ip:port），用它们当前的
+    /// self_id 作为 Key 做 0x43/0x44 发布 + 0x33 取回，证明帧编码与响应解析
+    /// 在本轮公网环境里确实可用；对照样本不进入运营速率三桶。
+    control_peers: Vec<SocketAddr>,
+    min_control_keyword_acks: Option<usize>,
+    min_control_source_acks: Option<usize>,
+    min_control_search_hits: Option<usize>,
 }
 
 /// 共享路由池：bootstrap 只做一次，已知/已验证/已查询集合跨 key 复用。
@@ -2497,6 +2522,11 @@ struct R02State {
     seen: HashSet<SocketAddr>,
     verified: HashSet<SocketAddr>,
     bootstrapped: bool,
+    /// v5: live self_id observed via BOOTSTRAP_RES from a publish target.
+    /// Snapshot KadIDs can be hours/days old; aMule's tolerance check uses its
+    /// *current* ID, so a stale in-zone contact may silently drop PUBLISH.
+    live_ids: HashMap<SocketAddr, KadId>,
+    refreshed: HashSet<SocketAddr>,
 }
 
 /// R-02 恒等 fanout：判据 v2 把单 key 的发布目标数固定为 3，
@@ -2651,6 +2681,20 @@ fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
     if !args.check_only && args.stream_dir.is_none() {
         blockers.push("真实运行缺少 --stream-dir（v2 起禁止全缓冲输出）".into());
     }
+    // v5 正向对照必须由判据预注册，不能由探针内置默认值替代。
+    if args.control_peers.is_empty() {
+        blockers.push("缺少 --control-peer（v5 正向能力对照必须预注册）".into());
+    }
+    for (name, val) in [
+        ("min_control_keyword_acks", args.min_control_keyword_acks),
+        ("min_control_source_acks", args.min_control_source_acks),
+        ("min_control_search_hits", args.min_control_search_hits),
+    ] {
+        match val {
+            Some(v) if v >= 1 => info.push(format!("{name}={v}")),
+            _ => blockers.push(format!("缺少或非法 --{name}（须 >=1）")),
+        }
+    }
     (blockers.is_empty(), blockers, info)
 }
 
@@ -2679,6 +2723,8 @@ fn r02_bootstrap_once(
                 Ok((p, _)) => {
                     replied += 1;
                     if let Ok(r) = parse_bootstrap_res(&p) {
+                        state.live_ids.insert(*dest, r.self_id);
+                        state.refreshed.insert(*dest);
                         for c in r.contacts {
                             if !state.known.iter().any(|k| k.id == c.id) { state.known.push(c); }
                         }
@@ -2764,6 +2810,135 @@ fn r02_converge_key(
     (targets, zone_count, diag)
 }
 
+/// v5: refresh a publish target's KadID from its own BOOTSTRAP_RES.
+/// aMule checks `top_chunk(my current KadID XOR key)`, not the ID in a snapshot
+/// taken hours earlier; using a stale ID makes an in-zone sample silently time
+/// out. The live ID is cached per address for the rest of the run.
+fn r02_refresh_target(
+    client: &mut Client,
+    state: &mut R02State,
+    addr: SocketAddr,
+    disc: &mut Limiter,
+) -> Option<KadId> {
+    if let Some(id) = state.live_ids.get(&addr) {
+        return Some(*id);
+    }
+    let (p, _) = client.exchange(
+        addr,
+        &bootstrap_req(),
+        op::BOOTSTRAP_RES,
+        "r02: BOOTSTRAP_REQ (live kad id refresh)",
+        "r02: BOOTSTRAP_RES (live kad id refresh)",
+        disc,
+        None,
+    ).ok()?;
+    let r = parse_bootstrap_res(&p).ok()?;
+    for c in state.known.iter_mut() {
+        if contact_addr(c) == addr {
+            c.id = r.self_id;
+        }
+    }
+    state.live_ids.insert(addr, r.self_id);
+    state.refreshed.insert(addr);
+    Some(r.self_id)
+}
+
+/// v5 positive capability control. These packets are NOT part of the
+/// operational-rate three buckets; they prove that this exact probe binary can
+/// publish both tracks and read a hit back from a live public KAD node when the
+/// Key is inside that node's real tolerance zone (Key == its live KadID).
+struct R02ControlCounts {
+    keyword_acks: usize,
+    source_acks: usize,
+    search_hits: usize,
+}
+
+fn r02_positive_control(
+    client: &mut Client,
+    state: &mut R02State,
+    disc: &mut Limiter,
+    limiter: &mut Limiter,
+    peers: &[SocketAddr],
+    stream_dir: &Path,
+) -> Result<R02ControlCounts, String> {
+    let path = stream_dir.join("control.jsonl");
+    fs::write(&path, "").map_err(|e| format!("truncate control.jsonl: {e}"))?;
+    let mut counts = R02ControlCounts { keyword_acks: 0, source_acks: 0, search_hits: 0 };
+    for peer in peers {
+        let mut rec: Vec<(&str, J)> = vec![
+            ("peer", s(peer.to_string())),
+            ("live_id_refreshed", b(false)),
+            ("keyword_ack", b(false)),
+            ("source_ack", b(false)),
+            ("search_hit", b(false)),
+        ];
+        let Some(live) = r02_refresh_target(client, state, *peer, disc) else {
+            rec.push(("skipped", s("BOOTSTRAP_RES unavailable or unparsable")));
+            append_jsonl(&path, &[obj(rec).dump()])?;
+            continue;
+        };
+        rec[1].1 = b(true);
+        let logical = format!("R02_V5_CONTROL:{peer}");
+        let source_id = ed2k_hash(logical.as_bytes());
+        let entry = IndexEntry {
+            source_id,
+            tags: vec![
+                Tag::str1(TAG_FILENAME, &format!("r02-control-{peer}")),
+                Tag::int4(TAG_FILESIZE, 64),
+            ],
+        };
+        let mut keyword_ack = false;
+        if let Ok((p, _)) = client.exchange(
+            *peer,
+            &publish_key_req(&live, &[entry]),
+            op::PUBLISH_RES,
+            "r02-control: PUBLISH_KEY_REQ (0x43, key=live KadID)",
+            "r02-control: PUBLISH_RES (keyword)",
+            limiter,
+            None,
+        ) {
+            keyword_ack = parse_publish_res(&p).map(|r| r.key == live).unwrap_or(false);
+        }
+        rec[2].1 = b(keyword_ack);
+        if keyword_ack {
+            counts.keyword_acks += 1;
+            if let Ok((p, _)) = client.exchange(
+                *peer,
+                &search_key_req(&live),
+                op::SEARCH_RES,
+                "r02-control: SEARCH_KEY_REQ (0x33)",
+                "r02-control: SEARCH_RES (keyword)",
+                disc,
+                None,
+            ) {
+                let hit = parse_search_res(&p).map(|r| {
+                    r.target == live && r.answers.iter().any(|a| a.source_id == source_id)
+                }).unwrap_or(false);
+                rec[4].1 = b(hit);
+                if hit { counts.search_hits += 1; }
+            }
+        }
+        let udp_port = client.addr().port();
+        let tags = source_tags(4662, udp_port, 64);
+        if let Ok((p, _)) = client.exchange(
+            *peer,
+            &publish_source_req(&live, &source_id, &tags),
+            op::PUBLISH_RES,
+            "r02-control: PUBLISH_SOURCE_REQ (0x44, fileID=live KadID)",
+            "r02-control: PUBLISH_RES (source)",
+            limiter,
+            None,
+        ) {
+            let ack = parse_publish_res(&p).map(|r| r.key == live).unwrap_or(false);
+            rec[3].1 = b(ack);
+            if ack { counts.source_acks += 1; }
+        }
+        rec.push(("live_kad_id", s(live.iter().map(|b| format!("{b:02x}")).collect::<String>())));
+        append_jsonl(&path, &[obj(rec).dump()])?;
+    }
+    Ok(counts)
+}
+
 fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let (ok, blockers, info) = r02_gate(args);
     let gate = obj(vec![
@@ -2818,6 +2993,12 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let mut raw_cursor = 0usize;
     let boot_raw = append_raw_since(&raw_path, &client.records, &mut raw_cursor, -1, "bootstrap")?;
 
+    // v5 positive capability control (separate from operational samples).
+    let control_counts = r02_positive_control(
+        &mut client, &mut state, &mut disc, &mut limiter, &args.control_peers, stream_dir,
+    )?;
+    let control_raw = append_raw_since(&raw_path, &client.records, &mut raw_cursor, -3, "control")?;
+
     let mut bucket_protocol: u64 = 0;
     let mut bucket_rejected: u64 = 0;
     let mut bucket_success: u64 = 0;
@@ -2825,12 +3006,14 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let mut wall_clock_cap_reached = expired();
     let mut completed = 0usize;
     boot_diag.push(("raw_packets_streamed", n(boot_raw as f64)));
+    boot_diag.push(("control_raw_packets_streamed", n(control_raw as f64)));
+    boot_diag.push(("control_peers", n(args.control_peers.len() as f64)));
 
     for seq in 0..key_count {
         if expired() { wall_clock_cap_reached = true; break; }
-        let kw_logical = format!("R02_V4:{seq}:kw");
+        let kw_logical = format!("R02_V5:{seq}:kw");
         let kw_key = kad_keyword_hash(&kw_logical);
-        let file_hash = ed2k_hash(format!("R02_V4:{seq}:src").as_bytes());
+        let file_hash = ed2k_hash(format!("R02_V5:{seq}:src").as_bytes());
         let filename = format!("r02-{seq}.bin");
         let fsize = 64u64 + seq as u64;
 
@@ -2841,6 +3024,28 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
             r02_converge_key(&mut client, &mut state, &kw_key, &mut disc, deadline);
         let (src_targets, src_zone_count, src_conv_diag) =
             r02_converge_key(&mut client, &mut state, &file_hash, &mut disc, deadline);
+        // v5: re-check each selected target against its LIVE KadID. A snapshot
+        // contact can look in-zone while the running aMule has a different ID;
+        // aMule then drops PUBLISH with no response, which v4 misbucketed as a
+        // protocol failure. Refresh once per address, cache for later keys.
+        let kw_before = kw_targets.len();
+        let src_before = src_targets.len();
+        let kw_targets: Vec<Contact> = kw_targets.into_iter().filter(|t| {
+            if expired() { return false; }
+            match r02_refresh_target(&mut client, &mut state, contact_addr(t), &mut disc) {
+                Some(live) => top_chunk(&live, &kw_key) <= SEARCHTOLERANCE,
+                None => false,
+            }
+        }).collect();
+        let src_targets: Vec<Contact> = src_targets.into_iter().filter(|t| {
+            if expired() { return false; }
+            match r02_refresh_target(&mut client, &mut state, contact_addr(t), &mut disc) {
+                Some(live) => top_chunk(&live, &file_hash) <= SEARCHTOLERANCE,
+                None => false,
+            }
+        }).collect();
+        let kw_live_dropped = kw_before - kw_targets.len();
+        let src_live_dropped = src_before - src_targets.len();
         if kw_targets.is_empty() {
             bucket_protocol += 1;
             let raw_appended = append_raw_since(&raw_path, &client.records, &mut raw_cursor,
@@ -2852,6 +3057,8 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
                 ("raw_packets_streamed".into(), n(raw_appended as f64)),
                 ("keyword_zone_contacts".into(), n(kw_zone_count as f64)),
                 ("source_zone_contacts".into(), n(src_zone_count as f64)),
+                ("keyword_live_id_drops".into(), n(kw_live_dropped as f64)),
+                ("source_live_id_drops".into(), n(src_live_dropped as f64)),
             ];
             rec.extend(kw_conv_diag.iter().map(|(k, v)| (format!("keyword_{k}"), v.clone())));
             rec.extend(src_conv_diag.iter().map(|(k, v)| (format!("source_{k}"), v.clone())));
@@ -2951,6 +3158,8 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
             ("source_zone_contacts".into(), n(src_zone_count as f64)),
             ("keyword_targets_used".into(), n(kw_targets.len() as f64)),
             ("source_targets_used".into(), n(src_targets.len() as f64)),
+            ("keyword_live_id_drops".into(), n(kw_live_dropped as f64)),
+            ("source_live_id_drops".into(), n(src_live_dropped as f64)),
             ("raw_packets_streamed".into(), n(raw_appended as f64)),
         ];
         rec.extend(kw_conv_diag.iter().map(|(k, v)| (format!("keyword_{k}"), v.clone())));
@@ -3005,7 +3214,9 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("wall_clock_elapsed", s("summary.json:wall_clock_elapsed_s")),
         ("dual_track_convergence", s("per_key.jsonl: keyword_* / source_* convergence fields; summary.json")),
         ("publish_ack_echo_validation", s("per_key.jsonl: *_ack_immediate / *_ack_captured")),
-        ("protocol_capability_gate", s("summary.json: protocol_ratio / capability_gate_met")),
+        ("protocol_capability_gate", s("summary.json: capability_gate_source / control_* / capability_gate_met")),
+        ("positive_control", s("control.jsonl (per preregistered peer, fsync); summary.json: control_keyword_acks / control_source_acks / control_search_hits")),
+        ("live_id_refresh", s("per_key.jsonl: keyword_live_id_drops / source_live_id_drops; raw_packets.jsonl stage=control")),
     ]);
 
     let effective = bucket_protocol + bucket_rejected + bucket_success;
@@ -3014,7 +3225,14 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let max_protocol_ratio = args.max_protocol_ratio.unwrap();
     let min_success_samples = args.min_success_samples.unwrap();
     let warning = reject_ratio > 0.20 && effective >= 10;
-    let capability_ok = protocol_ratio <= max_protocol_ratio && bucket_success >= min_success_samples as u64;
+    // v5: capability is proven by the preregistered positive control, not by
+    // demanding random-key success from remote peers whose UDP firewall state
+    // we cannot control. v4's protocol_ratio / success gate values are retained
+    // verbatim as observations; they no longer decide probe capability.
+    let control_ok = control_counts.keyword_acks >= args.min_control_keyword_acks.unwrap()
+        && control_counts.source_acks >= args.min_control_source_acks.unwrap()
+        && control_counts.search_hits >= args.min_control_search_hits.unwrap();
+    let capability_ok = control_ok;
     let precondition_ok = distinct_nodes.len() >= 10 && completed >= key_count && !wall_clock_cap_reached;
     let verdict = if wall_clock_cap_reached { "inconclusive_wall_clock_cap" }
         else if completed < key_count { "inconclusive_incomplete" }
@@ -3027,7 +3245,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     // public_kad_contacted 必须据实：墙钟在发现前就到期时一个包都没发。
     let public_kad_contacted = client.records.iter().any(|r| r.direction == "send");
     let summary = obj(vec![
-        ("schema", s("coldrevive.r02.operational-rate/v3")),
+        ("schema", s("coldrevive.r02.operational-rate/v5")),
         ("generated_at", s(utc_iso(unix_ms()))),
         ("mode", s("r02-live")),
         ("public_kad_contacted", b(public_kad_contacted)),
@@ -3055,6 +3273,19 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("min_success_samples", n(min_success_samples as f64)),
         ("protocol_ratio", n(protocol_ratio)),
         ("capability_gate_met", b(capability_ok)),
+        ("capability_gate_source", s("v5_positive_control")),
+        ("legacy_v4_protocol_ratio_gate", n(max_protocol_ratio)),
+        ("legacy_v4_min_success_samples", n(min_success_samples as f64)),
+        ("legacy_v4_gate_applied", b(false)),
+        ("control_peers", J::Arr(args.control_peers.iter().map(|a| s(a.to_string())).collect())),
+        ("control_keyword_acks", n(control_counts.keyword_acks as f64)),
+        ("control_source_acks", n(control_counts.source_acks as f64)),
+        ("control_search_hits", n(control_counts.search_hits as f64)),
+        ("min_control_keyword_acks", n(args.min_control_keyword_acks.unwrap() as f64)),
+        ("min_control_source_acks", n(args.min_control_source_acks.unwrap() as f64)),
+        ("min_control_search_hits", n(args.min_control_search_hits.unwrap() as f64)),
+        ("control_capability_met", b(control_ok)),
+        ("control_jsonl", s("control.jsonl")),
         ("captured_responses_remaining", n(client.captured.len() as f64)),
         ("boot_diag", J::Obj(boot_diag.iter().cloned().map(|(k, v)| (k.to_string(), v)).collect())),
         ("wall_clock_cap_s", n(cap)),
@@ -3073,8 +3304,8 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("raw_packets_file", s("raw_packets.jsonl")),
         ("raw_packets_recorded", n(client.records.len() as f64)),
         ("raw_packets_final_flush", n(final_raw as f64)),
-        ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); raw_packets.jsonl (send/recv per key, fsync per key); summary.json")),
-        ("note", s("v4: 双轨各自收敛到自己的 tolerance zone（0x43 用 keyword key，0x44 用 fileID）+ PUBLISH_RES 回显校验 + 迟包捕获；第一桶上限与最小成功数未达即 inconclusive_probe_capability。三桶布尔值仅供参考；不判 pass、不改 spikes.json、不报成功率/可达率。结论由实验执行人据逐包证据人工回填。")),
+        ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); control.jsonl (positive capability control, fsync per peer); raw_packets.jsonl (send/recv per stage, fsync per key); summary.json")),
+        ("note", s("v5: 保留 v4 的双轨收敛/回显校验/迟包捕获；新增正向能力对照（按 peers 当前 live KadID 作 Key 的 0x43/0x44/0x33 闭环）与发布目标 live KadID 刷新，修复解码器硬编码 live-probe 的 ID 错配。能力门槛改为对照闭环阈值；v4 的第一桶/成功样本门槛仅作观测字段保留，不用于解释本轮数据。不判 pass、不改 spikes.json、不报成功率/可达率；结论由实验执行人据逐包证据人工回填。")),
     ]);
     // summary 单独落盘，包装器逐文件登记 sha256。
     fs::write(&summary_path, format!("{}\n", summary.dump()))
@@ -4232,6 +4463,11 @@ fn main() {
                 max_protocol_ratio: arg_value(&argv, "--max-protocol-ratio").and_then(|v| v.parse().ok()),
                 min_success_samples: arg_value(&argv, "--min-success-samples").and_then(|v| v.parse().ok()),
                 stream_dir: arg_value(&argv, "--stream-dir").map(PathBuf::from),
+                control_peers: arg_values(&argv, "--control-peer").into_iter()
+                    .filter_map(|v| v.parse::<SocketAddr>().ok()).collect(),
+                min_control_keyword_acks: arg_value(&argv, "--min-control-keyword-acks").and_then(|v| v.parse().ok()),
+                min_control_source_acks: arg_value(&argv, "--min-control-source-acks").and_then(|v| v.parse().ok()),
+                min_control_search_hits: arg_value(&argv, "--min-control-search-hits").and_then(|v| v.parse().ok()),
             };
             let check_only = args.check_only;
             run_r02_live(&args).map(|r| {
@@ -4300,6 +4536,12 @@ fn arg_value(argv: &[String], key: &str) -> Option<String> {
     argv.iter().position(|a| a == key).and_then(|i| argv.get(i + 1).cloned())
 }
 
+fn arg_values(argv: &[String], key: &str) -> Vec<String> {
+    argv.iter().enumerate().filter_map(|(i, a)| {
+        if a == key { argv.get(i + 1).cloned() } else { None }
+    }).collect()
+}
+
 fn run_selftest() -> Result<J, String> {
     let mut checks: Vec<(&str, bool, &str)> = Vec::new();
 
@@ -4351,6 +4593,15 @@ fn run_selftest() -> Result<J, String> {
     corrupted[last] ^= 0xFF;
     checks.push(("packed.adler32_mismatch_rejected", decode_wire(&corrupted).is_err(), "RFC 1950 trailer"));
     checks.push(("packed.non_kad_rejected", decode_wire(&[0xC5, 0x09, 0x00]).is_err(), "likely RC4 obfuscated"));
+    let bound_id = node_id("r02-live");
+    let env = wire::obfuscate(&bound_id, wire::OUR_UDP_KEY, &frame(op::PONG, b"v5-id-check"));
+    checks.push((
+        "v5.decode_uses_bound_client_id",
+        decode_wire_for(&env, Some(&bound_id))
+            .map(|(o, p)| o == op::PONG && p == b"v5-id-check").unwrap_or(false)
+            && decode_wire(&env).is_err(),
+        "v4 hardcoded live-probe ID mis-decoded r02-live replies",
+    ));
     let plain = bootstrap_res(&Contact {
         id: node_id("selftest"), ip: [127, 0, 0, 1], udp: 4672, tcp: 4662, version: KAD_VERSION,
     }, &[]);

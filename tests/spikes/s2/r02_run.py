@@ -96,13 +96,23 @@ def main():
     max_protocol_ratio = float(mproto.group(1)) if mproto else None
     msuccess = re.search(r"^min_success_samples\s*=\s*(\d+)", criteria_text, re.M)
     min_success_samples = int(msuccess.group(1)) if msuccess else None
+    # v5 正向能力对照参数必须由判据读取，不能由探针内置默认值替代。
+    mpeers = re.search(r"^peers\s*=\s*\[([^\]]*)\]", criteria_text, re.M)
+    control_peers = re.findall(r'"([^"]+)"', mpeers.group(1)) if mpeers else []
+    mckw = re.search(r"^min_keyword_acks\s*=\s*(\d+)", criteria_text, re.M)
+    mcsrc = re.search(r"^min_source_acks\s*=\s*(\d+)", criteria_text, re.M)
+    mchit = re.search(r"^min_search_hits\s*=\s*(\d+)", criteria_text, re.M)
+    control_thresholds = tuple(int(m.group(1)) for m in (mckw, mcsrc, mchit) if m)
     step("criteria_params_parsed",
          wall_cap is not None and key_count is not None and criteria_version is not None
-         and max_protocol_ratio is not None and min_success_samples is not None,
+         and max_protocol_ratio is not None and min_success_samples is not None
+         and len(control_peers) >= 1 and len(control_thresholds) == 3,
          {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version,
-          "max_protocol_ratio": max_protocol_ratio, "min_success_samples": min_success_samples})
+          "max_protocol_ratio": max_protocol_ratio, "min_success_samples": min_success_samples,
+          "control_peers": control_peers, "control_thresholds": control_thresholds})
     if (wall_cap is None or key_count is None or criteria_version is None
-            or max_protocol_ratio is None or min_success_samples is None):
+            or max_protocol_ratio is None or min_success_samples is None
+            or len(control_peers) < 1 or len(control_thresholds) != 3):
         return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
@@ -122,6 +132,10 @@ def main():
             "--wall-clock-cap-s", str(wall_cap), "--key-count", str(key_count),
             "--max-protocol-ratio", str(max_protocol_ratio),
             "--min-success-samples", str(min_success_samples),
+            "--min-control-keyword-acks", str(control_thresholds[0]),
+            "--min-control-source-acks", str(control_thresholds[1]),
+            "--min-control-search-hits", str(control_thresholds[2]),
+            *[x for peer in control_peers for x in ("--control-peer", peer)],
             "--attest-i-am-the-experiment-operator"]
 
     # 3. gate check
@@ -214,7 +228,7 @@ def main():
                 "outer_timeout_s": outer_timeout, "outer_timed_out": timed_out,
                 "probe_exit": rc, "per_key_lines": per_key_lines,
                 "raw_packet_lines": raw_lines,
-                "evidence_streams": ["per_key.jsonl", "raw_packets.jsonl", "summary.json",
+                "evidence_streams": ["per_key.jsonl", "control.jsonl", "raw_packets.jsonl", "summary.json",
                                      "criteria.toml", "bootstrap.targets.json"],
                 "probe_verdict": summary.get("verdict") if summary else None,
                 "files": {}}

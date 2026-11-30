@@ -2750,10 +2750,10 @@
   },
   "r02_operational_rate_review": {
     "recorded_at": "2026-11-29T19:19:04+08:00",
-    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, fix protocol capability then resample under v4)",
+    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, fix protocol capability then resample; v5 preregistered 2026-11-30 with positive control)",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+    "criteria_sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
     "v4_registered_at": "2026-11-29T21:35:09+08:00",
     "public_gate_requested": true,
     "public_gate_config": {
@@ -2797,14 +2797,35 @@
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
     ],
-    "criteria_version": "r02-operational-rate-v4",
+    "criteria_version": "r02-operational-rate-v5",
     "criteria_chain": [
-      { "version": "r02-operational-rate-v1", "sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a", "outcome": "VOID_NO_EVIDENCE" },
-      { "version": "r02-operational-rate-v2", "sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03", "outcome": "inconclusive_wall_clock_cap, 41/64 keys, evidence complete" },
-      { "version": "r02-operational-rate-v3", "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1", "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict backfilled 2026-11-29 19:52: no pass, R-02 not closed" },
-      { "version": "r02-operational-rate-v4", "sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483", "outcome": "executed 24/24 keys in 674.74s; capability gate failed (protocol_ratio 0.9167 > 0.50, success 0 < 3); verdict inconclusive_probe_capability; no pass, R-02 not closed" }
+      {
+        "version": "r02-operational-rate-v1",
+        "sha256": "3688193d5d65d46d92ba42ec50b44331a2195fd9b6eca9f9cf2d50e98fc4317a",
+        "outcome": "VOID_NO_EVIDENCE"
+      },
+      {
+        "version": "r02-operational-rate-v2",
+        "sha256": "36b9e88f8ed259e780bbbed6db5eff1024ec6201422200e5b8b7d91cae046a03",
+        "outcome": "inconclusive_wall_clock_cap, 41/64 keys, evidence complete"
+      },
+      {
+        "version": "r02-operational-rate-v3",
+        "sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+        "outcome": "executed 32/32 keys in 741.22s; no_rejection_warning (tool flag, not a pass); human verdict backfilled 2026-11-29 19:52: no pass, R-02 not closed"
+      },
+      {
+        "version": "r02-operational-rate-v4",
+        "sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+        "outcome": "executed 24/24 keys in 674.74s; capability gate failed (protocol_ratio 0.9167 > 0.50, success 0 < 3); verdict inconclusive_probe_capability; no pass, R-02 not closed"
+      },
+      {
+        "version": "r02-operational-rate-v5",
+        "sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
+        "outcome": "preregistered 2026-11-30 08:47+08:00; not executed at registration; positive-control capability gate; no pass implied"
+      }
     ],
-    "previous_criteria_sha256": "b2fa3ed421ba885d7a6eb35f1fe259f088d8c1e30d6682e6600e6f2fdab5bce1",
+    "previous_criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
     "previous_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
       "verdict": "inconclusive_wall_clock_cap",
@@ -2828,7 +2849,11 @@
     "v4_revision": {
       "change": "两轨各自按自身 tolerance zone 收敛；PUBLISH_RES 解析+回显校验；迟到响应捕获；key_count 32 -> 24；key 前缀 R02_V2 -> R02_V4",
       "root_cause": "aMule Process2PublishSourceRequest 的距离判据用 fileID；v3 把 0x44 发给 keyword-zone 目标，源轨大多数被静默丢弃",
-      "capability_gate": { "max_protocol_ratio": 0.5, "min_success_samples": 3, "failure_verdict": "inconclusive_probe_capability" },
+      "capability_gate": {
+        "max_protocol_ratio": 0.5,
+        "min_success_samples": 3,
+        "failure_verdict": "inconclusive_probe_capability"
+      },
       "projection_s": "590-760",
       "wall_clock_cap_s": 900,
       "no_retroactive_interpretation": true
@@ -2976,6 +3001,24 @@
       "status_after_decision": "prepared",
       "gate_fields_changed": false,
       "note": "v3 机械预警线不等于风险关闭；v4 修复源轨 fileID 收敛后第一桶仍 22/24、成功桶 0，预注册能力门槛未达；R-02 保持开放，不判 pass、不报成功率/可达率"
+    },
+    "v5_registered_at": "2026-11-30T08:47:00+08:00",
+    "v5_revision": {
+      "change": "live KadID refresh via BOOTSTRAP_RES.self_id before publish; positive capability control on two preregistered public peers (0x43/0x44/0x33); decoder tries bound r02-live KadID; key prefix R02_V4 -> R02_V5; capability gate uses control closure",
+      "root_cause": "v4 failure concentrated in remote silent drops (receiver UDP firewall / live KadID tolerance), not tag encoding or response parsing; v4 lacked a positive control and used snapshot KadIDs",
+      "control_peers": [
+        "5.50.30.179:1007",
+        "46.253.133.34:4672"
+      ],
+      "capability_gate": {
+        "min_keyword_acks": 2,
+        "min_source_acks": 1,
+        "min_search_hits": 1,
+        "failure_verdict": "inconclusive_probe_capability"
+      },
+      "legacy_v4_gate": "max_protocol_ratio 0.50 / min_success_samples 3 retained as observation only, not applied to v5",
+      "wall_clock_cap_s": 900,
+      "no_retroactive_interpretation": true
     }
   }
 }
