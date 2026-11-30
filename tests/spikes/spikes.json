@@ -3166,6 +3166,64 @@
       "key_salt": "0x7637",
       "no_retroactive_interpretation": true,
       "scope": "scoped to preregistered responsive peers; not public reachability/success/index-layer conclusion"
+    },
+    "last_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v7-20261130T072618Z",
+      "criteria_version": "r02-operational-rate-v7",
+      "criteria_sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
+      "git_commit": "f68dc5e97bced23ece42cf350064dcc7cab419ee",
+      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+      "probe_verdict": "no_rejection_warning",
+      "probe_verdict_meaning": "mechanical bucket-2 flag: 0/24 index_rejected; not a pass and not a public/index-layer acceptance conclusion",
+      "completed_keys": 24,
+      "key_count": 24,
+      "wall_clock_elapsed_s": 381.5343253,
+      "wall_clock_cap_s": 900,
+      "wall_clock_cap_reached": false,
+      "per_key_lines": 24,
+      "control_lines": 2,
+      "raw_packet_lines": 333,
+      "bucket_counts": {
+        "protocol_unparseable": 0,
+        "index_rejected": 0,
+        "success": 24
+      },
+      "reject_ratio": 0.0,
+      "warning_threshold_exceeded": false,
+      "control_counts": {
+        "keyword_acks": 2,
+        "source_acks": 2,
+        "search_hits": 2
+      },
+      "capability_gate_met": true,
+      "capability_gate_source": "v5_positive_control+v7_assigned_zone",
+      "assigned_peers": [
+        "5.50.30.179:1007",
+        "46.253.133.34:4672"
+      ],
+      "min_operational_ack_hit_keys": 12,
+      "operational_ack_hit_keys": 24,
+      "operational_ack_hit_gate_met": true,
+      "assigned_closure": "24/24 keys have assigned_keyword_ack + assigned_source_ack + assigned_search_hit",
+      "publish_res_count": 52,
+      "search_res_count": 26,
+      "distinct_publish_targets": 6,
+      "min_distinct_publish_targets": 2,
+      "precondition_publish_targets_ok": true,
+      "distinct_verified_pool_nodes": 32,
+      "min_distinct_verified_pool_nodes": 10,
+      "precondition_verified_pool_ok": true,
+      "precondition_distinct_nodes_ok": true,
+      "counts_toward_r02_pass": false,
+      "human_verdict_recorded": true,
+      "executor_note": {
+        "recorded_at": "2026-11-30T15:35:00+08:00",
+        "verdict": "v7 按新判据完成 24/24 key、381.5343s<900s；运营期三桶 0/0/24，24/24 分配 peer 两轨 ACK+命中；两种节点数均达标（publish_targets=6>=2, verified_pool=32>=10），机器 verdict=no_rejection_warning 只是第二桶机械布尔；不判 pass、不报成功率/可达率、R-02 未关闭；ACK/命中仅限预注册 peer 的端到端闭环，不是公网普遍可发现或索引层不拒绝；六项门禁机器字段原样",
+        "r02_closed": false,
+        "gate_fields_changed": false,
+        "scope": "preregistered peer scoped only; no public reachability/rate claim"
+      },
+      "note": "v7 拆分节点数口径后重采，v6 的 6<10 不被改写；v2-v6 结论互不回写；若回答公网普遍接纳/拒绝率须另立判据与随机/分层语料"
     }
   }
 }

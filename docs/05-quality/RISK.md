@@ -98,6 +98,18 @@ in-zone 联系人），工具 verdict 因此为 `inconclusive_environment_blocke
 **不证明公网普遍可发现或索引层接纳，不报成功率／可达率，R-02 仍开放**。
 证据见 [v6 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v6-20261130T013907Z/RUN-STATEMENT.md)。
 
+**2026-11-30 v7 重采（新判据 sha `754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c`）**：
+把 v6 混用的节点数拆成两条采样前预注册的判据：`min_distinct_publish_targets=2`
+（发布目标公网 IP，语料集中度）与 `min_distinct_verified_pool_nodes=10`
+（bootstrap+收敛真实回包的公网 IP，环境广度；**阈值 10 不降**）。运营期语料加
+salt `0x7637`，与 v6 的 48 个键不重合。实跑 24/24 key / 381.53 s < 900 s；
+正向对照 2/2 闭环；运营期三桶 0/0/24，24/24 分配 peer 两轨 ACK + SEARCH 命中；
+`publish_targets=6 >= 2`、`verified_pool=32 >= 10`，两条前置条件达标，机器 verdict
+`no_rejection_warning`。**该布尔只是第二桶 0/24 未触发预警，不判 pass、不写成公网
+不拒绝或索引层接纳；ACK/命中仍只限预注册 peer 的端到端闭环，不报成功率／可达率，
+R-02 仍开放。** v6 的 `distinct_nodes=6` 未被改写成 10，v2–v6 结论未被回写。
+证据见 [v7 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v7-20261130T072618Z/RUN-STATEMENT.md)。
+
 **前置条件失败不是一个桶（2026-11-10 P4 实测补充）**：若实验执行环境本身过滤公网
 高位 UDP（出站或回程），整次实验应判 `inconclusive_environment_blocked` 并整批作废，
 三桶计数全部不适用。判据是「与 KAD 无关的公网高位 UDP 往返也失败」（STUN/19302、

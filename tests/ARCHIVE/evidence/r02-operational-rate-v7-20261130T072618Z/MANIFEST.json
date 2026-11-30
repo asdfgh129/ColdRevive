@@ -1,0 +1,47 @@
+{
+  "schema": "coldrevive.r02.evidence-manifest/v2",
+  "created_at": "2026-11-30T07:32:46.843330+00:00",
+  "started_at": "2026-11-30T07:26:25.264261+00:00",
+  "finished_at": "2026-11-30T07:32:46.836991+00:00",
+  "criteria_sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
+  "criteria_version": "r02-operational-rate-v7",
+  "wall_clock_cap_s": 900.0,
+  "key_count": 24,
+  "max_protocol_ratio": 0.5,
+  "min_success_samples": 3,
+  "assigned_peers": [
+    "5.50.30.179:1007",
+    "46.253.133.34:4672"
+  ],
+  "min_operational_ack_hit_keys": 12,
+  "min_distinct_publish_targets": 2,
+  "min_distinct_verified_pool_nodes": 10,
+  "bootstrap_sha256": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+  "bootstrap_capture_time": "2026-11-28T13:03:50.597145+00:00",
+  "binary_sha256": "79a7b1ce55b3a8e7588bea5169e123e20ff1111e2f4d99f0b9d7eabfcdf912da",
+  "git_commit": "f68dc5e97bced23ece42cf350064dcc7cab419ee",
+  "outer_timeout_s": 930.0,
+  "outer_timed_out": false,
+  "probe_exit": 0,
+  "per_key_lines": 24,
+  "raw_packet_lines": 333,
+  "evidence_streams": [
+    "per_key.jsonl",
+    "control.jsonl",
+    "raw_packets.jsonl",
+    "summary.json",
+    "criteria.toml",
+    "bootstrap.targets.json"
+  ],
+  "probe_verdict": "no_rejection_warning",
+  "files": {
+    "bootstrap.targets.json": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+    "control.jsonl": "2f5fe4597a4fdce23c8ba30b374513d1e1956c8dc68e9db95c62a34e64cd1007",
+    "criteria.toml": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
+    "per_key.jsonl": "04ff1de026bc947ec087dc77bfe6d67cdd468aadc75171654e820238af7ab167",
+    "probe.stderr.txt": "6fbc227e391b1d8a96d05d8e000982b0e43c8ba86eac6418d3cb2bfba8db2879",
+    "probe.stdout.txt": "03772c9e991edf22b2b706422970560a59f2ed98392bffada9bf6a419ba4f767",
+    "raw_packets.jsonl": "e4cfb6a01246fd32e81c6b5ccfb5518213642c2420897551362ed0171eed48cd",
+    "summary.json": "03772c9e991edf22b2b706422970560a59f2ed98392bffada9bf6a419ba4f767"
+  }
+}

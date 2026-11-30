@@ -1,3 +1,18 @@
+## [2.4.183] - 2026-11-30 — R-02 v7 重采完成：运营期 24/24 ACK+命中，节点数双口径达标，不判 pass
+
+> 门禁机器字段一字未动；R-02 未关闭，不报成功率 / 可达率。
+> `no_rejection_warning` 只是第二桶机械布尔，不是公网不拒绝或索引层接纳。
+
+- 按 v7 判据（sha `75451448…`）执行公网双轨：**24/24 key / 381.5343 s < 900 s**，
+  外层 930 s 未触发，逐 key / 对照 / 逐包证据 fsync 归档（333 行逐包记录）。
+- 正向对照 2/2 闭环；运营期三桶 **0/0/24**，`operational_ack_hit_keys=24 >= 12`，
+  24/24 key 的分配 peer 两轨 ACK 与 SEARCH 命中全成立（52 `PUBLISH_RES` / 26 `SEARCH_RES`）。
+- 节点数双口径均达标：`distinct_publish_targets=6 >= 2`、
+  `distinct_verified_pool_nodes=32 >= 10`；v6 的 `distinct_nodes=6` 未被改写。
+- 证据 `tests/ARCHIVE/evidence/r02-operational-rate-v7-20261130T072618Z/`；
+  `spikes.json` v6 记录移入 `v6_run`、追加 v7 `last_run` 与执行人边界，`status` 仍
+  `prepared`；v2–v6 结论互不回写。
+
 ## [2.4.182] - 2026-11-30 — R-02 v7 判据预注册：节点数口径拆分（采样前）
 
 > 门禁机器字段一字未动；不判 pass，不报成功率 / 可达率。环境广度阈值 10 不降，
