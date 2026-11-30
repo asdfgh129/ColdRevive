@@ -2517,6 +2517,13 @@ struct R02Args {
     assigned_peers: Vec<SocketAddr>,
     /// v6 运营期闭环门槛：至少多少个 key 同时拿到分配 peer 的两轨 ACK + 命中。
     min_operational_ack_hit_keys: Option<usize>,
+    /// v7 前置条件拆分（均由判据传入，探针不得硬编码）：
+    /// - 发布目标公网 IP 数（语料集中度，分配区语料天然很小）；
+    /// - 已验证路由池公网 IP 数（环境广度：bootstrap + 收敛过程中真实回过包的节点）。
+    /// v6 把 `min_distinct_nodes=10` 套在发布目标上，导致 24/24 ACK/命中却被判
+    /// environment_blocked；v7 把两个问题分开度量，阈值不降。
+    min_distinct_publish_targets: Option<usize>,
+    min_distinct_verified_pool_nodes: Option<usize>,
 }
 
 /// 共享路由池：bootstrap 只做一次，已知/已验证/已查询集合跨 key 复用。
@@ -2712,6 +2719,15 @@ fn r02_gate(args: &R02Args) -> (bool, Vec<String>, Vec<String>) {
         Some(v) if v >= 1 => info.push(format!("min_operational_ack_hit_keys={v}")),
         _ => blockers.push("缺少或非法 --min-operational-ack-hit-keys（须 >=1）".into()),
     }
+    for (name, val) in [
+        ("min_distinct_publish_targets", args.min_distinct_publish_targets),
+        ("min_distinct_verified_pool_nodes", args.min_distinct_verified_pool_nodes),
+    ] {
+        match val {
+            Some(v) if v >= 1 => info.push(format!("{name}={v}")),
+            _ => blockers.push(format!("缺少或非法 --{name}（须 >=1）")),
+        }
+    }
     (blockers.is_empty(), blockers, info)
 }
 
@@ -2865,10 +2881,13 @@ fn r02_refresh_target(
 /// from the control key (live itself) and from every other seq's key.
 const R02_KW_OFFSET_MUL: u128 = 0x9E37_79B9_7F4A_7C15;
 const R02_SRC_OFFSET_MUL: u128 = 0xBF58_476D_1CE4_E5B9;
+/// v7 corpus salt: keeps the key in the same tolerance zone (top32 distance 0)
+/// while guaranteeing it is not one of the v6 keys already published.
+const R02_V7_SALT: u128 = 0x7637;
 
 fn r02_zone_key(live: &KadId, seq: usize, source_track: bool) -> KadId {
     let mul = if source_track { R02_SRC_OFFSET_MUL } else { R02_KW_OFFSET_MUL };
-    let x = u128::from_be_bytes(*live) ^ ((seq as u128 + 1) * mul);
+    let x = u128::from_be_bytes(*live) ^ ((seq as u128 + 1) * mul) ^ R02_V7_SALT;
     x.to_be_bytes()
 }
 
@@ -3072,7 +3091,8 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     let mut bucket_success: u64 = 0;
     // v6: keys with both-track ACKs + a hit from the assigned peer specifically.
     let mut operational_ack_hit_keys: u64 = 0;
-    let mut distinct_nodes: HashSet<IpAddr> = HashSet::new();
+    // v7: 两种节点数分开度量，不再用一个数字回答两个问题。
+    let mut distinct_publish_targets: HashSet<IpAddr> = HashSet::new();
     let mut wall_clock_cap_reached = expired();
     let mut completed = 0usize;
     boot_diag.push(("raw_packets_streamed", n(boot_raw as f64)));
@@ -3165,8 +3185,8 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
             completed += 1;
             continue;
         }
-        for t in &kw_targets { distinct_nodes.insert(contact_addr(t).ip()); }
-        for t in &src_targets { distinct_nodes.insert(contact_addr(t).ip()); }
+        for t in &kw_targets { distinct_publish_targets.insert(contact_addr(t).ip()); }
+        for t in &src_targets { distinct_publish_targets.insert(contact_addr(t).ip()); }
 
         let entry = IndexEntry {
             source_id: file_hash,
@@ -3345,6 +3365,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("positive_control", s("control.jsonl (per preregistered peer, fsync); summary.json: control_keyword_acks / control_source_acks / control_search_hits")),
         ("live_id_refresh", s("per_key.jsonl: keyword_live_id_drops / source_live_id_drops; raw_packets.jsonl stage=control")),
         ("assigned_zone_capability", s("per_key.jsonl: assigned_peer / assigned_*_ack / assigned_search_hit; summary.json: operational_ack_hit_keys")),
+        ("distinct_node_metrics", s("summary.json: distinct_publish_targets / distinct_verified_pool_nodes / min_distinct_* / precondition_*_ok")),
     ]);
 
     let effective = bucket_protocol + bucket_rejected + bucket_success;
@@ -3365,7 +3386,25 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     // assigned peers. Meeting it is NOT a pass and NOT a public rate claim.
     let min_operational = args.min_operational_ack_hit_keys.unwrap();
     let operational_ok = operational_ack_hit_keys >= min_operational as u64;
-    let precondition_ok = distinct_nodes.len() >= 10 && completed >= key_count && !wall_clock_cap_reached;
+    // v7: environment breadth is measured on the verified routing pool
+    // (bootstrap + convergence replies), not on the deliberately concentrated
+    // publish-target set. Both floors come from the criteria file.
+    let mut distinct_verified_pool: HashSet<IpAddr> = state.verified.iter()
+        .filter(|a| is_global_ipv4(a.ip())).map(|a| a.ip()).collect();
+    for r in &client.records {
+        if r.direction != "recv" { continue; }
+        if let Some((ip, _)) = r.peer.rsplit_once(':') {
+            if let Ok(v4) = ip.parse::<Ipv4Addr>() {
+                if is_global_ipv4(IpAddr::V4(v4)) { distinct_verified_pool.insert(IpAddr::V4(v4)); }
+            }
+        }
+    }
+    let min_publish_targets = args.min_distinct_publish_targets.unwrap();
+    let min_verified_pool = args.min_distinct_verified_pool_nodes.unwrap();
+    let publish_targets_ok = distinct_publish_targets.len() >= min_publish_targets;
+    let verified_pool_ok = distinct_verified_pool.len() >= min_verified_pool;
+    let precondition_ok = publish_targets_ok && verified_pool_ok
+        && completed >= key_count && !wall_clock_cap_reached;
     let verdict = if wall_clock_cap_reached { "inconclusive_wall_clock_cap" }
         else if completed < key_count { "inconclusive_incomplete" }
         else if !precondition_ok { "inconclusive_environment_blocked" }
@@ -3378,7 +3417,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
     // public_kad_contacted 必须据实：墙钟在发现前就到期时一个包都没发。
     let public_kad_contacted = client.records.iter().any(|r| r.direction == "send");
     let summary = obj(vec![
-        ("schema", s("coldrevive.r02.operational-rate/v6")),
+        ("schema", s("coldrevive.r02.operational-rate/v7")),
         ("generated_at", s(utc_iso(unix_ms()))),
         ("mode", s("r02-live")),
         ("public_kad_contacted", b(public_kad_contacted)),
@@ -3419,7 +3458,7 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("min_control_search_hits", n(args.min_control_search_hits.unwrap() as f64)),
         ("control_capability_met", b(control_ok)),
         ("control_jsonl", s("control.jsonl")),
-        ("operational_assignment", s("assigned_zone_v6")),
+        ("operational_assignment", s("assigned_zone_v7")),
         ("assigned_peers", J::Arr(args.assigned_peers.iter().map(|a| s(a.to_string())).collect())),
         ("assigned_key_derivation", s("keyword_key=live_id XOR ((seq+1)*0x9E3779B97F4A7C15); file_id=live_id XOR ((seq+1)*0xBF58476D1CE4E5B9)")),
         ("min_operational_ack_hit_keys", n(min_operational as f64)),
@@ -3438,14 +3477,20 @@ fn run_r02_live(args: &R02Args) -> Result<J, String> {
         ("reject_ratio", n(reject_ratio)),
         ("warning_threshold_exceeded", b(warning)),
         ("protocol_unparseable_ratio", n(protocol_ratio)),
-        ("distinct_nodes", n(distinct_nodes.len() as f64)),
+        ("distinct_nodes", n(distinct_publish_targets.len() as f64)),
+        ("distinct_publish_targets", n(distinct_publish_targets.len() as f64)),
+        ("distinct_verified_pool_nodes", n(distinct_verified_pool.len() as f64)),
+        ("min_distinct_publish_targets", n(min_publish_targets as f64)),
+        ("min_distinct_verified_pool_nodes", n(min_verified_pool as f64)),
+        ("precondition_publish_targets_ok", b(publish_targets_ok)),
+        ("precondition_verified_pool_ok", b(verified_pool_ok)),
         ("precondition_distinct_nodes_ok", b(precondition_ok)),
         ("verdict", s(verdict)),
         ("raw_packets_file", s("raw_packets.jsonl")),
         ("raw_packets_recorded", n(client.records.len() as f64)),
         ("raw_packets_final_flush", n(final_raw as f64)),
         ("stream_manifest", s("per_key.jsonl (one line/key, fsync per key); control.jsonl (positive capability control, fsync per peer); raw_packets.jsonl (send/recv per stage, fsync per key); summary.json")),
-        ("note", s("v6: 在 v5 正向对照与 live KadID 刷新基础上，把运营期语料键派生为预注册可响应 peer 的 live KadID 偏移（top32 距离 0，落在 tolerance zone），并把该 peer 置为双轨首选目标，使运营期能拿到真实两轨 ACK 与 SEARCH 命中。这是针对预注册 peer 的端到端协议能力闭环，不是公网可达性/成功率/索引层不拒绝的结论；不判 pass、不改 spikes.json、不报成功率/可达率；结论由实验执行人据逐包证据人工回填。")),
+        ("note", s("v7: 保留 v6 的分配区语料（运营期 key=分配 peer live KadID XOR 低 64 位偏移，双轨 top32 距离 0）与 v5 正向对照；把前置条件拆成『发布目标公网 IP 数』（语料集中度）与『已验证路由池公网 IP 数』（环境广度，bootstrap+收敛真实回包），两者阈值均由判据文件传入。运营期 ACK/命中仍只证明预注册 peer 的端到端协议闭环，不是公网可达性/成功率/索引层不拒绝的结论；不判 pass、不改 spikes.json；结论由实验执行人据逐包证据人工回填。")),
     ]);
     // summary 单独落盘，包装器逐文件登记 sha256。
     fs::write(&summary_path, format!("{}\n", summary.dump()))
@@ -4611,6 +4656,8 @@ fn main() {
                 assigned_peers: arg_values(&argv, "--assigned-peer").into_iter()
                     .filter_map(|v| v.parse::<SocketAddr>().ok()).collect(),
                 min_operational_ack_hit_keys: arg_value(&argv, "--min-operational-ack-hit-keys").and_then(|v| v.parse().ok()),
+                min_distinct_publish_targets: arg_value(&argv, "--min-distinct-publish-targets").and_then(|v| v.parse().ok()),
+                min_distinct_verified_pool_nodes: arg_value(&argv, "--min-distinct-verified-pool-nodes").and_then(|v| v.parse().ok()),
             };
             let check_only = args.check_only;
             run_r02_live(&args).map(|r| {
@@ -4749,16 +4796,22 @@ fn run_selftest() -> Result<J, String> {
     let zone_keys: Vec<(KadId, KadId)> = (0..24).map(|s| (
         r02_zone_key(&live, s, false), r02_zone_key(&live, s, true))).collect();
     checks.push((
-        "v6.assigned_zone_keys_in_tolerance",
+        "v7.assigned_zone_keys_in_tolerance",
         zone_keys.iter().all(|(k, f)| top_chunk(&live, k) == 0 && top_chunk(&live, f) == 0)
             && zone_keys.iter().all(|(k, f)| *k != live && *f != live && *k != *f)
+            && zone_keys.iter().enumerate().all(|(s, (k, f))| {
+                let base = u128::from_be_bytes(live);
+                let seq = s as u128 + 1;
+                u128::from_be_bytes(*k) != base ^ (seq * R02_KW_OFFSET_MUL)
+                    && u128::from_be_bytes(*f) != base ^ (seq * R02_SRC_OFFSET_MUL)
+            })
             && {
                 let mut all: Vec<KadId> = zone_keys.iter().flat_map(|(k, f)| [*k, *f]).collect();
                 all.sort();
                 all.dedup();
                 all.len() == 48
             },
-        "top32 distance 0 and all 48 derived keys distinct",
+        "top32 distance 0, 48 keys distinct, none equal to the v6 key",
     ));
     let plain = bootstrap_res(&Contact {
         id: node_id("selftest"), ip: [127, 0, 0, 1], udp: 4672, tcp: 4662, version: KAD_VERSION,

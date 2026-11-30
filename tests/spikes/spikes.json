@@ -2750,10 +2750,10 @@
   },
   "r02_operational_rate_review": {
     "recorded_at": "2026-11-29T19:19:04+08:00",
-    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, v6 preregistered 2026-11-30 with assigned-zone operational corpus; R-02 remains open)",
+    "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, v7 preregistered 2026-11-30 with split node metrics; R-02 remains open)",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
+    "criteria_sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
     "v4_registered_at": "2026-11-29T21:35:09+08:00",
     "public_gate_requested": true,
     "public_gate_config": {
@@ -2797,7 +2797,7 @@
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
     ],
-    "criteria_version": "r02-operational-rate-v6",
+    "criteria_version": "r02-operational-rate-v7",
     "criteria_chain": [
       {
         "version": "r02-operational-rate-v1",
@@ -2828,9 +2828,14 @@
         "version": "r02-operational-rate-v6",
         "sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
         "outcome": "preregistered 2026-11-30 09:40+08:00; not executed at registration; assigned-zone operational ACK/hit gate 12; no pass implied"
+      },
+      {
+        "version": "r02-operational-rate-v7",
+        "sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
+        "outcome": "preregistered 2026-11-30 15:30+08:00; not executed at registration; split node metrics; v7 salt; no pass implied"
       }
     ],
-    "previous_criteria_sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
+    "previous_criteria_sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
     "previous_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
       "verdict": "inconclusive_wall_clock_cap",
@@ -3096,7 +3101,7 @@
       "no_retroactive_interpretation": true,
       "scope": "scoped to preregistered responsive peers; not public reachability/success/index-layer conclusion"
     },
-    "last_run": {
+    "v6_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v6-20261130T013907Z",
       "criteria_version": "r02-operational-rate-v6",
       "criteria_sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
@@ -3148,6 +3153,19 @@
         "scope": "preregistered peer scoped only; no public reachability/rate claim"
       },
       "note": "v6 按所有者指令补上运营期 ACK 与命中；v2/v3/v4/v5 结论互不回写；如需节点数前置条件达标须另立 v7 新判据新 sha 重采"
+    },
+    "v7_registered_at": "2026-11-30T15:30:00+08:00",
+    "v7_revision": {
+      "change": "split min_distinct_nodes into min_distinct_publish_targets=2 (corpus concentration) and min_distinct_verified_pool_nodes=10 (environment breadth); v7 salt 0x7637 for new corpus",
+      "root_cause": "v6 met 24/24 operational ACK+hit but the old single node metric was applied to publish targets, which are intentionally concentrated on 2 assigned peers",
+      "thresholds": {
+        "min_distinct_publish_targets": 2,
+        "min_distinct_verified_pool_nodes": 10
+      },
+      "legacy_note": "the environment-breadth threshold 10 is unchanged; only the metric definition is split and made explicit before sampling",
+      "key_salt": "0x7637",
+      "no_retroactive_interpretation": true,
+      "scope": "scoped to preregistered responsive peers; not public reachability/success/index-layer conclusion"
     }
   }
 }

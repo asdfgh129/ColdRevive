@@ -116,20 +116,31 @@ def main():
     assigned_peers = re.findall(r'"([^"]+)"', massign.group(1)) if massign else []
     mops = re.search(r"^min_operational_ack_hit_keys\s*=\s*(\d+)", assign_section, re.M)
     min_operational_ack_hit_keys = int(mops.group(1)) if mops else None
+    # v7 前置条件拆分：发布目标数（语料集中度）与已验证路由池节点数（环境广度）。
+    mpt = re.search(r"^min_distinct_publish_targets\s*=\s*(\d+)", criteria_text, re.M)
+    min_distinct_publish_targets = int(mpt.group(1)) if mpt else None
+    mvp = re.search(r"^min_distinct_verified_pool_nodes\s*=\s*(\d+)", criteria_text, re.M)
+    min_distinct_verified_pool_nodes = int(mvp.group(1)) if mvp else None
     step("criteria_params_parsed",
          wall_cap is not None and key_count is not None and criteria_version is not None
          and max_protocol_ratio is not None and min_success_samples is not None
          and len(control_peers) >= 1 and len(control_thresholds) == 3
-         and len(assigned_peers) >= 1 and min_operational_ack_hit_keys is not None,
+         and len(assigned_peers) >= 1 and min_operational_ack_hit_keys is not None
+         and min_distinct_publish_targets is not None
+         and min_distinct_verified_pool_nodes is not None,
          {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version,
           "max_protocol_ratio": max_protocol_ratio, "min_success_samples": min_success_samples,
           "control_peers": control_peers, "control_thresholds": control_thresholds,
           "assigned_peers": assigned_peers,
-          "min_operational_ack_hit_keys": min_operational_ack_hit_keys})
+          "min_operational_ack_hit_keys": min_operational_ack_hit_keys,
+          "min_distinct_publish_targets": min_distinct_publish_targets,
+          "min_distinct_verified_pool_nodes": min_distinct_verified_pool_nodes})
     if (wall_cap is None or key_count is None or criteria_version is None
             or max_protocol_ratio is None or min_success_samples is None
             or len(control_peers) < 1 or len(control_thresholds) != 3
-            or len(assigned_peers) < 1 or min_operational_ack_hit_keys is None):
+            or len(assigned_peers) < 1 or min_operational_ack_hit_keys is None
+            or min_distinct_publish_targets is None
+            or min_distinct_verified_pool_nodes is None):
         return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
@@ -154,6 +165,8 @@ def main():
             "--min-control-search-hits", str(control_thresholds[2]),
             *[x for peer in control_peers for x in ("--control-peer", peer)],
             "--min-operational-ack-hit-keys", str(min_operational_ack_hit_keys),
+            "--min-distinct-publish-targets", str(min_distinct_publish_targets),
+            "--min-distinct-verified-pool-nodes", str(min_distinct_verified_pool_nodes),
             *[x for peer in assigned_peers for x in ("--assigned-peer", peer)],
             "--attest-i-am-the-experiment-operator"]
 
@@ -242,6 +255,8 @@ def main():
                 "min_success_samples": min_success_samples,
                 "assigned_peers": assigned_peers,
                 "min_operational_ack_hit_keys": min_operational_ack_hit_keys,
+                "min_distinct_publish_targets": min_distinct_publish_targets,
+                "min_distinct_verified_pool_nodes": min_distinct_verified_pool_nodes,
                 "bootstrap_sha256": sha256(args.bootstrap),
                 "bootstrap_capture_time": bootstrap_capture,
                 "binary_sha256": sha256(MINI),
