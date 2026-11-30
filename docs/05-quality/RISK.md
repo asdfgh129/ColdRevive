@@ -83,6 +83,21 @@ Key 落在对端真实责任区时可编码、回显校验并读回；运营期 
 v4 的 0.50 / 3 门槛只作观测字段保留，不回写、不移用。证据见
 [v5 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v5-20261130T004800Z/RUN-STATEMENT.md)。
 
+**2026-11-30 v6 重采（新判据 sha `5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93`）**：
+按所有者指令补运营期 ACK/命中。v5 的正向对照把 Key 取为对端 live KadID 时全闭环，
+运营期 Key 与对端 KadID 无关时全静默，差别在 Key 是否落在 `SEARCHTOLERANCE(2^24)`
+责任区。v6 把运营期 Key 改为预注册可响应 peer 的 live KadID 加确定性低 64 位偏移
+（双轨 top32 距离 0），并将该 peer 置双轨 fanout 首位；判据预注册
+`min_operational_ack_hit_keys=12`。实跑 24/24 key / 399.79 s < 900 s；正向对照 2/2
+闭环，运营期 24 key 全部拿到**分配 peer** 的两轨 ACK 与 SEARCH 命中（52 条
+`PUBLISH_RES`、26 条 `SEARCH_RES`），三桶 0/0/24，运营期闭环门槛达标。
+但预注册的 `min_distinct_nodes=10` 未达（实际 6，目标集中在 2 个分配 peer + 4 个
+in-zone 联系人），工具 verdict 因此为 `inconclusive_environment_blocked`；这是 v6
+分配区语料与旧节点数口径的错配，**不是**下文 STUN 口径的环境阻断，不据此判 pass，
+也不事后改判据解释本轮数据。该 ACK/命中只证明预注册 peer 的端到端协议闭环，
+**不证明公网普遍可发现或索引层接纳，不报成功率／可达率，R-02 仍开放**。
+证据见 [v6 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v6-20261130T013907Z/RUN-STATEMENT.md)。
+
 **前置条件失败不是一个桶（2026-11-10 P4 实测补充）**：若实验执行环境本身过滤公网
 高位 UDP（出站或回程），整次实验应判 `inconclusive_environment_blocked` 并整批作废，
 三桶计数全部不适用。判据是「与 KAD 无关的公网高位 UDP 往返也失败」（STUN/19302、

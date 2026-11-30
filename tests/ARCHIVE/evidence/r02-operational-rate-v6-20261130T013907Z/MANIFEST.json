@@ -1,0 +1,45 @@
+{
+  "schema": "coldrevive.r02.evidence-manifest/v2",
+  "created_at": "2026-11-30T01:45:50.366268+00:00",
+  "started_at": "2026-11-30T01:39:10.532594+00:00",
+  "finished_at": "2026-11-30T01:45:50.358617+00:00",
+  "criteria_sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
+  "criteria_version": "r02-operational-rate-v6",
+  "wall_clock_cap_s": 900.0,
+  "key_count": 24,
+  "max_protocol_ratio": 0.5,
+  "min_success_samples": 3,
+  "assigned_peers": [
+    "5.50.30.179:1007",
+    "46.253.133.34:4672"
+  ],
+  "min_operational_ack_hit_keys": 12,
+  "bootstrap_sha256": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+  "bootstrap_capture_time": "2026-11-28T13:03:50.597145+00:00",
+  "binary_sha256": "1aeb4f4f9bca1051850f2d5be8b4483286aacbde9db8e8876d694abefb6e7010",
+  "git_commit": "ec80c30ddb702126f2bc90d1405789e90bf1349c",
+  "outer_timeout_s": 930.0,
+  "outer_timed_out": false,
+  "probe_exit": 0,
+  "per_key_lines": 24,
+  "raw_packet_lines": 450,
+  "evidence_streams": [
+    "per_key.jsonl",
+    "control.jsonl",
+    "raw_packets.jsonl",
+    "summary.json",
+    "criteria.toml",
+    "bootstrap.targets.json"
+  ],
+  "probe_verdict": "inconclusive_environment_blocked",
+  "files": {
+    "bootstrap.targets.json": "69fb784a029b0b295d6641b7fcf44f6a0db4d1194e3066c1a52e23a3ab9151d7",
+    "control.jsonl": "2f5fe4597a4fdce23c8ba30b374513d1e1956c8dc68e9db95c62a34e64cd1007",
+    "criteria.toml": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
+    "per_key.jsonl": "dbb4d2dec4a7f13815d9f58b09436bd00fbc26b50fa74fea227a597dfce40f40",
+    "probe.stderr.txt": "f6c2aa1cb4efa1f71b9e5a19054bd647573ac8d9021343db9d63108aa6ce95d2",
+    "probe.stdout.txt": "473d454eae3004b0e1db8906937f3a7f84cba60558134d5f7dd402b0538b54a0",
+    "raw_packets.jsonl": "2131129be9996e802c28de09f80d9f222798b2e3a9685ad6b824b60559b67cd7",
+    "summary.json": "473d454eae3004b0e1db8906937f3a7f84cba60558134d5f7dd402b0538b54a0"
+  }
+}

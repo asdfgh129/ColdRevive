@@ -1,3 +1,20 @@
+## [2.4.181] - 2026-11-30 — R-02 v6 重采完成：运营期 ACK/命中补齐，不判 pass
+
+> 门禁机器字段一字未动；R-02 未关闭，不报成功率 / 可达率。
+> ACK/命中仅限预注册 peer 的端到端协议闭环，不是公网可发现或索引层接纳。
+
+- 按 v6 判据（sha `5da53ea0…`）执行公网双轨：**24/24 key / 399.7929 s < 900 s**，
+  外层 930 s 未触发，逐 key / 对照 / 逐包证据 fsync 归档（450 行逐包记录）。
+- 正向对照 2/2 peer 全闭环；运营期三桶 **0/0/24**，`operational_ack_hit_keys=24 >= 12`，
+  24 key 的 `assigned_keyword_ack` / `assigned_source_ack` / `assigned_search_hit`
+  全为 true；共 52 条 `PUBLISH_RES`、26 条 `SEARCH_RES`。
+- 机器 verdict `inconclusive_environment_blocked`：预注册 `min_distinct_nodes=10`
+  未达（实际 6，目标集中在 2 个分配 peer + 4 个 in-zone 联系人），属 v6 分配区语料
+  与旧节点数口径错配，非 STUN 口径环境阻断；按判据原样保留，不事后改阈值解释。
+- 证据 `tests/ARCHIVE/evidence/r02-operational-rate-v6-20261130T013907Z/`；
+  `spikes.json` v5 记录移入 `v5_run`、追加 v6 `last_run` 与执行人边界，`status` 仍
+  `prepared`；v2/v3/v4/v5 结论互不回写。
+
 ## [2.4.180] - 2026-11-30 — R-02 v6 判据预注册：运营期分配区语料（采样前）
 
 > 门禁机器字段一字未动；不判 pass，不报成功率 / 可达率。运营期 ACK/命中只限
