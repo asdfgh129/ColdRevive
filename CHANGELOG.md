@@ -1,3 +1,22 @@
+## [2.4.190] - 2026-11-30 — 法务分句按所有者书面决定结案（非第三方意见）
+
+> **只按所有者 22:01 决定登记结案，不改任何测试结论、不改门禁机器字段。**
+> G4 第三句按决定记为结案，但 G4 三句整体仍不可通过：公测 KPI 采样未完成。
+
+- **DOC-40 决定 2 ⑧（2026-11-30 22:01+08:00）**：所有者明确「直接作为『书面意见』结案」，
+  把 21:39 的「法务书面意见为同意」书面陈述作为 S8 书面意见并关闭 R-11；
+  此为**所有者书面自担**，不是外部律师意见。
+- **字段同步**：`spikes.json` S8 `written_opinion_received=true`、`resolution=reviewed`
+  （附 `resolution_note`）、`legal_review.status=owner_accepted_as_written_opinion`、
+  `third_party_counsel_document=false`、`owner_risk_acceptance=true`，`evidence` 追加决定路径；
+  RISK R-11 记为结案（残余风险自担、出现实际争议即重开）。
+- **边界**：无意见编号/出具人/L1～L6 逐项结论/辖区范围；可写「法务分句按所有者决定结案」，
+  不得写「已取得第三方书面法律意见」或「L1～L6 已获法律认可」。
+- [LEGAL-REVIEW](docs/07-operations/LEGAL-REVIEW.md) v2.1 §5/§5.1、DOC-40 v1.2、M4-SCOPE、
+  TEST §6、两份安全验收结果文档同步；DOC-43 v1.0 因 sha 已冻结**不改动**，
+  其中「R-11 仍开放」是签署时点状态，后续以本条与补充记录为准。
+- 证据包新增 `LEGAL-ADDENDUM.md` 并写入 MANIFEST；原 RUN-STATEMENT 与三份采样报告 sha 不变。
+
 ## [2.4.189] - 2026-11-30 — KPI 首轮采样：T0 21/21、K-06 基线已采，K-01 整项仍 not_verified
 
 > 按 DOC-43 v1.0（sha `25630fb3…df50`）执行。**没有任何 KPI 项被判达标/pass**；

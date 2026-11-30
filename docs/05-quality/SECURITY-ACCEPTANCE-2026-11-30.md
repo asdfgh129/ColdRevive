@@ -21,7 +21,8 @@ updated: 2026-11-30
 > 结果见 [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)：首轮七条成立、
 > S-6 只强制三层；随后在同 sha 下用 221/222 双机补 `max_peers` 与
 > `max_upload_bytes_per_sec` 各 3 轮，S-6 五层齐全。因此 G4 第一句的**测试证据已齐**，
-> 但 G4 三句里公测 KPI 与法务书面意见仍未满足，**G4 整体不可宣布通过**。
+> 但 G4 三句里公测 KPI 采样仍未完成（法务分句按所有者 22:01 决定结案、非第三方意见），
+> **G4 整体不可宣布通过**。
 > 本文件不产生任何 pass，也不改门禁机器字段
 > （`g2_claim` / `s6_status` / `evidence_valid_for_pass` / `auto_pass` / `runtime_verified` /
 > `counts_toward_nfr02` 全部原样）。

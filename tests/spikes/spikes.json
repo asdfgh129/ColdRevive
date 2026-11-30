@@ -2191,24 +2191,33 @@
       "parallel_with": "S1, S2",
       "risk": "R-11",
       "status": "pass",
-      "resolution": "waived_by_owner",
+      "resolution": "reviewed",
+      "resolution_note": "2026-11-30 22:01+08:00 所有者决定：将其 21:39 的书面陈述直接作为书面意见结案；reviewed 指所有者书面结案，不代表外部律师已评审。",
       "criteria": [
         "法务对 P2P 工具定位、索引发布、默认配置出具书面意见"
       ],
       "fallback": "调整默认发布策略与免责 / 举报机制",
       "legal_review": {
-        "status": "waived_by_owner",
+        "status": "owner_accepted_as_written_opinion",
         "decided_by": "项目所有者",
         "decided_at": "2026-11-09",
-        "written_opinion_received": false,
-        "basis": "项目所有者明确指示：S8 法务评审略过，视为已评审",
-        "residual_risk": "R-11 未消除；M4 公测门禁（G4）前须复核法务结论"
+        "closed_by": "项目所有者",
+        "closed_at": "2026-11-30T22:01:13+08:00",
+        "written_opinion_received": true,
+        "written_opinion_source": "项目所有者 2026-11-30 21:39+08:00 对话书面陈述「法务书面意见为同意」；22:01+08:00 决定直接作为书面意见结案",
+        "third_party_counsel_document": false,
+        "owner_risk_acceptance": true,
+        "basis": "2026-11-09 所有者豁免；2026-11-30 22:01 所有者书面决定以自身书面陈述作为 S8 书面意见结案",
+        "residual_risk": "无第三方书面意见文件、编号、出具人；L1～L6 逐项结论、条件与辖区覆盖范围未载明，外部复核不可行。风险由所有者书面自担；出现实际合规争议即重开 R-11。"
       },
       "evidence": [
-        "项目所有者 2026-11-09 会话指示（豁免决定），见 CHANGELOG 与本项目工作记录"
+        "项目所有者 2026-11-09 会话指示（豁免决定），见 CHANGELOG 与本项目工作记录",
+        "项目所有者 2026-11-30 21:39+08:00 对话书面陈述「法务书面意见为同意」",
+        "项目所有者 2026-11-30 22:01+08:00 决定「直接作为书面意见结案」，见 docs/06-plan/OWNER-DECISIONS-2026-11-30.md 决定 2 ⑧ 与 docs/07-operations/LEGAL-REVIEW.md §5.1",
+        "tests/ARCHIVE/evidence/kpi-sampling-20261130T134116Z/LEGAL-ADDENDUM.md"
       ],
-      "evidence_note": "本项为项目所有者豁免，不是法务书面意见；不得据此声称已取得外部法律意见。",
-      "note": "原为外部依赖、反馈周期最长；2026-11-09 由项目所有者决定豁免，风险保留。"
+      "evidence_note": "书面意见载体是所有者对话书面陈述与结案决定记录，不是外部律师出具的法律意见；不得声称已取得第三方书面法律意见，不得外推到未载明的辖区/版本。",
+      "note": "原为外部依赖、反馈周期最长；2026-11-09 所有者豁免，2026-11-30 22:01 所有者决定以自身陈述作为书面意见结案并自担残余风险。"
     }
   ],
   "g0_review": {
@@ -3294,7 +3303,7 @@
         "result_note": "3/3 轮：REJECT_NOT_FOUND 字段恰 4 个；发布集合与条目声明逐元素相等；日志 200 行无路径/文件名"
       }
     },
-    "overall_state": "G4 第一句测试证据齐：S-1～S-8 全部按判据 v2 成立，S-6 五层各 3 轮；G4 三句整体仍不可通过（公测 KPI 口径待签、法务书面意见未到）",
+    "overall_state": "G4 第一句测试证据齐：S-1～S-8 全部按判据 v2 成立，S-6 五层各 3 轮；法务第三句按所有者 2026-11-30 22:01 决定以其书面陈述结案（无第三方文件、风险自担）；G4 三句整体仍不可通过，卡在公测 KPI 采样未完成",
     "gate_fields_touched": false,
     "note": "判据先锁 sha 再采样；工具只输出观测值，结论人工回填。两份 S-6 证据互不回写，首轮 not_forced 原样保留；补采只覆盖 peers/upload 两层。可写「第一句测试证据齐」，不得写「G4 已通过」。不改任何门禁机器字段（g2_claim / s6_status / evidence_valid_for_pass / auto_pass / runtime_verified / counts_toward_nfr02）。",
     "clause_met": false,
