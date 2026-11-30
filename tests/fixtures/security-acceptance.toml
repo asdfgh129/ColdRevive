@@ -1,0 +1,192 @@
+# G4「安全测试全通过」的预注册判据（v1；写于采集任何安全验收样本之前）
+#
+# 对应 G4 第一句（docs/05-quality/TEST.md §6）与 TEST §5 故障注入清单。
+# 判据正文见 docs/05-quality/SECURITY-ACCEPTANCE-2026-11-30.md（DOC-41）。
+#
+# 纪律（与 R-02 判据同构，不得放宽）：
+#   1. 本文件的 sha256 在采样前登记到 tests/spikes/spikes.json（g4_security_acceptance）；
+#   2. 采样后**不得**改阈值再解释本轮数据——要改就新时间戳 + 新 sha + 重采；
+#   3. 每条判据默认重复 3 次，任一次失败即 FAIL；**不许取最好一次**；
+#   4. 组件级单测只算组件级证据，**不能**替代 e2e；缺实现的项记
+#      `blocked_by_implementation`，绝不写成 pass 或「未观察到问题」；
+#   5. 工具不得自动 pass：脚本只输出观测值，结论由实验执行人据证据手工回填；
+#   6. 本节任何一条都不改门禁机器字段（g2_claim / s6_status / evidence_valid_for_pass /
+#      auto_pass / runtime_verified / counts_toward_nfr02）。
+
+[meta]
+version = "g4-security-acceptance-v1"
+recorded_at = "2026-11-30T16:10:00+08:00"
+gate_clause = "G4 第一句：安全测试全通过"
+source_matrix = "docs/05-quality/TEST.md#5-故障注入清单"
+repeats = 3
+autopass = false
+evidence_required = [
+  "每条判据一份 JSON（观测值 + exit code + 时间戳）",
+  "洪泛类判据另附 1 Hz RSS/CPU 采样原始流（JSONL）",
+  "MANIFEST.json 逐文件 sha256",
+  "命令与二进制 sha256",
+]
+
+[policy]
+fail_on_any_repeat_failure = true
+allow_component_test_as_e2e = false
+allow_threshold_change_after_sampling = false
+allow_worst_case_exclusion = false
+blocked_must_stay_blocked = true
+
+# ---------------------------------------------------------------------------
+# S-1 伪造种子 / 哈希不符：丢弃 + 拉黑
+# ---------------------------------------------------------------------------
+[S1]
+threat = "对端用错误 infohash 应答唤醒，试图把错误内容绑定到本文件"
+observations = [
+  "请求方 reject.code 必须等于 HASH_MISMATCH",
+  "服务端状态跃迁数在本次请求前后不增加（不得激活做种）",
+  "该 peer 后续合法唤醒必须被拒绝（黑名单执行，不是只记账）",
+]
+judge = "三条全成立，3/3 次"
+current = "前两条有 T0-15；第三条未实现——NodeState.blacklist 只被写入，唤醒路径从不读取"
+requires_implementation = "wake 路径读 blacklist 并返回明确的拒绝码（新增拒绝码须写 PROTO 并递增版本口径）"
+status = "partial_blocked"
+tool = "coldrevived /cli scenario hash-mismatch + /cli wake"
+evidence = "reports/s1-hash-mismatch-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# S-2 信誉扣分
+# ---------------------------------------------------------------------------
+[S2]
+threat = "恶意对端多次投毒后仍被平等对待"
+observations = [
+  "存在可读的信誉分，且投毒事件导致该 peer 分值下降",
+  "分值必须持久化或在会话内可解释，不得每次读回 None",
+]
+judge = "两条全成立，3/3 次"
+current = "未实现：cr-reputation 是骨架，ReputationLedger::score() 恒为 None、enabled() 恒为 false，REPUTATION_STATUS=not_implemented"
+requires_implementation = "W4.2 信誉模型（评分规则、衰减、持久化）与 /health 暴露；在此之前本项不得判 pass"
+status = "blocked_by_implementation"
+tool = "/health（信誉段）+ 投毒后读回分值"
+evidence = "reports/s2-reputation-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# S-3 索引污染：公共宣告闸门与配额
+# ---------------------------------------------------------------------------
+[S3]
+threat = "以运营速率向公共 DHT 灌记录，或绕过配额刷量"
+observations = [
+  "dht.announce_public=false 时 100% 拒绝，reason=disabled",
+  "运行 kill 后立即拒绝，reason=killed；revive 在配置未授权时必须失败",
+  "分钟窗口第 max_per_min+1 个 key 被拒，reason=minute_rate_limit",
+  "UTC 日第 daily_cap+1 个 key 被拒，reason=daily_cap",
+  "审计环形缓冲条目数 = 放行 + 拒绝，且不超过 AUDIT_CAP(16)",
+  "全程进程不退出，/health 与 /cli 读到同一份闸门快照",
+]
+judge = "六条全成立；窗口/日上限可用组件级单测证明，但必须在报告里标明「组件级，非公网 e2e」"
+current = "实现存在（cr-dht/public_gate.rs + coldrevived 闸门接线）；单测覆盖窗口滚动与公共地址分类；killed/disabled 两条可零发包 e2e 验证"
+requires_implementation = "无（窗口/日上限的 e2e 需要真发包，本轮不做，如实标组件级）"
+status = "ready_component_level"
+tool = "public_gate 单测 + /cli dht announce-off / announce-on + /health.dht.public_announce"
+evidence = "reports/s3-public-gate-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# S-4 重放：唤醒 nonce 去重
+# ---------------------------------------------------------------------------
+[S4]
+threat = "重放合法唤醒帧，制造重复激活或放大唤醒量"
+observations = [
+  "同一 nonce 第二次必须被拒，code=REJECT_BAD_CHALLENGE",
+  "重放不得产生第二次状态跃迁（duplicate_activation=false）",
+  "同一 nonce 换 file_hash 也必须被拒（不能只按 nonce 文案相同判）",
+  "时间窗外的帧必须被拒（code=REJECT_VERSION，与 cr-wake 现行为一致）",
+]
+judge = "四条全成立，3/3 次"
+current = "cr-wake validate_req 已实现 nonce 去重与时间窗；T0-17 覆盖前两条；第三、四条需补用例"
+requires_implementation = "补「同 nonce 不同 file_hash」用例（工具侧改动，不改协议）"
+status = "partial"
+tool = "coldrevived /cli scenario nonce-replay + cr-wake 单测 + 新增用例"
+evidence = "reports/s4-replay-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# S-5 唤醒洪泛：服务不中断 + 内存不越界
+# ---------------------------------------------------------------------------
+[S5]
+threat = "以高 pps 灌唤醒帧，撑爆内存或让服务不可用"
+flood = { pps = 200, duration_s = 60, sources = 11, frames = 12000 }
+observations = [
+  "洪泛期间每 5 s 一次合法唤醒，12/12 成功",
+  "被拒请求必须带 limit_name，不得表现为超时或连接重置",
+  "RSS 1 Hz 采样全程 <= limits.max_rss_mb（本判据取 200 MiB）",
+  "无 panic、无进程退出、无端口失联；结束后 60 s 内恢复正常",
+]
+judge = "四条全成立，3 轮全过"
+current = "无 e2e；只有 coldrevive-relaybench 的 flood_connections 工具与中继侧 rate/ip-cap 单测"
+requires_implementation = "安全验收 harness（灌包 + 1 Hz 采样 + 合法流量探针）"
+status = "needs_harness"
+tool = "coldrevive-relaybench flood + 自建 harness"
+evidence = "reports/s5-flood-<stamp>/（report.json + rss.jsonl）"
+
+# ---------------------------------------------------------------------------
+# S-6 内存 / 带宽越限：降级链逐层生效
+# ---------------------------------------------------------------------------
+[S6]
+threat = "资源耗尽时仍接受新唤醒，把整机拖死"
+observations = [
+  "max_hot_seeds 触发时拒绝理由 limit_name=max_hot_seeds（顺序 hot 最先）",
+  "max_peers / max_upload_bytes_per_sec / max_rss_mb / max_seeding_cpu_millipct 各自单独触发时理由正确",
+  "已在 HOT 的条目重复唤醒不被拒（幂等，不因自身历史被记超限）",
+  "读不到 RSS / CPU 时该条不参与判定，且 /health 标 enabled=false/unavailable（不得当 0）",
+]
+judge = "四条全成立；前两条按五个 limit 各跑一次"
+current = "hot_admission 已实现固定优先序并有多处单测；缺 e2e 逐层验证与 unavailable 路径 e2e"
+requires_implementation = "e2e：把每个 limit 单独设到必然触发，逐条断言 limit_name"
+status = "partial"
+tool = "coldrevived /cli wake + /health.limits"
+evidence = "reports/s6-degrade-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# S-7 控制面鉴权与传输降级
+# ---------------------------------------------------------------------------
+[S7]
+threat = "控制面暴露在非回环地址、或上游 TLS 被静默降级"
+observations = [
+  "非回环监听且缺 rpc_secret 时启动失败，错误信息明确（不是静默放行）",
+  "https 上游被拒而不是降级为 http",
+  "/cli、/jsonrpc、/inject 共用同一限流器：换路径不能绕过，且返回 retry_after_ms",
+  "限流表满（max_ips=4096）时拒绝新 IP，不清空既有桶",
+]
+judge = "四条全成立"
+current = "cr-api 常量 + https_is_rejected 单测 + ratelimit.rs 单测（burst / per-ip / 表满）均在；缺「换路径绕过」e2e"
+requires_implementation = "e2e：同一 IP 连续打三个路径，断言 429 与 retry_after_ms"
+status = "partial"
+tool = "coldrevived 启动参数 + curl 三路径 + /health.api"
+evidence = "reports/s7-control-plane-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# S-8 隐私：越界发布与存在性泄露
+# ---------------------------------------------------------------------------
+[S8]
+threat = "共享目录外文件被发布，或拒绝帧泄露文件是否存在"
+observations = [
+  "共享目录外文件请求返回 REJECT_NOT_FOUND，响应字段集恰为 {v,type,trace_id,status}",
+  "shared_dirs 为空时不发布任何 KAD key（shared_dirs_empty=true 且发布计数为 0）",
+  "日志抽样 200 行不含绝对路径与样本文件名（脱敏生效）",
+]
+judge = "三条全成立，3/3 次"
+current = "T0-14 覆盖字段集与 NOT_FOUND；shared_dirs_empty 有断言；日志脱敏无判据、无抽样脚本"
+requires_implementation = "日志脱敏抽样脚本 + 发布计数断言"
+status = "partial"
+tool = "coldrevived /cli scenario not-whitelisted + /cli env defaults + 日志抽样"
+evidence = "reports/s8-privacy-<stamp>.json"
+
+# ---------------------------------------------------------------------------
+# 总结口径
+# ---------------------------------------------------------------------------
+[overall]
+clause_pass_requires = "S-1 至 S-8 全部 pass，且不存在 blocked_by_implementation"
+current_state = "不可宣布通过：S-2 未实现、S-1 黑名单不执行；S-5 无 harness"
+forbidden_wordings = [
+  "安全测试全通过",
+  "G4 已通过",
+  "抗污染能力已验证",
+  "信誉机制有效",
+]
+note = "缺实现不等于有风险，也不等于无风险；本表只记录「有没有证据判定」，不替所有者做风险接受"

@@ -1,3 +1,27 @@
+## [2.4.185] - 2026-11-30 — G4 安全验收判据预注册；DOC-40 决定 1/2 签署
+
+> 只新增判据与签署记录，未改代码、未采样、未改门禁机器字段；G4 第一句**仍不可宣布通过**。
+
+- **DOC-41 新建** `docs/05-quality/SECURITY-ACCEPTANCE-2026-11-30.md` + 机读判据
+  `tests/fixtures/security-acceptance.toml`（sha256 `5591ead3…`，`.gitattributes -text`）：
+  把 G4 第一句「安全测试全通过」按 TEST §5 五个攻击面展开为 **S-1～S-8**，
+  每条给观测项、量具、重复次数（3 次，任一次失败即 FAIL）、证据要求与层级标注。
+- **盘点结论（按代码，不按文档承诺）**：`cr-wake` 重放去重、`hot_admission` 五阈值优先序、
+  `ratelimit` per-IP 限流、`cr-dht::public_gate` 配额与审计、`cr-nat` 中继速率/IP 上限
+  均已实现；**`cr-reputation` 仍是骨架**（`score()` 恒 `None`、`enabled()` 恒 `false`），
+  **`NodeState.blacklist` 只写不读**（唤醒路径不做黑名单裁决），**洪泛无 harness**。
+- **两条硬阻断**：S-2 信誉未实现、S-1 黑名单不执行；一条工具缺口 S-5。S-3/S-4/S-6/S-7/S-8
+  为「有实现、缺逐层 e2e」。因此 G4 第一句当前记为**不可判定 / 不可通过**。
+- **`spikes.json` 新增 `g4_security_acceptance`**：`status=preregistered`、`verdict=not_run`、
+  `evidence_valid_for_pass=false`、`auto_pass=false`，逐条记录 state 与阻断原因。
+- **DOC-40 签署**：决定 1 = **A**（做 v8：语料与目标 KadID 无关 + 逐目标 live ID 校验收敛 +
+  只向承接者发布；须先预注册新 sha；第二桶 >20% 时升级而非关闭）；决定 2 = **A**
+  （授权委托 L1～L6 书面意见；**未取得意见前 G4 第三句仍未满足、R-11 不关闭**，
+  选律所/委托/付款须所有者本人完成）。决定 3/4/5 仍待签。
+- `spikes.json` 的 R-02 段新增 `v8_authorization`（已授权、判据未预注册、未执行、
+  `status` 仍 `prepared`）。
+- TEST §6 加 G4 判据指引；`docs/index.html` 随 `scripts/build_docs.py` 重建。
+
 ## [2.4.184] - 2026-11-30 — 文档同步到 v7；新增 DOC-40 待决事项单（五项）
 
 > 只改文档，不动代码、不改判据、不动门禁机器字段。R-02 仍未关闭、`status` 仍 `prepared`。
