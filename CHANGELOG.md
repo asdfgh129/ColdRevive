@@ -1,3 +1,36 @@
+## [2.4.179] - 2026-11-30 — R-02 v5 重采完成：正向对照闭环，运营期仍全静默，不判 pass
+
+> 门禁机器字段一字未动；R-02 未关闭，不报成功率 / 可达率。
+> `no_rejection_warning` 只是第二桶机械布尔，**不是**「公网不拒绝」或索引层结论。
+
+- 按新判据（sha `4c839838…`）执行公网双轨：**24/24 key / 680.4583 s < 900 s**，
+  外层 930 s 未触发，逐 key / 逐对照 / 逐包证据 fsync 归档。
+- 正向对照：2/2 预注册 peer 均完成 live KadID 刷新 + 0x43 ACK + 0x44 ACK + 0x33 命中，
+  `control_capability_met=true`，证明本探针帧编码与回显解析在责任区内可用。
+- 运营期三桶 24/0/0；全部 4 条 `PUBLISH_RES` 都来自 control 阶段，24 key 无 ACK、
+  无命中；live 刷新仅丢弃 2 个 source 目标。v4 的 0.50 / 3 门槛未参与判定。
+- 证据 `tests/ARCHIVE/evidence/r02-operational-rate-v5-20261130T004800Z/`；
+  `spikes.json` v4 记录移入 `v4_run`、追加 v5 `last_run` 与执行人观测边界，
+  `status` 仍 `prepared`；v2/v3/v4 结论互不回写。
+
+## [2.4.178] - 2026-11-30 — R-02 v5 判据预注册：正向能力对照 + live KadID 刷新（采样前）
+
+> 门禁机器字段一字未动；不判 pass，不报成功率 / 可达率。v5 只修探针归因能力，
+> 不把 v4 的失败改写成「公网接纳」或「索引层拒绝」。
+
+- 定位：v4 的 135 条 PUBLISH 仅 2 条 ACK，逐包证据排除 tag 编码与响应解析；
+  绝大多数目标静默符合 aMule 接收端 firewalled / 按当前 KadID 判 tolerance zone
+  的静默路径。v4 缺少正向对照，无法把「探针不会解析」与「对端不索引」分开。
+- 工具修复：发布前用 `BOOTSTRAP_RES.self_id` 刷新目标 live KadID；去混淆解码先试
+  实际绑定的 `node_id("r02-live")`（v4 硬编码 `live-probe`）；新增按 Key 回显校验的
+  正向对照闭环（0x43/0x44/0x33）和独立 `control.jsonl` 流。
+- 判据 v5 在 2026-11-30 08:47+08:00 预注册，sha256
+  `4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0`；
+  固定两个对照 peer 与 `min_keyword_acks=2` / `min_source_acks=1` /
+  `min_search_hits=1`；v4 的 0.50 / 3 仅作观测字段，不参与 v5 能力判定。
+- 验证：kad-mini 21/21 单测、wrapper dry-run 五步全过且 0 公网包；判据与工具
+  在 20ca780 固定并推送后才开始公网采样。
+
 ## [2.4.177] - 2026-11-29 — R-02 v4 执行完成：能力门槛未达，不判 pass
 
 > 门禁机器字段一字未动；R-02 未关闭，不报成功率 / 可达率。

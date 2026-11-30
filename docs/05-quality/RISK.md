@@ -18,7 +18,7 @@ updated: 2026-11-29
 | ID | 风险 | 概率 | 影响 | 等级 | 缓解措施 | 触发预警 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **R-01** | **冷启动网络效应**：节点太少导致搜不到资源（hMule 复现） | 高 | 致命 | 🔴 | 单机价值优先、生态借力、下载即贡献、渐进式公测（[LLD §13](../03-design/LLD.md)） | 公测复活成功率 < 60% |
-| R-02 | 公共 KAD 网络接入受限或专属 Key 空间被视作污染 | 中 | 高 | 🟠 | 命名空间哈希输入隔离、迭代收敛后发布、发布限速、支持 `private` 自建模式、**双轨发布限速与全量公开策略按 M4 实测拒绝率复审**；L2 已在 LAN 真实 aMule 上验证 `0x43` + `0x44` 双轨索引可发布可取回，但**只用了单条唯一关键词、0 个公网报文，不构成按运营速率的拒绝率证据**（[ADR-001](../02-architecture/adr/ADR-001-kad-network.md)、[ADR-011](../02-architecture/adr/ADR-011-ed2k-interop.md)、[PLAN §23.3](../../tests/spikes/s2/PLAN.md)）；**2026-11-29 状态：R-02 仍开放，未关闭**。v3 公网 32/32 key 完成但第一桶 29/32、成功桶 0；[DOC-39 决定 9](../06-plan/OWNER-DECISIONS-2026-11-29.md) 已签 A：补协议能力后以 v4 新 sha 重采 | **索引层拒绝率** > 20%（须先排除协议层不可解析 / 静默丢弃 / 未收敛到 tolerance zone） |
+| R-02 | 公共 KAD 网络接入受限或专属 Key 空间被视作污染 | 中 | 高 | 🟠 | 命名空间哈希输入隔离、迭代收敛后发布、发布限速、支持 `private` 自建模式、**双轨发布限速与全量公开策略按 M4 实测拒绝率复审**；L2 已在 LAN 真实 aMule 上验证 `0x43` + `0x44` 双轨索引可发布可取回，但**只用了单条唯一关键词、0 个公网报文，不构成按运营速率的拒绝率证据**（[ADR-001](../02-architecture/adr/ADR-001-kad-network.md)、[ADR-011](../02-architecture/adr/ADR-011-ed2k-interop.md)、[PLAN §23.3](../../tests/spikes/s2/PLAN.md)）；**2026-11-30 状态：R-02 仍开放，未关闭**。v3 32/32 key 完成但第一桶 29/32、成功桶 0；[DOC-39 决定 9](../06-plan/OWNER-DECISIONS-2026-11-29.md) 已签 A：补协议能力后重采。v4 双轨收敛 + 回显校验后 24/24 key、674.74 s，但第一桶 22/24、成功桶 0，能力门槛未达；v5（sha `4c839838…`）按所有者指令定位并修复探针能力（live KadID 刷新、解码 ID 修正、固定 peer 正向对照），24/24 key / 680.46 s 完成，对照 2/2 peer 完整闭环，但运营期 24 key 仍全部静默、0 ACK/0 命中，`no_rejection_warning` 只是第二桶机械布尔，不构成公网接纳或索引层结论 | **索引层拒绝率** > 20%（须先排除协议层不可解析 / 静默丢弃 / 未收敛到 tolerance zone） |
 | R-03 | KAD / Mainline DHT 双栈复杂度超预期 | 中 | 高 | 🟠 | M0 Spike 先行；失败则收敛单栈 + 映射（[ADR-007](../02-architecture/adr/ADR-007-tracker.md)） | S3 不通过 |
 | R-04 | NAT 穿透失败率高，唤醒后连不上 | 中 | 高 | 🟠 | UPnP + NAT-PMP + 打洞 + LowID 中继；M2 建立 NAT 矩阵。**2026-11-13 先导实测（`tests/spikes/s6/stun_probe.py`）：本机 cone 类 NAT、映射 `112.5.60.4:36764` 跨 4 台 STUN 不变、公网 UDP 可达，但 UPnP IGD 与 NAT-PMP 均不可用 → 可达性实际依赖打洞 + 中继，不再按「UPnP 可用」假设估计** | **不设数值阈值**（[ADR-012](../02-architecture/adr/ADR-012-r04-best-effort.md)，2026-11-16）：触发条件改为「**某类环境中直连与中继回退同时失败**」——那才是产品真的叫不醒；「总体可达率没到某个百分比」不构成风险触发，因为产品不承诺该数字 |
 | R-05 | BT 引擎不支持按需实例化 / 握手拦截 | 中 | 高 | 🟠 | S1 Spike；备选 libtorrent FFI 或自研精简做种层（[ADR-002](../02-architecture/adr/ADR-002-bt-engine.md)） | S1 不通过 |
@@ -71,6 +71,17 @@ fileID 而 v3 误用 keyword-key 目标，v4 改为两轨各自收敛并加 PUBL
   预注册能力门槛未达，工具 verdict `inconclusive_probe_capability`；**R-02 仍开放**，
   既不判 pass，也不把静默解释为索引层拒绝。证据见
   [v4 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v4-20261129T133810Z/RUN-STATEMENT.md)。
+
+**2026-11-30 v5 重采（新判据 sha `4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0`）**：
+逐包核对排除 tag 编码与回显解析缺陷；aMule 接收端 UDP firewalled / 当前 KadID 越界
+两条静默路径无法由 v4 的单一观测区分。v5 增加固定公网 peer 的正向 0x43/0x44/0x33
+对照、发布前 live KadID 刷新与解码 ID 修正，并在采样前锁定新 sha。实跑 24/24 key /
+680.46 s < 900 s；正向对照 2/2 peer 均 ACK + 命中（`control.jsonl`），证明本探针在
+Key 落在对端真实责任区时可编码、回显校验并读回；运营期 24 key 仍为第一桶、
+0 ACK / 0 命中，live 刷新只丢弃 2 个 source 目标。工具 `no_rejection_warning` 仅表示
+第二桶 0/24 未触发预警；**不判 pass、不解释为公网不拒绝或索引层接纳、R-02 未关闭**。
+v4 的 0.50 / 3 门槛只作观测字段保留，不回写、不移用。证据见
+[v5 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v5-20261130T004800Z/RUN-STATEMENT.md)。
 
 **前置条件失败不是一个桶（2026-11-10 P4 实测补充）**：若实验执行环境本身过滤公网
 高位 UDP（出站或回程），整次实验应判 `inconclusive_environment_blocked` 并整批作废，

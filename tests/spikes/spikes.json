@@ -2928,48 +2928,6 @@
       },
       "note": "32/32 key 在 741.22s 内完成，未触 900s 帽；自动 warning=false 不是 pass；v3 观察结论已按所有者指令人工回填（不判 pass、未关闭）；逐 key / 逐包证据 fsync 归档，status 保持 prepared；v4 未回写本结论"
     },
-    "last_run": {
-      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v4-20261129T133810Z",
-      "criteria_version": "r02-operational-rate-v4",
-      "criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
-      "git_commit": "fa63da6211f2257f2430a5a5a70b87d7a181465c",
-      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
-      "probe_verdict": "inconclusive_probe_capability",
-      "completed_keys": 24,
-      "key_count": 24,
-      "wall_clock_elapsed_s": 674.7444104,
-      "wall_clock_cap_reached": false,
-      "per_key_lines": 24,
-      "raw_packet_lines": 815,
-      "bucket_counts": {
-        "protocol_unparseable": 22,
-        "index_rejected": 2,
-        "success": 0
-      },
-      "protocol_ratio": 0.9166666666666666,
-      "max_protocol_ratio": 0.5,
-      "min_success_samples": 3,
-      "capability_gate_met": false,
-      "keyword_ack_count": 1,
-      "source_ack_count": 1,
-      "keyword_hit_count": 1,
-      "reject_ratio": 0.0833333333333333,
-      "warning_threshold_exceeded": false,
-      "distinct_nodes": 118,
-      "counts_toward_r02_pass": false,
-      "human_verdict_recorded": true,
-      "human_verdict": {
-        "recorded_at": "2026-11-29T21:49:54+08:00",
-        "recorded_by": "项目所有者 2026-11-29 21:27 决定 9=A 授权执行；执行人代录观测结论",
-        "basis_evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v4-20261129T133810Z",
-        "verdict": "v4 执行完成：24/24 key、674.7444s < 900s、三桶 22/2/0、protocol_ratio 0.9167 > 0.50、success 0 < 3、distinct_nodes=118；工具 verdict inconclusive_probe_capability",
-        "boundary": "不是 R-02 通过，也不是索引层拒绝结论；第一桶仍过高说明探针能力仍不足；不判 pass、不报成功率/可达率、R-02 未关闭；门禁机器字段全部原样",
-        "counts_toward_r02_pass": false,
-        "r02_closed": false,
-        "gate_fields_changed": false
-      },
-      "note": "按 DOC-39 决定 A 补协议能力后按 v4 重采；双轨各自收敛与 PUBLISH_RES 回显校验已生效，但第一桶 22/24 与成功桶 0 未过预注册能力门槛；逐 key / 逐包证据 fsync 归档，status 保持 prepared"
-    },
     "gate_rerun": {
       "recorded_at": "2026-11-29T19:52:28+08:00",
       "basis": "所有者 2026-11-29 19:51 指令：门禁机器字段按 v3 新判据重跑一遍",
@@ -3019,6 +2977,100 @@
       "legacy_v4_gate": "max_protocol_ratio 0.50 / min_success_samples 3 retained as observation only, not applied to v5",
       "wall_clock_cap_s": 900,
       "no_retroactive_interpretation": true
+    },
+    "v4_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v4-20261129T133810Z",
+      "criteria_version": "r02-operational-rate-v4",
+      "criteria_sha256": "0ec153f8d1ad70f3f076f335ed1ba337862596c31a18a3f714d6080fc03e6483",
+      "git_commit": "fa63da6211f2257f2430a5a5a70b87d7a181465c",
+      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+      "probe_verdict": "inconclusive_probe_capability",
+      "completed_keys": 24,
+      "key_count": 24,
+      "wall_clock_elapsed_s": 674.7444104,
+      "wall_clock_cap_reached": false,
+      "per_key_lines": 24,
+      "raw_packet_lines": 815,
+      "bucket_counts": {
+        "protocol_unparseable": 22,
+        "index_rejected": 2,
+        "success": 0
+      },
+      "protocol_ratio": 0.9166666666666666,
+      "max_protocol_ratio": 0.5,
+      "min_success_samples": 3,
+      "capability_gate_met": false,
+      "keyword_ack_count": 1,
+      "source_ack_count": 1,
+      "keyword_hit_count": 1,
+      "reject_ratio": 0.0833333333333333,
+      "warning_threshold_exceeded": false,
+      "distinct_nodes": 118,
+      "counts_toward_r02_pass": false,
+      "human_verdict_recorded": true,
+      "human_verdict": {
+        "recorded_at": "2026-11-29T21:49:54+08:00",
+        "recorded_by": "项目所有者 2026-11-29 21:27 决定 9=A 授权执行；执行人代录观测结论",
+        "basis_evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v4-20261129T133810Z",
+        "verdict": "v4 执行完成：24/24 key、674.7444s < 900s、三桶 22/2/0、protocol_ratio 0.9167 > 0.50、success 0 < 3、distinct_nodes=118；工具 verdict inconclusive_probe_capability",
+        "boundary": "不是 R-02 通过，也不是索引层拒绝结论；第一桶仍过高说明探针能力仍不足；不判 pass、不报成功率/可达率、R-02 未关闭；门禁机器字段全部原样",
+        "counts_toward_r02_pass": false,
+        "r02_closed": false,
+        "gate_fields_changed": false
+      },
+      "note": "按 DOC-39 决定 A 补协议能力后按 v4 重采；双轨各自收敛与 PUBLISH_RES 回显校验已生效，但第一桶 22/24 与成功桶 0 未过预注册能力门槛；逐 key / 逐包证据 fsync 归档，status 保持 prepared"
+    },
+    "last_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v5-20261130T004800Z",
+      "criteria_version": "r02-operational-rate-v5",
+      "criteria_sha256": "4c8398387abe3d02693cca63c1bd0d2a50b8037f6a968ebbd915f11259141da0",
+      "git_commit": "20ca7805d81819c1aa6aa35b98f9d776b37cf30b",
+      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+      "probe_verdict": "no_rejection_warning",
+      "probe_verdict_meaning": "mechanical bucket-2 flag only; not a pass and not an index-layer conclusion",
+      "completed_keys": 24,
+      "key_count": 24,
+      "wall_clock_elapsed_s": 680.4583125,
+      "wall_clock_cap_s": 900,
+      "wall_clock_cap_reached": false,
+      "per_key_lines": 24,
+      "control_lines": 2,
+      "raw_packet_lines": 1012,
+      "bucket_counts": {
+        "protocol_unparseable": 24,
+        "index_rejected": 0,
+        "success": 0
+      },
+      "protocol_ratio": 1.0,
+      "reject_ratio": 0.0,
+      "warning_threshold_exceeded": false,
+      "distinct_nodes": 135,
+      "capability_gate_source": "v5_positive_control",
+      "capability_gate_met": true,
+      "control_counts": {
+        "keyword_acks": 2,
+        "source_acks": 2,
+        "search_hits": 2
+      },
+      "control_thresholds": {
+        "min_keyword_acks": 2,
+        "min_source_acks": 1,
+        "min_search_hits": 1
+      },
+      "legacy_v4_gate_applied": false,
+      "live_id_drops": {
+        "keyword": 0,
+        "source": 2
+      },
+      "counts_toward_r02_pass": false,
+      "human_verdict_recorded": false,
+      "executor_note": {
+        "recorded_at": "2026-11-30T09:00:00+08:00",
+        "verdict": "24/24 key 完成、680.4583s < 900s；正向对照 2/2 peer 完整闭环，运营期 24 key 全部落入第一桶、0 ACK/0 命中；不判 pass、不报成功率/可达率、R-02 未关闭；no_rejection_warning 只是第二桶机械布尔，不能写成公网不拒绝或索引层结论；六项门禁机器字段原样",
+        "r02_closed": false,
+        "gate_fields_changed": false
+      },
+      "note": "v5 按所有者指令查找问题并解决后重采；live KadID 刷新只丢弃 2 个 source 目标，2 个正向对照 peer 全闭环，说明 0x43/0x44/0x33 编码与回显解析可用；运营期全部静默仍待人工归因，不改写 v2/v3/v4 结论"
     }
   }
 }
