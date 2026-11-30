@@ -44,7 +44,7 @@ pub fn spawn(state: Arc<Mutex<NodeState>>) -> bool {
         }
     };
     println!("[{}] FR-01 目录监听已启动: {} 每 {}s 比对一次",
-             node_id_of(&state), dir.display(), period);
+             node_id_of(&state), crate::logredact::DIR, period);
 
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs(period));
@@ -65,14 +65,16 @@ pub fn spawn(state: Arc<Mutex<NodeState>>) -> bool {
             let size = out.get("size").and_then(cr_core::Json::as_i64).unwrap_or(0);
             if ok {
                 println!("[{}] FR-01 入库: {} ({} B)", node_id_of(&state),
-                         p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+                         crate::logredact::tag(&p.file_name()
+                             .map(|s| s.to_string_lossy().to_string()).unwrap_or_default()),
                          size);
             }
         }
         for p in &delta.removed {
             let n = commands::unindex_path(&state, p);
             if n > 0 {
-                println!("[{}] FR-01 出库: {}（{} 条）", node_id_of(&state), p.display(), n);
+                println!("[{}] FR-01 出库: {}（{} 条）", node_id_of(&state),
+                         crate::logredact::PATH, n);
             }
         }
     });

@@ -16,6 +16,27 @@ pub const ACK_FIELDS: [&str; 10] = [
     "file_size", "piece_size", "ttl", "bt_port",
 ];
 
+/// PROTO §3.4 拒绝码。新增码属于 `status` 取值域扩展：报文形状与字段集不变，
+/// 因此按 PROTO §4「映射修订例外」只递增文档 version，**不动 `PROTOCOL_VERSION`**
+/// 与 T0 golden。`REJECT_BLACKLISTED` 是 S-1 的新增码，语义是「本节点已拉黑该来源 IP」，
+/// 严禁复用 `REJECT_NOT_FOUND`——那会把「已拉黑」和「文件不存在」混成一件事。
+pub const REJECT_NOT_FOUND: &str = "REJECT_NOT_FOUND";
+pub const REJECT_FILE_GONE: &str = "REJECT_FILE_GONE";
+pub const REJECT_BAD_CHALLENGE: &str = "REJECT_BAD_CHALLENGE";
+pub const REJECT_RATE_LIMITED: &str = "REJECT_RATE_LIMITED";
+pub const REJECT_BUSY: &str = "REJECT_BUSY";
+pub const REJECT_RESOURCE: &str = "REJECT_RESOURCE";
+pub const REJECT_VERSION: &str = "REJECT_VERSION";
+pub const REJECT_RESOURCE_LIMIT: &str = "REJECT_RESOURCE_LIMIT";
+pub const REJECT_BLACKLISTED: &str = "REJECT_BLACKLISTED";
+pub const HASH_MISMATCH: &str = "HASH_MISMATCH";
+
+/// 所有拒绝码的固定清单，供契约测试与文档交叉核对（顺序即文档表格顺序）。
+pub const REJECT_CODES: [&str; 9] = [
+    REJECT_NOT_FOUND, REJECT_FILE_GONE, REJECT_BAD_CHALLENGE, REJECT_RATE_LIMITED,
+    REJECT_BUSY, REJECT_RESOURCE, REJECT_VERSION, REJECT_RESOURCE_LIMIT, REJECT_BLACKLISTED,
+];
+
 pub fn challenge(secret: &[u8], file_hash: &str, ts: i64, nonce: &str) -> String {
     hmac_sha256_hex(secret, format!("{}|{}|{}", file_hash, ts / 86400, nonce).as_bytes())
 }
@@ -70,21 +91,21 @@ pub fn reject(trace: &str, code: &str) -> Json {
 pub fn validate_req(req: &Json, secret: &[u8], now: i64,
                     seen: &mut HashSet<String>) -> Result<(), &'static str> {
     if req.get("v").and_then(Json::as_i64) != Some(PROTOCOL_VERSION as i64) {
-        return Err("REJECT_VERSION");
+        return Err(REJECT_VERSION);
     }
-    if !has_exact_fields(req, &REQ_FIELDS) { return Err("REJECT_BAD_CHALLENGE"); }
+    if !has_exact_fields(req, &REQ_FIELDS) { return Err(REJECT_BAD_CHALLENGE); }
     if req.get("type").and_then(Json::as_str) != Some("WAKEUP_REQ") {
-        return Err("REJECT_BAD_CHALLENGE");
+        return Err(REJECT_BAD_CHALLENGE);
     }
     let ts = req.get("ts").and_then(Json::as_i64).unwrap_or(0);
-    if (now - ts).abs() > CHALLENGE_WINDOW_SEC { return Err("REJECT_BAD_CHALLENGE"); }
+    if (now - ts).abs() > CHALLENGE_WINDOW_SEC { return Err(REJECT_BAD_CHALLENGE); }
     let file_hash = req.get("file_hash").and_then(Json::as_str).unwrap_or("");
     let nonce = req.get("nonce").and_then(Json::as_str).unwrap_or("");
     let want = challenge(secret, file_hash, ts, nonce);
     if req.get("challenge").and_then(Json::as_str) != Some(want.as_str()) {
-        return Err("REJECT_BAD_CHALLENGE");
+        return Err(REJECT_BAD_CHALLENGE);
     }
-    if !seen.insert(nonce.to_string()) { return Err("REJECT_BAD_CHALLENGE"); }
+    if !seen.insert(nonce.to_string()) { return Err(REJECT_BAD_CHALLENGE); }
     Ok(())
 }
 
@@ -149,13 +170,45 @@ mod tests {
             if k == "challenge" { *v = Json::s("deadbeef"); }
             if k == "v" { *v = Json::n(2.0); }
         }
-        assert_eq!(validate_req(&bad, b"seed", now, &mut seen), Err("REJECT_VERSION"));
+        assert_eq!(validate_req(&bad, b"seed", now, &mut seen), Err(REJECT_VERSION));
         let r = req(b"seed");
         assert_eq!(validate_req(&r, b"seed", now + 3600, &mut seen),
-                   Err("REJECT_BAD_CHALLENGE"));
+                   Err(REJECT_BAD_CHALLENGE));
         let r2 = req(b"seed");
         assert!(validate_req(&r2, b"seed", now, &mut seen).is_ok());
         assert_eq!(validate_req(&r2, b"seed", now, &mut seen),
-                   Err("REJECT_BAD_CHALLENGE"));
+                   Err(REJECT_BAD_CHALLENGE));
+    }
+
+    /// S-4 第三条：同一个 nonce 换 `file_hash`，即使**重算**了 challenge 也必须被拒。
+    /// 只把 nonce 当文案比较是抓不住的——challenge 覆盖 file_hash，攻击者自己就能算对。
+    #[test]
+    fn same_nonce_with_recomputed_challenge_for_other_hash_is_rejected() {
+        let mut seen = HashSet::new();
+        let now = unix_ts();
+        let mut r = build_req(b"seed", "hash-one", "infohash");
+        let nonce = r.get("nonce").and_then(Json::as_str).unwrap().to_string();
+        assert!(validate_req(&r, b"seed", now, &mut seen).is_ok());
+
+        let mut reuse = build_req(b"seed", "hash-two", "infohash");
+        let ts = reuse.get("ts").and_then(Json::as_i64).unwrap();
+        let fields = match &mut reuse { Json::Obj(p) => p, _ => unreachable!() };
+        for (k, v) in fields.iter_mut() {
+            if k == "nonce" { *v = Json::s(&nonce); }
+            if k == "challenge" { *v = Json::s(&challenge(b"seed", "hash-two", ts, &nonce)); }
+        }
+        assert_eq!(validate_req(&reuse, b"seed", now, &mut seen),
+                   Err(REJECT_BAD_CHALLENGE), "nonce 去重必须挡在重算 challenge 之后");
+    }
+
+    #[test]
+    fn reject_codes_are_unique_and_documented() {
+        let mut uniq = REJECT_CODES.to_vec();
+        uniq.sort();
+        uniq.dedup();
+        assert_eq!(uniq.len(), REJECT_CODES.len(), "拒绝码不得重复");
+        assert!(REJECT_CODES.contains(&REJECT_BLACKLISTED));
+        // 已拉黑不得与「文件不存在」共码：两者对请求方的语义完全不同。
+        assert_ne!(REJECT_BLACKLISTED, REJECT_NOT_FOUND);
     }
 }

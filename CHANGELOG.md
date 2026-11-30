@@ -1,3 +1,47 @@
+## [2.4.186] - 2026-11-30 — G4 安全验收：补 S-1/S-2 实现 + harness，3 轮采样（S-6 未闭合）
+
+> 代码 + 判据 v2 + 证据。**G4 第一句仍不可宣布通过**：S-6 五层只强制三层。
+> 门禁机器字段零改动（`g2_claim` / `s6_status` / `evidence_valid_for_pass` / `auto_pass` /
+> `runtime_verified` / `counts_toward_nfr02` 全部原样）。
+
+- **S-1 黑名单执行**（`coldrevived::handle_udp_frame`）：按来源 IP 在 `validate_req` **之前**裁决，
+  回新增拒绝码 `REJECT_BLACKLISTED`，拒绝帧只含 `{v,type,trace_id,status}`，且不推进状态机；
+  `/cli wake` 对已拉黑对端**不发包**（`sent=false`）；新增 `/cli security [clear]` 与
+  `/inject blacklist-add|blacklist-clear`（后者让服务端拦截可被真实 e2e 验证）。
+- **PROTO 2.7**：§3.4 新增 `REJECT_BLACKLISTED` 并补齐代码中已在用的 `REJECT_RESOURCE_LIMIT`；
+  按「映射修订例外」只递增文档 `version`，`PROTOCOL_VERSION=1` 与 T0 golden 不变。
+- **S-2 信誉最小模型**（`cr-reputation`）：`minimal_model_v1`——`hash_mismatch` +40、
+  `source_conflict` +25、`verified_transfer` −5，7 天半衰期在**读分时**复算，逐行 TSV 持久化，
+  `/health.reputation` 暴露 `status/enforcement/peers/lowest_score/scored`；`ENFORCEMENT=false`
+  （**不参与准入**，这是刻意的，不能把「有分」读成「会拦」）。`NodeState` 真正持有账本
+  （此前 `/health` 每次 new 一个空账本，所以永远 `score=null`）。
+- **请求方校验**：`/cli wake` 在 ACK 的 magnet infohash 与请求不一致时拉黑 + 扣分，
+  且**不**把该 ACK 记入 `last_ack`（它不是证据）。
+- **日志脱敏**（`coldrevived::logredact`）：路径 → `<path>` / `<dir>`，文件名 →
+  `<file:xxxxxxxx>`（sha256 前 8 位）；覆盖启动样本登记、目录监听、引擎下载目录四处。
+- **`/cli inspect keys`**：新增只读子命令，返回逐条目已发布 key 集合，供 S-8 做**逐元素**
+  集合比较（`inspect kad` 只有去重后的总数，无法区分 phantom key 与跨文件共享关键词）。
+- **判据 v2**（`tests/fixtures/security-acceptance.toml`，sha256 `a1ad7c18…`）：采样前修正三处
+  表述——S-1「状态跃迁」只对被拒帧成立（`HASH_MISMATCH` 请求对持有者合法）、S-3 审计计数
+  区分 announce 决策与 kill/revive 动作条目、S-5「11 个源」= 11 个独立回环源地址。
+  阈值、规模、时长、重复次数**一律未动**。
+- **harness** `tests/e2e/g4/security_accept.py`：S-1～S-8 全覆盖，含 11 源 × 200 pps × 60 s
+  = 12 000 帧洪泛 + 1 Hz RSS 采样 + 每 5 s 合法探针、五层 limit 逐层注入、三路径限流、
+  日志 200 行抽样；只输出观测值，**不判 pass**。S-2 的分数断言用容差（±0.5）而不是浮点相等：
+  分数在**读分时刻**衰减，事件写入与读取之间只要过 1 秒就是 60.00004…，等值断言会偶发误判。
+- **结果 3 轮**（[DOC-42](docs/05-quality/SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)）：
+  S-1 9/9、S-2 8/8、S-3 11/11、S-4 5/5、S-5 5/5（峰值 RSS 20.1 MiB、12/12 探针 OK）、
+  S-6 4/4 已测项、S-7 6/6、S-8 7/7，三轮一致。**S-6 不成立**：`max_peers` 与
+  `max_upload_bytes_per_sec` 在回环环境无法强制（手工握手 `reply 0 B`、`peers` 恒 0；
+  8 KiB 样本无稳定上传），需在 221/222 双机或真实下载会话补跑。
+- **证据** `tests/ARCHIVE/evidence/g4-security-20261130T081919Z/`：3 份轮次总报告 + 24 份逐用例
+  报告 + `component-tests.txt`（`cr-dht::public_gate` 7/7、`coldrevived::ratelimit` 4/4）+
+  `RUN-STATEMENT.md` + `MANIFEST.json` 逐文件 sha256；`.gitattributes` 逐目录 `-text`。
+- **单测**：`cr-wake` 4/4（新增「同 nonce 换 file_hash 重算 challenge」与拒绝码唯一性）、
+  `cr-reputation` 7/7（评分/衰减/幂等/持久化/坏行计数）、`coldrevived` 黑名单口径 2/2、
+  `logredact` 1/1；`tests/e2e/p1/run_p1.py` 的 `/health` 断言从 `not_implemented` 改为
+  `minimal_model_v1` + `enforcement=false`（6/6 仍通过）。
+
 ## [2.4.185] - 2026-11-30 — G4 安全验收判据预注册；DOC-40 决定 1/2 签署
 
 > 只新增判据与签署记录，未改代码、未采样、未改门禁机器字段；G4 第一句**仍不可宣布通过**。

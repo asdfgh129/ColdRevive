@@ -199,8 +199,14 @@ def main():
             assert h["nat"]["status"] == "disabled"
             assert h["dht"]["status"] == "disabled"
             assert h["qos"]["enabled"] is True and h["qos"]["cap_bps"] == 250000
-            assert h["reputation"]["status"] == "not_implemented"
-            return {"node": h["node"], "cap_bps": h["qos"]["cap_bps"]}
+            # W4.2：信誉从骨架升级为最小模型（可读分 + 衰减），但仍不参与准入。
+            assert h["reputation"]["status"] == "minimal_model_v1"
+            assert h["reputation"]["enabled"] is True
+            assert h["reputation"]["enforcement"] is False, "评分不得偷偷接进拒绝链"
+            assert h["reputation"]["model"]["halflife_secs"] == 7 * 24 * 3600
+            assert "security" in h and h["security"]["reject_code"] == "REJECT_BLACKLISTED"
+            return {"node": h["node"], "cap_bps": h["qos"]["cap_bps"],
+                    "reputation": h["reputation"]["status"]}
 
         check("health_exposes_flags_not_secret", health_check)
 

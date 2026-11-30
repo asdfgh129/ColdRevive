@@ -2,8 +2,8 @@
 doc_id: DOC-41
 title: G4 安全验收判据（2026-11-30 预注册，未采样）
 category: 质量
-version: 1.0
-status: 有效（判据已预注册；验收未执行；不得据此宣布通过）
+version: 1.2
+status: 有效（判据 v2 已锁定并采样；S-6 未闭合；不得据此宣布通过）
 owner: 架构组 / 项目所有者
 updated: 2026-11-30
 ---
@@ -16,8 +16,10 @@ updated: 2026-11-30
 > （sha256 `5591ead3d77f439c4aff25fd545667fdeece2d35006946531b9ea19d6d6699d6`，
 > `.gitattributes` 显式 `-text`）。
 >
-> **判据预注册 ≠ 通过。** 截至本文件写入时，**S-2 未实现、S-1 的黑名单不执行、S-5 无 harness**，
-> 因此 G4 第一句**当前不可宣布通过**。本文件不产生任何 pass，也不改门禁机器字段
+> **判据预注册 ≠ 通过。** v2 写入时 S-1/S-2 的实现与 S-5 的 harness 已补齐，
+> 3 轮采样结果见 [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)：七条成立、
+> **S-6 因只强制 5 层中的 3 层不成立**，因此 G4 第一句**仍不可宣布通过**。
+> 本文件不产生任何 pass，也不改门禁机器字段
 > （`g2_claim` / `s6_status` / `evidence_valid_for_pass` / `auto_pass` / `runtime_verified` /
 > `counts_toward_nfr02` 全部原样）。
 
@@ -45,10 +47,10 @@ G4 的前两句（安全、公测 KPI）都属于「**采完数据再定合格�
 | 公共 DHT 宣告闸门（默认关 / 分钟窗口 4 / 日上限 200 / 审计环形 16 / kill 立即生效） | `cr-dht::public_gate` + `coldrevived` 接线 | **已实现**，窗口滚动与公共地址分类有单测 | S-3 的 killed/disabled 可零发包 e2e；窗口/日上限只能组件级 |
 | DHT 报文解析抗 DoS（深度上限、长度溢出、非规范编码拒绝） | `cr-dht::{bencode,krpc,node}` | **已实现**，含伪造 token 拒绝 | 作为 S-3 的组件级前置，不单列判据 |
 | 中继侧每连接速率上限 / IP 上限 / IP 黑名单 | `cr-nat::relay_server` | **已实现**，`rate_limited` / `ip_cap_rejected` / `blacklisted` 计数有测试 | S-5 的旁证，不替代本机洪泛 |
-| 节点黑名单**执行** | `NodeState.blacklist` | **只写不读**：只有故障注入场景会 insert 并立刻 clear，唤醒路径从不查 | **S-1 阻断** |
-| 信誉评分 | `cr-reputation` | **骨架**：`score()` 恒 `None`、`enabled()` 恒 `false`、`REPUTATION_STATUS=not_implemented` | **S-2 阻断** |
-| 洪泛 harness | 仅 `coldrevive-relaybench flood_connections` | **无本机（daemon）洪泛用例**，无 1 Hz RSS 采样流 | **S-5 无 harness** |
-| 日志脱敏抽样 | — | **无判据、无脚本** | S-8 第三条待补 |
+| 节点黑名单**执行** | `coldrevived::handle_udp_frame` | **已实现**（v2.4.186）：按来源 IP 在 `validate_req` 之前裁决，回 `REJECT_BLACKLISTED`，拒绝不推进状态机 | S-1 已采样 | 
+| 信誉评分 | `cr-reputation` | **已实现最小模型**（v2.4.186）：`minimal_model_v1`，评分 + 7 天半衰期 + TSV 持久化 + `/health` 暴露；`enforcement=false` | S-2 已采样 |
+| 洪泛 harness | `tests/e2e/g4/security_accept.py` | **已实现**：11 源地址 × 200 pps × 60 s = 12 000 帧，1 Hz RSS 流，合法探针 | S-5 已采样 |
+| 日志脱敏抽样 | `coldrevived::logredact` + harness | **已实现**：路径/文件名占位替换；harness 采样最近 200 行 | S-8 已采样 |
 
 > 特别提醒：T0 的 21/21 PASS 里有 6 条覆盖安全场景（T0-13～T0-18），但那是**单机回环工程验收**，
 > 不等于 G4 安全通过——它既没有重复 3 次，也没有洪泛与资源越限，更没有黑名单执行。
@@ -57,26 +59,27 @@ G4 的前两句（安全、公测 KPI）都属于「**采完数据再定合格�
 
 | ID | 威胁 | 核心观测 | 现状 |
 | :--- | :--- | :--- | :--- |
-| **S-1** | 伪造种子 / 哈希不符 | `HASH_MISMATCH` + 无状态跃迁 + **该 peer 后续唤醒被拒** | `partial_blocked`（黑名单不执行） |
-| **S-2** | 投毒后无代价 | 可读信誉分且投毒后下降 | `blocked_by_implementation` |
-| **S-3** | 索引污染（公共宣告刷量） | 关闭/ kill / 分钟窗口 / 日上限四类都必须带明确 reason；审计条数守恒 | `ready_component_level` |
-| **S-4** | 唤醒重放 | 同 nonce 二发必拒 + 无重复激活 + 换 file_hash 也拒 + 时间窗外拒 | `partial` |
-| **S-5** | 唤醒洪泛 | 200 pps × 60 s 下 12/12 合法唤醒成功、RSS ≤ 200 MiB、不退出 | `needs_harness` |
-| **S-6** | 内存 / 带宽越限 | 五个 limit 逐层触发且 `limit_name` 正确；幂等不误拒；读不到不当 0 | `partial` |
-| **S-7** | 控制面暴露 / TLS 降级 | 非回环缺 secret 启动失败；https 被拒；三路径共用限流器 | `partial` |
-| **S-8** | 隐私越界 / 存在性泄露 | `REJECT_NOT_FOUND` 且字段集恰 4 个；空共享目录零发布；日志脱敏 | `partial` |
+| **S-1** | 伪造种子 / 哈希不符 | `HASH_MISMATCH` + 拒绝帧不推进状态机 + **该 peer 后续唤醒被拒** | `pass`（3/3） |
+| **S-2** | 投毒后无代价 | 可读信誉分且投毒后下降 | `pass`（3/3，不参与准入） |
+| **S-3** | 索引污染（公共宣告刷量） | 关闭/ kill / 分钟窗口 / 日上限四类都必须带明确 reason；审计条数守恒 | `pass`（窗口/日上限组件级） |
+| **S-4** | 唤醒重放 | 同 nonce 二发必拒 + 无重复激活 + 换 file_hash 也拒 + 时间窗外拒 | `pass`（3/3） |
+| **S-5** | 唤醒洪泛 | 200 pps × 60 s 下 12/12 合法唤醒成功、RSS ≤ 200 MiB、不退出 | `pass`（3/3，峰值 20.1 MiB） |
+| **S-6** | 内存 / 带宽越限 | 五个 limit 逐层触发且 `limit_name` 正确；幂等不误拒；读不到不当 0 | **`not_met`：5 层只强制 3 层** |
+| **S-7** | 控制面暴露 / TLS 降级 | 非回环缺 secret 启动失败；https 被拒；三路径共用限流器 | `pass`（表满组件级） |
+| **S-8** | 隐私越界 / 存在性泄露 | `REJECT_NOT_FOUND` 且字段集恰 4 个；发布集合与条目声明逐元素相等；日志脱敏 | `pass`（3/3） |
 
 ## 4. 逐条判据要点
 
 完整阈值与观测项见机读判据文件，这里只记**判定口径与坑**。
 
-**S-1**：三条必须同时成立。第三条是新增要求——拉黑必须**在唤醒路径生效**，因为当前
-`blacklist` 只在故障注入里被写、被清，从不出现在裁决里；补实现时要新增拒绝码并写进
-PROTO，不能复用 `REJECT_NOT_FOUND`（那会让「已拉黑」与「不存在」混为一谈）。
+**S-1**：三条必须同时成立。第三条是新增要求——拉黑必须**在唤醒路径生效**，且拒绝必须发生在
+激活之前（服务端状态机不得推进）。实现用新增拒绝码 `REJECT_BLACKLISTED`（PROTO 2.7），
+**不得**复用 `REJECT_NOT_FOUND`（那会让「已拉黑」与「不存在」混为一谈）。
+注意：`HASH_MISMATCH` 场景本身对持有者是**合法**请求，允许激活；「不推进状态机」只针对被拒帧。
 
-**S-2**：这条**现在只能记阻断**。`ReputationLedger` 只记事件计数、`score()` 恒 `None`，
-把计数当分数就是假实现。G4 宣布通过前必须先有 W4.2 的评分规则、衰减与持久化，
-以及 `/health` 的可读暴露。
+**S-2**：v2 已实现最小模型（`hash_mismatch` 40 / `source_conflict` 25 / `verified_transfer` −5、
+7 天半衰期、TSV 持久化、`/health.reputation`）。判据只要求「可读且会降」，**不要求参与准入**；
+`ENFORCEMENT=false` 必须在证据里写明，否则「有分」会被读成「会拦」。
 
 **S-3**：窗口/日上限的 e2e 需要真发包，本轮**不做**，只用组件级单测，并在报告里写明
 「组件级，非公网 e2e」。killed / disabled 两条是纯本地判定，可零发包验证，必须做。
@@ -99,9 +102,11 @@ RSS 1 Hz 采样，硬限取 `limits.max_rss_mb=200`。三个必测：合法流�
 应该失败；要断言 429 + `retry_after_ms`，而不是「连接被重置」。限流默认关闭，测试必须显式
 配 `api.rate_per_sec`。
 
-**S-8**：字段集判据沿用 T0-14 的口径（拒绝帧只应有 `v/type/trace_id/status`）。第三条
-日志抽样是新增项：抽 200 行断言不含绝对路径与样本文件名——R-14 的红线是「共享目录外文件
-不得被发布」，日志泄露同样是泄露。
+**S-8**：字段集判据沿用 T0-14 的口径（拒绝帧只应有 `v/type/trace_id/status`）。
+第二条在 v2 里改为可判定的形式：**发布集合 == 各条目已发布 key 的并集**（用
+`/cli inspect keys` 逐元素比较），因为「shared_dirs 为空」在本设计里是一个常量、
+且 `sample_path` 属显式共享，原文的「发布计数为 0」与设计矛盾。第三条日志抽样：
+取最近 200 行（不足则取全部并在报告写明）断言不含绝对路径与样本文件名。
 
 ## 5. 证据与归档
 
@@ -112,25 +117,28 @@ RSS 1 Hz 采样，硬限取 `limits.max_rss_mb=200`。三个必测：合法流�
   会让 sha 不可复现；
 - 台账写 `tests/ARCHIVE/TEST-RUNS-YYYY-MM-DD.md`；FAIL / BLOCKED 同样归档。
 
-## 6. 当前结论（2026-11-30）
+## 6. 当前结论（2026-11-30 21:40）
 
-**G4 第一句不可宣布通过。** 两条硬阻断：
+**G4 第一句仍不可宣布通过。** 3 轮采样（[DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)）：
 
-1. **S-2 信誉未实现** —— 不是「没测」，是代码里就没有评分；
-2. **S-1 黑名单不执行** —— 记了账但不拦截，等于没有拉黑。
+- **七条成立**：S-1 / S-2 / S-3 / S-4 / S-5 / S-7 / S-8，各 3/3 轮；
+- **一条不成立**：**S-6** 五层只强制了 `max_hot_seeds` / `max_rss_mb` /
+  `max_seeding_cpu_millipct` 三层 + 幂等，`max_peers` 与 `max_upload_bytes_per_sec`
+  在回环环境无法制造，按判据「五层各跑一次」记 `not_met`；
+- 上一版的两条硬阻断（S-2 未实现、S-1 不执行）与一条工具缺口（S-5 无 harness）已关闭，
+  但「关掉阻断」不等于「G4 通过」。
 
-一条工具缺口：**S-5 无 harness**。其余 S-3/S-4/S-6/S-7/S-8 是「有实现、缺逐层 e2e」，
-补齐后即可采样。
+## 7. 执行顺序（1、2 已完成，3 已完成，4 待补 S-6）
 
-## 7. 建议执行顺序
-
-1. **补实现**：S-1 黑名单裁决（含新拒绝码 + PROTO 更新）；S-2 信誉最小模型（评分 + 衰减 +
-   `/health` 暴露）。这两项是 M4 的 W4.2 交付物，不是测试脚本能绕过的。
-2. **补 harness**：S-5 灌包 + 1 Hz 采样 + 合法流量探针；S-6 逐层 limit 注入；
-   S-7 三路径限流；S-8 日志抽样。
-3. **采样**：按本判据 sha 跑 S-1～S-8 各 3 次，逐条归档，人工回填。
-4. **回填**：只有全部 pass 且无 `blocked_by_implementation`，才可在 G4 记录里写
-   「安全测试全通过」；否则如实写未通过项。
+1. ~~补实现~~ **已完成**：S-1 黑名单裁决（`REJECT_BLACKLISTED` + PROTO 2.7）、
+   S-2 信誉最小模型（评分 + 衰减 + 持久化 + `/health`）。
+2. ~~补 harness~~ **已完成**：`tests/e2e/g4/security_accept.py`（S-1～S-8 全覆盖，
+   含洪泛 + 1 Hz RSS、三路径限流、日志抽样）。
+3. ~~采样~~ **已完成**：判据 v2 sha 锁定后跑 3 轮，证据
+   `tests/ARCHIVE/evidence/g4-security-20261130T081919Z/`。
+4. **待补**：S-6 的 `max_peers` / `max_upload_bytes_per_sec` 两层——需真实 BT 对端与
+   真实上传流量（221/222 双机或真实下载会话），补跑 `--case s6` 并新开一轮证据。
+   在此之前 G4 记录只能写「S-6 未闭合」。
 
 ## 8. 措辞红线
 

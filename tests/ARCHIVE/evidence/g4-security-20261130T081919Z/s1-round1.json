@@ -1,0 +1,71 @@
+{
+  "checks": {
+    "code_is_hash_mismatch": true,
+    "peer_blacklisted_locally": true,
+    "followup_wake_blocked": true,
+    "followup_code": true,
+    "server_rejects_blacklisted": true,
+    "blacklisted_frame_no_transition": true,
+    "reject_frame_fields_exactly_4": true,
+    "server_blacklist_counter": true,
+    "clear_restores_service": true
+  },
+  "raw": {
+    "target": {
+      "file_hash": "20251f1b3dffa516f6d6788530d9dd0db88d47ba5b05a2663e5bbf5798b7dbe7",
+      "infohash": "2fe212cd6c161571da1e3ce38e99bb8a309bdfc2"
+    },
+    "scenario": {
+      "reject": {
+        "code": "HASH_MISMATCH",
+        "blacklisted": true,
+        "peer": "127.0.0.1",
+        "duplicate_activation": true,
+        "transitions_before": 1,
+        "transitions_after": 3
+      },
+      "score": {
+        "before": 100,
+        "after": 60
+      },
+      "followup": {
+        "status": "REJECT_BLACKLISTED",
+        "sent": false,
+        "blocked": true
+      }
+    },
+    "server_side": {
+      "reply": {
+        "v": 1,
+        "type": "WAKEUP_ACK",
+        "trace_id": "9c7e0b53-0190-4e1f-930b-e1308d470b7e",
+        "status": "REJECT_BLACKLISTED"
+      },
+      "elapsed_ms": 1,
+      "transitions_before": 3,
+      "transitions_after": 3
+    },
+    "health_security": {
+      "blacklist_peers": 1,
+      "blacklist_rejects": 1,
+      "blacklist": [
+        "127.0.0.1"
+      ],
+      "reject_code": "REJECT_BLACKLISTED"
+    },
+    "after_clear": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "918da110-fba1-423f-b515-d764cecece47",
+      "status": "OK",
+      "magnet": "magnet:?xt=urn:btih:2fe212cd6c161571da1e3ce38e99bb8a309bdfc2&xs=http%3A%2F%2F127.0.0.1%3A57093%2Ftorrent%2F2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+      "torrent_url": "http://127.0.0.1:57093/torrent/2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+      "file_size": 8192,
+      "piece_size": 262144,
+      "ttl": 7200,
+      "bt_port": 57095
+    }
+  },
+  "duration_s": 0.74,
+  "criteria_version": "g4-security-acceptance-v2"
+}

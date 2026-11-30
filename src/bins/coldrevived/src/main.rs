@@ -19,6 +19,7 @@ mod dht_daemon;
 mod ed2k_tasks;
 mod idle;
 mod kad_republish;
+mod logredact;
 mod nat_auto;
 mod nat_path;
 mod p1_config;
@@ -37,7 +38,7 @@ use cr_kad::{find_result, publish_keys};
 use cr_sched::LruScheduler;
 use cr_store::{FileEntry, ShadowIndex};
 use cr_torrent::Torrent;
-use cr_wake::{build_ack, reject, validate_req};
+use cr_wake::{build_ack, reject, validate_req, REJECT_BLACKLISTED};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
@@ -121,7 +122,15 @@ pub struct NodeState {
     pub bt_seeding: bool,
     pub download: Option<DownloadRecord>,
     pub stale_pids: Vec<String>,
+    /// S-1：已拉黑的对端 **IP 文本**。语义在 M4 变了：M1 里存的是 "A"/"B" 这类节点名，
+    /// 只在故障注入里写一次、立刻清掉，唤醒路径从不读——记账不等于拦截。
+    /// 现在它是 wire 上唯一稳定的对端身份，`handle_udp_frame` 与 `/cli wake` 都会读。
     pub blacklist: HashSet<String>,
+    /// 被黑名单拒绝的唤醒帧数（只增）。与 `blacklist.len()` 分开报：
+    /// 「拉黑了几个」和「拦了几次」是两件事，合成一个数会让证据对不上。
+    pub blacklist_rejects: u64,
+    /// W4.2：信誉最小模型（评分 + 衰减 + 逐行持久化）。不参与准入，见 `ENFORCEMENT`。
+    pub reputation: cr_api::reputation::ReputationLedger,
     pub last_file_hash: Option<String>,
     pub nat: nat_path::NatContext,
     pub hub: UdpHub,
@@ -271,6 +280,10 @@ fn main() {
         download: None,
         stale_pids,
         blacklist: HashSet::new(),
+        blacklist_rejects: 0,
+        // 读回上一轮的真实证据：文件不存在就是全新账本，不报错也不补 0 分。
+        reputation: cr_api::reputation::ReputationLedger::with_store(
+            &cfg.workdir.join(format!("reputation-{}.tsv", node_id))),
         last_file_hash: None,
         nat: nat_path::NatContext::from_config(&cfg),
         hub: hub.clone(),
@@ -412,8 +425,9 @@ fn bootstrap_holder(cfg: &Config, st: &mut NodeState) -> Result<(), String> {
         e.published_keys = publish_keys(&cfg.namespace, &facts.file_hash, &cfg.keywords);
         e.kad_published = true;
         st.index.insert(e);
+        // S-8：文件名不进日志，只留可区分的前缀（`logredact`）。
         println!("[{}] 样本登记: {} ({} B), infohash={}",
-                 cfg.node_id, facts.name, facts.size, torrent.info_hash);
+                 cfg.node_id, logredact::tag(&facts.name), facts.size, torrent.info_hash);
         if primary.is_none() {
             primary = Some((facts.data, torrent));
         }
@@ -1194,14 +1208,52 @@ fn handle_conn(mut stream: TcpStream, cfg: Config, state: Arc<Mutex<NodeState>>)
                 .status_label())),
             ("note", Json::s("跨协议补源未实现；不生成来源、不伪造成功")),
         ]);
-        let reputation_json = {
-            let ledger = cr_api::reputation::ReputationLedger::new();
-            Json::obj(vec![
-                ("enabled", Json::b(ledger.enabled())),
-                ("status", Json::s(ledger.status())),
-                ("score", Json::Null),
-                ("note", Json::s("只记账不评分；信誉/激励尚未实现")),
-            ])
+        // W4.2：真实信誉账本（此前这里每次 new 一个空账本，所以永远 `score=null`——
+        // 「读起来像没实现」有一半是接线问题）。分数按事件实时复算，不缓存。
+        let (reputation_json, security_json) = {
+            let st = state.lock().unwrap();
+            let now = cr_core::unix_ts();
+            let snap = st.reputation.snapshot(now, 8);
+            let lowest = snap.first().map(|(_, s, _)| *s);
+            let scored: Vec<Json> = snap.iter().map(|(p, s, n)| Json::obj(vec![
+                ("peer", Json::s(p)),
+                ("score", Json::n(*s)),
+                ("events", Json::n(*n as f64)),
+            ])).collect();
+            let mut blacklisted: Vec<String> = st.blacklist.iter().cloned().collect();
+            blacklisted.sort();
+            let rep = Json::obj(vec![
+                ("enabled", Json::b(st.reputation.enabled())),
+                ("status", Json::s(st.reputation.status())),
+                // 「有模型」与「参与准入」分开报：把两者合成一个 enabled 会被读成
+                // 「信誉已经在拦请求」。
+                ("enforcement", Json::b(cr_api::reputation::ENFORCEMENT)),
+                ("peers", Json::n(st.reputation.peers() as f64)),
+                ("events", Json::n(st.reputation.total() as f64)),
+                ("lowest_score", lowest.map(Json::n).unwrap_or(Json::Null)),
+                ("scored", Json::arr(scored)),
+                ("load_errors", Json::n(st.reputation.load_errors as f64)),
+                ("save_error", st.reputation.save_error.as_deref()
+                    .map(Json::s).unwrap_or(Json::Null)),
+                ("model", Json::obj(vec![
+                    ("default", Json::n(cr_api::reputation::DEFAULT_SCORE)),
+                    ("halflife_secs", Json::n(cr_api::reputation::DECAY_HALFLIFE_SEC as f64)),
+                    ("w_hash_mismatch",
+                     Json::n(cr_api::reputation::EvidenceKind::HashMismatch.weight())),
+                    ("w_source_conflict",
+                     Json::n(cr_api::reputation::EvidenceKind::SourceConflict.weight())),
+                    ("w_verified_transfer",
+                     Json::n(cr_api::reputation::EvidenceKind::VerifiedTransfer.weight())),
+                ])),
+                ("note", Json::s("最小模型：可读分 + 7 天半衰期；不参与准入")),
+            ]);
+            let sec = Json::obj(vec![
+                ("blacklist_peers", Json::n(blacklisted.len() as f64)),
+                ("blacklist_rejects", Json::n(st.blacklist_rejects as f64)),
+                ("blacklist", Json::arr(blacklisted.iter().map(|s| Json::s(s)).collect())),
+                ("reject_code", Json::s(REJECT_BLACKLISTED)),
+            ]);
+            (rep, sec)
         };
         let holder_json = relay_sub::holder_stats_json();
         let byte_accounting = byte_accounting_json(
@@ -1268,6 +1320,7 @@ fn handle_conn(mut stream: TcpStream, cfg: Config, state: Arc<Mutex<NodeState>>)
              ("dht", dht_json),
              ("cross_protocol", cross_protocol_json),
              ("reputation", reputation_json),
+             ("security", security_json),
              // FR-05/06：周期重发布的真实结果（cycles=0 表示还没到第一个周期）。
              ("kad_publish", kad_republish::stats_json()),
          ]).dump().into_bytes(), "application/json")
@@ -1442,6 +1495,26 @@ fn handle_inject(state: &Arc<Mutex<NodeState>>, body: &[u8]) -> Json {
                 let _ = st.index.save();
             }
             Json::obj(vec![("ok", Json::b(ok)), ("kind", Json::s(kind))])
+        }
+        // S-1 的第二个观测面：让**接收方**黑名单可被真实注入，才能验证「服务端也拦」。
+        // 没有这个钩子，S-1 只能证明请求方不再发包，证不了对方的裁决。
+        "blacklist-add" => {
+            let ip = j.get("ip").and_then(Json::as_str).unwrap_or("").trim().to_string();
+            let inserted = !ip.is_empty() && st.blacklist.insert(ip.clone());
+            Json::obj(vec![
+                ("ok", Json::b(inserted)), ("kind", Json::s(kind)),
+                ("ip", Json::s(&ip)),
+                ("blacklist_peers", Json::n(st.blacklist.len() as f64)),
+            ])
+        }
+        "blacklist-clear" => {
+            let before = st.blacklist.len();
+            st.blacklist.clear();
+            Json::obj(vec![
+                ("ok", Json::b(true)), ("kind", Json::s(kind)),
+                ("cleared", Json::n(before as f64)),
+                ("blacklist_peers", Json::n(0.0)),
+            ])
         }
         _ => Json::obj(vec![("ok", Json::b(false)), ("kind", Json::s(kind))]),
     }
@@ -1831,8 +1904,8 @@ fn attach_to_engine(
         opts.idle_threads = idle_threads;
         let e = RqbitEngine::new(opts)?;
         match e.listen_addr() {
-            Some(a) => println!("[engine] BT 引擎已创建，监听 {}（下载目录 {}）", a, dir.display()),
-            None => println!("[engine] BT 引擎已创建，不监听入站（下载目录 {}）", dir.display()),
+            Some(a) => println!("[engine] BT 引擎已创建，监听 {}（下载目录 {}）", a, logredact::DIR),
+            None => println!("[engine] BT 引擎已创建，不监听入站（下载目录 {}）", logredact::DIR),
         }
         *guard = Some(e);
     }
@@ -2116,6 +2189,14 @@ fn ack_torrent_url(cfg: &Config, infohash: &str, requester_ip: &str) -> String {
     }
 }
 
+/// S-1 的裁决谓词：按 **IP** 判黑名单，不看端口。
+///
+/// 单独抽出来是为了让「换端口不等于换人」这条口径有单测可钉；
+/// 真实拦截仍在 `handle_udp_frame` 里（单测不替代 e2e）。
+pub(crate) fn wake_source_blocked(blacklist: &HashSet<String>, src: SocketAddr) -> bool {
+    blacklist.contains(&src.ip().to_string())
+}
+
 fn handle_udp_frame(cfg: &Config, state: &Arc<Mutex<NodeState>>,
                     frame: &Json, src: SocketAddr) -> Option<Json> {
     let t = frame.get("t").and_then(Json::as_str).unwrap_or("");
@@ -2140,6 +2221,20 @@ fn handle_udp_frame(cfg: &Config, state: &Arc<Mutex<NodeState>>,
         let trace = frame.get("trace_id").and_then(Json::as_str).unwrap_or("").to_string();
         let file_hash = frame.get("file_hash").and_then(Json::as_str).unwrap_or("").to_string();
         let mut st = state.lock().unwrap();
+        // S-1：黑名单**在裁决最前面**执行。三个刻意的顺序选择：
+        // 1. 在 `validate_req` 之前——被拉黑的来源连 nonce 都不该占，否则它可以用垃圾帧
+        //    把 `nonces` 表灌大（拒绝服务），而账面上看起来只是「校验失败」；
+        // 2. 用 `src.ip()` 而不是 `src`：对端换端口是正常的，换 IP 才需要重新评估；
+        // 3. 只回 `REJECT_BLACKLISTED`，不带任何 limit/文件字段——拒绝帧多一个字段就是
+        //    一次存在性泄露（S-8 的口径）。
+        let src_ip = src.ip().to_string();
+        if wake_source_blocked(&st.blacklist, src) {
+            st.blacklist_rejects += 1;
+            let total = st.blacklist_rejects;
+            drop(st);
+            eprintln!("[{}] 唤醒来源 {} 已拉黑，拒绝（累计 {} 次）", cfg.node_id, src_ip, total);
+            return Some(reject(&trace, REJECT_BLACKLISTED));
+        }
         if let Err(code) = validate_req(frame, NODE_SECRET, cr_core::unix_ts(), &mut st.nonces) {
             return Some(reject(&trace, code));
         }
@@ -2330,6 +2425,8 @@ mod rpc_tests {
             download: None,
             stale_pids: Vec::new(),
             blacklist: HashSet::new(),
+            blacklist_rejects: 0,
+            reputation: cr_api::reputation::ReputationLedger::new(),
             last_file_hash: None,
             nat: nat_path::NatContext::from_config(&cfg),
             hub,
@@ -2539,7 +2636,8 @@ mod p1_http_tests {
             api_limiter: None,
             nonces: HashSet::new(), remote_keys: HashMap::new(), last_ack: None,
             sample: None, torrent: None, bt_seeding: false, download: None,
-            stale_pids: Vec::new(), blacklist: HashSet::new(), last_file_hash: None,
+            stale_pids: Vec::new(), blacklist: HashSet::new(), blacklist_rejects: 0,
+            reputation: cr_api::reputation::ReputationLedger::new(), last_file_hash: None,
             nat: nat_path::NatContext::from_config(&cfg),
             hub: UdpHub { socket: Arc::new(udp), stun_sink: Arc::new(Mutex::new(None)) },
             rpc_tasks: Vec::new(), ed2k_tasks: ed2k_tasks::registry(),
@@ -2683,5 +2781,32 @@ mod p1_http_tests {
         let text = String::from_utf8_lossy(&payload);
         assert!(text.contains("\"node\"") && text.contains("\"seed_tasks\""), "{text}");
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// S-1 的黑名单裁决口径（组件级）。
+///
+/// 只钉两件事：按 IP 命中、换端口仍算命中。真实拦截路径由 G4 安全验收的 e2e
+/// （`tests/e2e/g4`）证明，这里不冒充 e2e。
+#[cfg(test)]
+mod blacklist_tests {
+    use super::*;
+
+    fn addr(ip: &str, port: u16) -> SocketAddr {
+        format!("{}:{}", ip, port).parse().unwrap()
+    }
+
+    #[test]
+    fn blacklist_matches_ip_not_port() {
+        let mut bl = HashSet::new();
+        bl.insert("10.0.0.7".to_string());
+        assert!(wake_source_blocked(&bl, addr("10.0.0.7", 40000)));
+        assert!(wake_source_blocked(&bl, addr("10.0.0.7", 17901)), "换端口仍是同一对端");
+        assert!(!wake_source_blocked(&bl, addr("10.0.0.8", 40000)));
+    }
+
+    #[test]
+    fn empty_blacklist_blocks_nobody() {
+        assert!(!wake_source_blocked(&HashSet::new(), addr("127.0.0.1", 1234)));
     }
 }

@@ -1,0 +1,938 @@
+{
+  "meta": {
+    "criteria_version": "g4-security-acceptance-v2",
+    "round": 2,
+    "binary": "C:\\Users\\bemin\\WorkBuddy\\ColdRevive\\target\\debug\\coldrevived.exe",
+    "binary_sha256": "2e1dd800cbd49e2e1e6d8a8ce25c83bc34edc91de90ee8d496612df4221233f2",
+    "started_at": "2026-11-30T08:31:48Z",
+    "python": "3.13.14",
+    "platform": "win32",
+    "note": "本文件只记录观测值；结论由人工回填，脚本不判 pass"
+  },
+  "cases": {
+    "s1": {
+      "checks": {
+        "code_is_hash_mismatch": true,
+        "peer_blacklisted_locally": true,
+        "followup_wake_blocked": true,
+        "followup_code": true,
+        "server_rejects_blacklisted": true,
+        "blacklisted_frame_no_transition": true,
+        "reject_frame_fields_exactly_4": true,
+        "server_blacklist_counter": true,
+        "clear_restores_service": true
+      },
+      "raw": {
+        "target": {
+          "file_hash": "20251f1b3dffa516f6d6788530d9dd0db88d47ba5b05a2663e5bbf5798b7dbe7",
+          "infohash": "2fe212cd6c161571da1e3ce38e99bb8a309bdfc2"
+        },
+        "scenario": {
+          "reject": {
+            "code": "HASH_MISMATCH",
+            "blacklisted": true,
+            "peer": "127.0.0.1",
+            "duplicate_activation": true,
+            "transitions_before": 1,
+            "transitions_after": 3
+          },
+          "score": {
+            "before": 100,
+            "after": 60
+          },
+          "followup": {
+            "status": "REJECT_BLACKLISTED",
+            "sent": false,
+            "blocked": true
+          }
+        },
+        "server_side": {
+          "reply": {
+            "v": 1,
+            "type": "WAKEUP_ACK",
+            "trace_id": "e3745540-e181-4450-9e48-277a44b364cb",
+            "status": "REJECT_BLACKLISTED"
+          },
+          "elapsed_ms": 0,
+          "transitions_before": 3,
+          "transitions_after": 3
+        },
+        "health_security": {
+          "blacklist_peers": 1,
+          "blacklist_rejects": 1,
+          "blacklist": [
+            "127.0.0.1"
+          ],
+          "reject_code": "REJECT_BLACKLISTED"
+        },
+        "after_clear": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "cf5f9666-e450-4b2e-8449-79ad0a062af5",
+          "status": "OK",
+          "magnet": "magnet:?xt=urn:btih:2fe212cd6c161571da1e3ce38e99bb8a309bdfc2&xs=http%3A%2F%2F127.0.0.1%3A62187%2Ftorrent%2F2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+          "torrent_url": "http://127.0.0.1:62187/torrent/2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+          "file_size": 8192,
+          "piece_size": 262144,
+          "ttl": 7200,
+          "bt_port": 62189
+        }
+      },
+      "duration_s": 0.7,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s2": {
+      "checks": {
+        "status_is_minimal_model": true,
+        "model_enabled": true,
+        "enforcement_off": true,
+        "peer_present": true,
+        "score_dropped_below_100": true,
+        "score_matches_model": true,
+        "persisted_to_disk": true,
+        "load_errors_zero": true
+      },
+      "raw": {
+        "before": {
+          "enabled": true,
+          "status": "minimal_model_v1",
+          "enforcement": false,
+          "peers": 0,
+          "events": 0,
+          "lowest_score": null,
+          "scored": [],
+          "load_errors": 0,
+          "save_error": null,
+          "model": {
+            "default": 100,
+            "halflife_secs": 604800,
+            "w_hash_mismatch": 40,
+            "w_source_conflict": 25,
+            "w_verified_transfer": -5
+          },
+          "note": "最小模型：可读分 + 7 天半衰期；不参与准入"
+        },
+        "after": {
+          "enabled": true,
+          "status": "minimal_model_v1",
+          "enforcement": false,
+          "peers": 1,
+          "events": 1,
+          "lowest_score": 60,
+          "scored": [
+            {
+              "peer": "127.0.0.1",
+              "score": 60,
+              "events": 1
+            }
+          ],
+          "load_errors": 0,
+          "save_error": null,
+          "model": {
+            "default": 100,
+            "halflife_secs": 604800,
+            "w_hash_mismatch": 40,
+            "w_source_conflict": 25,
+            "w_verified_transfer": -5
+          },
+          "note": "最小模型：可读分 + 7 天半衰期；不参与准入"
+        },
+        "score_expected": 60,
+        "reputation_file": "C:\\Users\\bemin\\WorkBuddy\\ColdRevive\\tests\\e2e\\g4\\reports\\.run-r2-1796027508\\s2\\B\\reputation-B.tsv"
+      },
+      "duration_s": 0.66,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s3": {
+      "checks": {
+        "public_disabled_by_config": true,
+        "revive_denied_when_unauthorized": true,
+        "no_public_packet_sent_a": true,
+        "no_bootstrap_requests_a": true,
+        "kill_takes_effect": true,
+        "health_sees_kill": true,
+        "revive_allowed_when_authorized": true,
+        "audit_bounded_by_cap": true,
+        "audit_actions_present": true,
+        "audit_conserves_announce_decisions": true,
+        "no_public_packet_sent_b": true
+      },
+      "raw": {
+        "dht": {
+          "enabled": true,
+          "status": "no_candidates",
+          "last_cycle_status": "no_candidates",
+          "local_addr": "0.0.0.0:52605",
+          "bootstrap": [],
+          "seeds": 2,
+          "attempts": 0,
+          "verified": 0,
+          "no_token": 0,
+          "failed": 0,
+          "cycles": 1,
+          "requests": 0,
+          "discovered": 0,
+          "resource_skipped": 0,
+          "last_cycle_at_ms": 1796027509784,
+          "last_error": "",
+          "public_announce": {
+            "enabled": false,
+            "killed": false,
+            "sent": 0,
+            "refused": 0,
+            "last_refusal": null,
+            "audit": [],
+            "note": "公共宣告授权闸门：默认关闭，开启后仍受每分钟/每日配额约束"
+          },
+          "note": "本地 Mainline DHT 宣告；不代表公网可发现，不改 S3/S6 判据"
+        },
+        "announce_on_when_unauthorized": {
+          "sub": "announce-on",
+          "action": "on",
+          "enabled_by_config": false,
+          "killed": false,
+          "max_per_min": 4,
+          "daily_cap": 200,
+          "used_this_minute": 0,
+          "used_today": 0,
+          "sent_total": 0,
+          "refused_total": 0,
+          "refused_disabled": 0,
+          "refused_killed": 0,
+          "refused_minute_rate": 0,
+          "refused_daily_cap": 0,
+          "last_refusal": null,
+          "audit": [
+            {
+              "at": 1796027510,
+              "info_hash": "0000000000000000000000000000000000000000",
+              "refused": "disabled",
+              "action": "revive_denied"
+            }
+          ],
+          "note": "拒绝恢复：配置未开启 dht.announce_public，运行时开关不能替代授权",
+          "caveat": "闸门只管「允不允许发」；不代表公网可发现，也不是 S3/S6 证据"
+        },
+        "announce_off": {
+          "sub": "announce-off",
+          "action": "off",
+          "enabled_by_config": true,
+          "killed": true,
+          "max_per_min": 4,
+          "daily_cap": 200,
+          "used_this_minute": 0,
+          "used_today": 0,
+          "sent_total": 0,
+          "refused_total": 0,
+          "refused_disabled": 0,
+          "refused_killed": 0,
+          "refused_minute_rate": 0,
+          "refused_daily_cap": 0,
+          "last_refusal": null,
+          "audit": [
+            {
+              "at": 1796027510,
+              "info_hash": "0000000000000000000000000000000000000000",
+              "refused": null,
+              "action": "kill"
+            }
+          ],
+          "note": "已在运行时关闭公共宣告（立即生效，持久化需改配置）",
+          "caveat": "闸门只管「允不允许发」；不代表公网可发现，也不是 S3/S6 证据"
+        },
+        "announce_on": {
+          "sub": "announce-on",
+          "action": "on",
+          "enabled_by_config": true,
+          "killed": false,
+          "max_per_min": 4,
+          "daily_cap": 200,
+          "used_this_minute": 0,
+          "used_today": 0,
+          "sent_total": 0,
+          "refused_total": 0,
+          "refused_disabled": 0,
+          "refused_killed": 0,
+          "refused_minute_rate": 0,
+          "refused_daily_cap": 0,
+          "last_refusal": null,
+          "audit": [
+            {
+              "at": 1796027510,
+              "info_hash": "0000000000000000000000000000000000000000",
+              "refused": null,
+              "action": "kill"
+            },
+            {
+              "at": 1796027510,
+              "info_hash": "0000000000000000000000000000000000000000",
+              "refused": null,
+              "action": "revive"
+            }
+          ],
+          "note": "已恢复公共宣告（仍受每分钟/每日配额约束）",
+          "caveat": "闸门只管「允不允许发」；不代表公网可发现，也不是 S3/S6 证据"
+        },
+        "audit_counts": {
+          "total": 2,
+          "actions": 2,
+          "announces": 0,
+          "sent": 0,
+          "refused": 0
+        }
+      },
+      "duration_s": 1.2,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s4": {
+      "checks": {
+        "first_ok": true,
+        "replay_rejected": true,
+        "same_nonce_other_hash_rejected": true,
+        "outside_window_rejected": true,
+        "bad_version_rejected": true
+      },
+      "raw": {
+        "replay": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "e707ed4d-11ba-4bfc-a81b-c4cc870876d6",
+          "status": "REJECT_BAD_CHALLENGE"
+        },
+        "same_nonce_other_hash": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "6b93c8dc-753d-4aef-8e50-9d352e50b3da",
+          "status": "REJECT_BAD_CHALLENGE"
+        },
+        "outside_window": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "bc341904-7e96-42c3-87e4-d0b81a9d634d",
+          "status": "REJECT_BAD_CHALLENGE"
+        },
+        "bad_version": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "3b9cde0f-24ce-4d3a-b108-ebfeb9d41198",
+          "status": "REJECT_VERSION"
+        }
+      },
+      "duration_s": 0.57,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s5": {
+      "checks": {
+        "legal_probes_12_of_12": true,
+        "rss_under_200_mib": true,
+        "process_alive": true,
+        "recovers_after_flood": true,
+        "no_probe_timeout": true
+      },
+      "raw": {
+        "flood": {
+          "pps": 200,
+          "duration_s": 60,
+          "sources": 11,
+          "frames_target": 12000,
+          "sent_by_source": {
+            "127.0.0.20": 1090,
+            "127.0.0.1": 1091,
+            "127.0.0.11": 1091,
+            "127.0.0.12": 1091,
+            "127.0.0.13": 1091,
+            "127.0.0.14": 1091,
+            "127.0.0.15": 1091,
+            "127.0.0.16": 1091,
+            "127.0.0.17": 1091,
+            "127.0.0.18": 1091,
+            "127.0.0.19": 1091
+          },
+          "sent_total": 12000
+        },
+        "probes": [
+          {
+            "i": 0,
+            "at_s": 1.04,
+            "status": "OK",
+            "ms": 18
+          },
+          {
+            "i": 1,
+            "at_s": 6.05,
+            "status": "OK",
+            "ms": 13
+          },
+          {
+            "i": 2,
+            "at_s": 11.06,
+            "status": "OK",
+            "ms": 14
+          },
+          {
+            "i": 3,
+            "at_s": 16.02,
+            "status": "OK",
+            "ms": 15
+          },
+          {
+            "i": 4,
+            "at_s": 21.03,
+            "status": "OK",
+            "ms": 9
+          },
+          {
+            "i": 5,
+            "at_s": 26.04,
+            "status": "OK",
+            "ms": 13
+          },
+          {
+            "i": 6,
+            "at_s": 31.05,
+            "status": "OK",
+            "ms": 16
+          },
+          {
+            "i": 7,
+            "at_s": 36.06,
+            "status": "OK",
+            "ms": 12
+          },
+          {
+            "i": 8,
+            "at_s": 41.07,
+            "status": "OK",
+            "ms": 17
+          },
+          {
+            "i": 9,
+            "at_s": 46.02,
+            "status": "OK",
+            "ms": 13
+          },
+          {
+            "i": 10,
+            "at_s": 51.04,
+            "status": "OK",
+            "ms": 17
+          },
+          {
+            "i": 11,
+            "at_s": 56.05,
+            "status": "OK",
+            "ms": 17
+          }
+        ],
+        "rss_samples": [
+          {
+            "t": 0.014,
+            "rss_bytes": 20480000
+          },
+          {
+            "t": 1.023,
+            "rss_bytes": 20480000
+          },
+          {
+            "t": 2.027,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 3.031,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 4.046,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 5.061,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 6.072,
+            "rss_bytes": 21094400
+          },
+          {
+            "t": 7.079,
+            "rss_bytes": 21094400
+          },
+          {
+            "t": 8.084,
+            "rss_bytes": 21094400
+          },
+          {
+            "t": 9.093,
+            "rss_bytes": 21094400
+          },
+          {
+            "t": 10.097,
+            "rss_bytes": 21053440
+          },
+          {
+            "t": 11.1,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 12.114,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 13.129,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 14.133,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 15.145,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 16.146,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 17.151,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 18.166,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 19.181,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 20.184,
+            "rss_bytes": 21073920
+          },
+          {
+            "t": 21.198,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 22.211,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 23.223,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 24.224,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 25.237,
+            "rss_bytes": 21086208
+          },
+          {
+            "t": 26.251,
+            "rss_bytes": 21078016
+          },
+          {
+            "t": 27.264,
+            "rss_bytes": 21078016
+          },
+          {
+            "t": 28.279,
+            "rss_bytes": 21078016
+          },
+          {
+            "t": 29.28,
+            "rss_bytes": 21078016
+          },
+          {
+            "t": 30.281,
+            "rss_bytes": 21028864
+          },
+          {
+            "t": 31.295,
+            "rss_bytes": 21028864
+          },
+          {
+            "t": 32.299,
+            "rss_bytes": 21028864
+          },
+          {
+            "t": 33.3,
+            "rss_bytes": 21028864
+          },
+          {
+            "t": 34.304,
+            "rss_bytes": 21028864
+          },
+          {
+            "t": 35.32,
+            "rss_bytes": 21028864
+          },
+          {
+            "t": 36.334,
+            "rss_bytes": 21045248
+          },
+          {
+            "t": 37.338,
+            "rss_bytes": 21045248
+          },
+          {
+            "t": 38.339,
+            "rss_bytes": 21045248
+          },
+          {
+            "t": 39.354,
+            "rss_bytes": 21045248
+          },
+          {
+            "t": 40.369,
+            "rss_bytes": 21045248
+          },
+          {
+            "t": 41.38,
+            "rss_bytes": 21053440
+          },
+          {
+            "t": 42.384,
+            "rss_bytes": 21053440
+          },
+          {
+            "t": 43.4,
+            "rss_bytes": 21053440
+          },
+          {
+            "t": 44.417,
+            "rss_bytes": 21053440
+          },
+          {
+            "t": 45.42,
+            "rss_bytes": 21053440
+          },
+          {
+            "t": 46.433,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 47.449,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 48.463,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 49.475,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 50.489,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 51.503,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 52.519,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 53.522,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 54.522,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 55.526,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 56.531,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 57.538,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 58.541,
+            "rss_bytes": 21057536
+          },
+          {
+            "t": 59.557,
+            "rss_bytes": 21057536
+          }
+        ],
+        "peak_rss_mib": 20.12,
+        "legal_probes_ok": "12/12",
+        "after_flood": {
+          "status": "OK",
+          "ms": 12
+        },
+        "health_limits": {
+          "max_hot_seeds": 8,
+          "hot": 1,
+          "max_peers": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "peers"
+          },
+          "max_upload_bytes_per_sec": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "B/s"
+          },
+          "max_rss_mb": {
+            "enabled": true,
+            "limit": 200,
+            "current": 20,
+            "unit": "MiB"
+          },
+          "max_seeding_cpu_millipct": {
+            "enabled": false,
+            "limit": null,
+            "current": 7800,
+            "unit": "milli-percent",
+            "current_percent": 7.8
+          },
+          "sample_at_secs": 60
+        }
+      },
+      "duration_s": 60.66,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s6": {
+      "checks": {
+        "hot_seeds_rejected": true,
+        "idempotent_repeat_not_rejected": true,
+        "rss_rejected": true,
+        "cpu_rejected": true
+      },
+      "raw": {
+        "health_limits_rss": {
+          "max_hot_seeds": null,
+          "hot": 0,
+          "max_peers": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "peers"
+          },
+          "max_upload_bytes_per_sec": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "B/s"
+          },
+          "max_rss_mb": {
+            "enabled": true,
+            "limit": 1,
+            "current": 19,
+            "unit": "MiB"
+          },
+          "max_seeding_cpu_millipct": {
+            "enabled": false,
+            "limit": null,
+            "current": null,
+            "unit": "milli-percent",
+            "current_percent": null
+          },
+          "sample_at_secs": 0
+        },
+        "cpu_seen_before_wake": 6200,
+        "health_limits_cpu": {
+          "max_hot_seeds": null,
+          "hot": 0,
+          "max_peers": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "peers"
+          },
+          "max_upload_bytes_per_sec": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "B/s"
+          },
+          "max_rss_mb": {
+            "enabled": false,
+            "limit": null,
+            "current": 19,
+            "unit": "MiB"
+          },
+          "max_seeding_cpu_millipct": {
+            "enabled": true,
+            "limit": 1,
+            "current": 6200,
+            "unit": "milli-percent",
+            "limit_percent": 0.001,
+            "current_percent": 6.2
+          },
+          "sample_at_secs": 2
+        },
+        "not_forced": {
+          "max_peers": "需要真实 BT 对端连接数 ≥ 上限；回环手工握手未让引擎记到对端（reply 0 B，peers 保持 0）",
+          "max_upload_bytes_per_sec": "需要真实上传流量；单次 8 KiB 样本无法稳定造出速率"
+        }
+      },
+      "layers": {
+        "max_hot_seeds": {
+          "first": {
+            "v": 1,
+            "type": "WAKEUP_ACK",
+            "trace_id": "2b15017b-f11a-4c16-956b-0c35d9372261",
+            "status": "OK",
+            "magnet": "magnet:?xt=urn:btih:2fe212cd6c161571da1e3ce38e99bb8a309bdfc2&xs=http%3A%2F%2F127.0.0.1%3A62279%2Ftorrent%2F2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+            "torrent_url": "http://127.0.0.1:62279/torrent/2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+            "file_size": 8192,
+            "piece_size": 262144,
+            "ttl": 7200,
+            "bt_port": 62281
+          },
+          "second": {
+            "v": 1,
+            "type": "WAKEUP_ACK",
+            "trace_id": "134f46c6-e0c4-4c04-a220-5830eb65799d",
+            "status": "REJECT_RESOURCE_LIMIT",
+            "limit_name": "max_hot_seeds",
+            "limit": 1,
+            "current": 1,
+            "limit_unit": "entries"
+          },
+          "repeat_hot": {
+            "v": 1,
+            "type": "WAKEUP_ACK",
+            "trace_id": "b7aed309-c24b-4201-8d77-5e04d3a3b71f",
+            "status": "OK",
+            "magnet": "magnet:?xt=urn:btih:2fe212cd6c161571da1e3ce38e99bb8a309bdfc2&xs=http%3A%2F%2F127.0.0.1%3A62279%2Ftorrent%2F2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+            "torrent_url": "http://127.0.0.1:62279/torrent/2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+            "file_size": 8192,
+            "piece_size": 262144,
+            "ttl": 7200,
+            "bt_port": 62281
+          }
+        },
+        "max_rss_mb": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "a10a74b1-3803-46c0-bd08-befe9439028c",
+          "status": "REJECT_RESOURCE_LIMIT",
+          "limit_name": "max_rss_mb",
+          "limit": 1,
+          "current": 19,
+          "limit_unit": "MiB"
+        },
+        "cpu": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "a567d532-2ab5-4b98-bfbe-44a585853a1b",
+          "status": "REJECT_RESOURCE_LIMIT",
+          "limit_name": "max_seeding_cpu_millipct",
+          "limit": 1,
+          "current": 6200,
+          "limit_unit": "milli-percent"
+        }
+      },
+      "duration_s": 3.54,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s7": {
+      "checks": {
+        "three_paths_share_limiter": true,
+        "429_has_retry_after_ms": true,
+        "429_reason_rate_limited": true,
+        "health_not_limited": true,
+        "non_loopback_refused": true,
+        "refusal_is_explicit": true
+      },
+      "raw": {
+        "sequence": [
+          {
+            "path": "/cli",
+            "status": 200,
+            "body": {
+              "defaults": {
+                "shared_dirs_empty": true,
+                "rpc_secret_required": true
+              },
+              "env": {
+                "residual_pids": []
+              }
+            }
+          },
+          {
+            "path": "/jsonrpc",
+            "status": 429,
+            "body": {
+              "status": "rate_limited",
+              "reason": "rate_limited",
+              "retry_after_ms": 984,
+              "limit_per_sec": 1,
+              "remote_ip": "127.0.0.1"
+            }
+          },
+          {
+            "path": "/inject",
+            "status": 429,
+            "body": {
+              "status": "rate_limited",
+              "reason": "rate_limited",
+              "retry_after_ms": 969,
+              "limit_per_sec": 1,
+              "remote_ip": "127.0.0.1"
+            }
+          }
+        ],
+        "non_loopback_no_secret": {
+          "exit": 2,
+          "output": "[A] 配置拒绝启动: 非回环绑定必须配置 api.rpc_secret 才能启动\n"
+        }
+      },
+      "duration_s": 0.69,
+      "criteria_version": "g4-security-acceptance-v2"
+    },
+    "s8": {
+      "checks": {
+        "not_found_code": true,
+        "not_found_fields_4": true,
+        "publish_set_equals_declared": true,
+        "no_key_for_random_hash": true,
+        "log_lines_available": true,
+        "no_abs_paths_in_logs": true,
+        "no_sample_names_in_logs": true
+      },
+      "raw": {
+        "not_found": {
+          "v": 1,
+          "type": "WAKEUP_ACK",
+          "trace_id": "8a725d17-9b70-4b99-9505-aca81f33c10d",
+          "status": "REJECT_NOT_FOUND"
+        },
+        "published_keys_count": 4,
+        "entries_count": 2,
+        "declared_keys_total": 4,
+        "log_sample": {
+          "lines": 200,
+          "abs_path_hits": [],
+          "sample_name_hits": [],
+          "tail": [
+            "[A] 唤醒来源 127.0.0.2 已拉黑，拒绝（累计 218 次）",
+            "[A] 唤醒来源 127.0.0.2 已拉黑，拒绝（累计 219 次）",
+            "[A] 唤醒来源 127.0.0.2 已拉黑，拒绝（累计 220 次）",
+            "[B] UDP 监听 127.0.0.1:62453",
+            "[B] HTTP 监听 127.0.0.1:62452"
+          ]
+        },
+        "log_total_lines": 234
+      },
+      "duration_s": 1.21,
+      "criteria_version": "g4-security-acceptance-v2"
+    }
+  }
+}

@@ -872,11 +872,13 @@ G3 保持 `not_run`；证据只证明「我方标准 .torrent 可被零改造第
 | **G3** | M3 结束 | 兼容性矩阵全绿，NFR-04 达标 |
 | **G4** | M4 结束 | 安全测试全通过，公测 KPI 达标，法务评审通过 |
 
-> **G4 第一句的可判定版本**：判据已于 2026-11-30 预注册在
+> **G4 第一句的可判定版本**：判据在
 > [DOC-41 安全验收判据](SECURITY-ACCEPTANCE-2026-11-30.md) 与
 > [`tests/fixtures/security-acceptance.toml`](../../tests/fixtures/security-acceptance.toml)
-> （sha256 `5591ead3…`），按 §5 的五个攻击面展开成 S-1～S-8。
-> **当前不可宣布通过**：S-2 信誉未实现、S-1 黑名单只写不读、S-5 无洪泛 harness。
+> （v2，sha256 `a1ad7c18…`），按 §5 的五个攻击面展开成 S-1～S-8。
+> **已按该 sha 采样 3 轮（2026-11-30），结果见
+> [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)**：S-1/S-2/S-3/S-4/S-5/S-7/S-8 成立，
+> **S-6 五层只强制三层（`max_peers` / `max_upload_bytes_per_sec` 未强制），故仍不可宣布通过**。
 > 本文 §5 的期望值仍是需求描述，判定以 DOC-41 的观测项与重复次数为准。
 
 ## 7. 交付物

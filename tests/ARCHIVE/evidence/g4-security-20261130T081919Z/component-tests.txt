@@ -1,0 +1,21 @@
+# 组件级证据（S-3 窗口/日上限、S-7 限流表满）
+# 命令 1: CARGO_INCREMENTAL=0 cargo test --offline -p cr-dht public_gate
+# 命令 2: CARGO_INCREMENTAL=0 cargo test --offline -p coldrevived ratelimit
+# 时间: 2026-11-30T08:19:24Z
+
+== cr-dht public_gate ==
+test public_gate::tests::daily_cap_survives_minute_rollover ... ok
+test public_gate::tests::default_is_closed_and_says_why ... ok
+test public_gate::tests::audit_ring_is_bounded_and_keeps_the_tail ... ok
+test public_gate::tests::gate_actions_are_audited_and_never_look_like_announces ... ok
+test public_gate::tests::kill_switch_is_immediate_and_revive_needs_authorization ... ok
+test public_gate::tests::public_addr_classifier_refuses_to_call_private_things_public ... ok
+test public_gate::tests::minute_window_limits_and_rolls_over ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+
+== coldrevived ratelimit ==
+test ratelimit::tests::burst_is_allowed_then_rejected_with_retry_hint ... ok
+test ratelimit::tests::limits_are_per_ip ... ok
+test ratelimit::tests::tokens_refill_over_time ... ok
+test ratelimit::tests::ip_table_is_bounded ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 91 filtered out; finished in 0.00s

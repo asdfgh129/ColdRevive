@@ -1,0 +1,55 @@
+{
+  "checks": {
+    "three_paths_share_limiter": true,
+    "429_has_retry_after_ms": true,
+    "429_reason_rate_limited": true,
+    "health_not_limited": true,
+    "non_loopback_refused": true,
+    "refusal_is_explicit": true
+  },
+  "raw": {
+    "sequence": [
+      {
+        "path": "/cli",
+        "status": 200,
+        "body": {
+          "defaults": {
+            "shared_dirs_empty": true,
+            "rpc_secret_required": true
+          },
+          "env": {
+            "residual_pids": []
+          }
+        }
+      },
+      {
+        "path": "/jsonrpc",
+        "status": 429,
+        "body": {
+          "status": "rate_limited",
+          "reason": "rate_limited",
+          "retry_after_ms": 988,
+          "limit_per_sec": 1,
+          "remote_ip": "127.0.0.1"
+        }
+      },
+      {
+        "path": "/inject",
+        "status": 429,
+        "body": {
+          "status": "rate_limited",
+          "reason": "rate_limited",
+          "retry_after_ms": 985,
+          "limit_per_sec": 1,
+          "remote_ip": "127.0.0.1"
+        }
+      }
+    ],
+    "non_loopback_no_secret": {
+      "exit": 2,
+      "output": "[A] 配置拒绝启动: 非回环绑定必须配置 api.rpc_secret 才能启动\n"
+    }
+  },
+  "duration_s": 0.66,
+  "criteria_version": "g4-security-acceptance-v2"
+}

@@ -1,0 +1,62 @@
+{
+  "checks": {
+    "status_is_minimal_model": true,
+    "model_enabled": true,
+    "enforcement_off": true,
+    "peer_present": true,
+    "score_dropped_below_100": true,
+    "score_matches_model": true,
+    "persisted_to_disk": true,
+    "load_errors_zero": true
+  },
+  "raw": {
+    "before": {
+      "enabled": true,
+      "status": "minimal_model_v1",
+      "enforcement": false,
+      "peers": 0,
+      "events": 0,
+      "lowest_score": null,
+      "scored": [],
+      "load_errors": 0,
+      "save_error": null,
+      "model": {
+        "default": 100,
+        "halflife_secs": 604800,
+        "w_hash_mismatch": 40,
+        "w_source_conflict": 25,
+        "w_verified_transfer": -5
+      },
+      "note": "最小模型：可读分 + 7 天半衰期；不参与准入"
+    },
+    "after": {
+      "enabled": true,
+      "status": "minimal_model_v1",
+      "enforcement": false,
+      "peers": 1,
+      "events": 1,
+      "lowest_score": 60,
+      "scored": [
+        {
+          "peer": "127.0.0.1",
+          "score": 60,
+          "events": 1
+        }
+      ],
+      "load_errors": 0,
+      "save_error": null,
+      "model": {
+        "default": 100,
+        "halflife_secs": 604800,
+        "w_hash_mismatch": 40,
+        "w_source_conflict": 25,
+        "w_verified_transfer": -5
+      },
+      "note": "最小模型：可读分 + 7 天半衰期；不参与准入"
+    },
+    "score_expected": 60,
+    "reputation_file": "C:\\Users\\bemin\\WorkBuddy\\ColdRevive\\tests\\e2e\\g4\\reports\\.run-r3-1796027578\\s2\\B\\reputation-B.tsv"
+  },
+  "duration_s": 0.68,
+  "criteria_version": "g4-security-acceptance-v2"
+}

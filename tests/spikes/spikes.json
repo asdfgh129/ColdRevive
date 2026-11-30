@@ -3238,61 +3238,87 @@
     }
   },
   "g4_security_acceptance": {
-    "recorded_at": "2026-11-30T16:10:00+08:00",
+    "recorded_at": "2026-11-30T21:40:00+08:00",
     "gate_clause": "G4 第一句：安全测试全通过",
     "criteria_file": "tests/fixtures/security-acceptance.toml",
-    "criteria_version": "g4-security-acceptance-v1",
-    "criteria_sha256": "5591ead3d77f439c4aff25fd545667fdeece2d35006946531b9ea19d6d6699d6",
+    "criteria_version": "g4-security-acceptance-v2",
+    "criteria_sha256": "a1ad7c189586836ffb4c9c2d32cc74585076540253bc1c6933cdfdbb35880065",
     "criteria_doc": "docs/05-quality/SECURITY-ACCEPTANCE-2026-11-30.md",
-    "status": "preregistered",
-    "verdict": "not_run",
+    "status": "sampled",
+    "verdict": "partial",
     "evidence_valid_for_pass": false,
     "auto_pass": false,
     "repeats": 3,
     "criteria": {
       "S1": {
         "title": "伪造种子/哈希不符",
-        "state": "partial_blocked",
-        "blocked_by": "NodeState.blacklist 只写不读，唤醒路径不做黑名单裁决"
+        "state": "pass",
+        "result_note": "3/3 轮：HASH_MISMATCH + 拉黑 + 后续唤醒 sent=false；服务端 REJECT_BLACKLISTED 且状态机不推进"
       },
       "S2": {
         "title": "信誉扣分",
-        "state": "blocked_by_implementation",
-        "blocked_by": "cr-reputation 为骨架：score() 恒 None、enabled() 恒 false、REPUTATION_STATUS=not_implemented"
+        "state": "pass",
+        "result_note": "3/3 轮：minimal_model_v1，分 100→60，TSV 持久化，enforcement=false（不参与准入）"
       },
       "S3": {
         "title": "索引污染（公共宣告闸门配额）",
-        "state": "ready_component_level",
-        "boundary": "窗口/日上限只作组件级证据，非公网 e2e；不得写成「索引污染已防住」"
+        "state": "pass",
+        "result_note": "3/3 轮：未授权 announce-on 被拒、kill 立即生效、审计守恒、0 公网包；窗口/日上限为组件级",
+        "boundary": "窗口/日上限、S-7 表满只作组件级证据（component-tests.txt），非公网 e2e"
       },
       "S4": {
         "title": "唤醒重放",
-        "state": "partial",
-        "missing": "同 nonce 换 file_hash、时间窗外两条 e2e 用例"
+        "state": "pass",
+        "result_note": "3/3 轮：原样重放 / 换 hash 重算 challenge / 时间窗外 / 版本 2 全拒"
       },
       "S5": {
         "title": "唤醒洪泛（200pps×60s）",
-        "state": "needs_harness",
-        "missing": "daemon 洪泛 harness + 1 Hz RSS 采样流 + 合法流量探针"
+        "state": "pass",
+        "result_note": "3/3 轮：12000 帧/60 s/11 源，12/12 合法唤醒 OK，峰值 RSS 20.12 MiB",
+        "boundary": "回环洪泛（11 个回环源地址），不外推公网 DDoS"
       },
       "S6": {
         "title": "内存/带宽越限降级链",
-        "state": "partial",
-        "missing": "五个 limit 逐层 e2e；幂等与 unavailable 路径 e2e"
+        "state": "not_met",
+        "result_note": "五层只强制 max_hot_seeds / max_rss_mb / max_seeding_cpu_millipct 三层 + 幂等；max_peers 与 max_upload_bytes_per_sec 未强制",
+        "boundary": "补齐 max_peers / max_upload_bytes_per_sec 后须重跑 s6 并新开证据目录"
       },
       "S7": {
         "title": "控制面鉴权/TLS 降级",
-        "state": "partial",
-        "missing": "三路径共用限流器 e2e"
+        "state": "pass",
+        "result_note": "3/3 轮：三路径共用限流 429+retry_after_ms；非回环缺 secret 退出码 2；表满为组件级"
       },
       "S8": {
         "title": "隐私越界/存在性泄露",
-        "state": "partial",
-        "missing": "日志脱敏抽样脚本与发布计数断言"
+        "state": "pass",
+        "result_note": "3/3 轮：REJECT_NOT_FOUND 字段恰 4 个；发布集合与条目声明逐元素相等；日志 200 行无路径/文件名"
       }
     },
-    "overall_state": "不可宣布通过：S-2 未实现、S-1 黑名单不执行、S-5 无 harness",
+    "overall_state": "G4 第一句不可宣布通过：S-6 五层只强制三层；其余七条 3/3 轮成立",
     "gate_fields_touched": false,
-    "note": "判据预注册不等于通过；工具不得自动 pass；缺实现记 blocked，不得用「未观察到问题」替代；T0 21/21 是工程验收，不等于 G4 安全通过"
+    "note": "判据先锁 sha 再采样；工具只输出观测值，结论人工回填。「七条成立」不等于 G4 通过——S-6 未闭合即整句不成立。不改任何门禁机器字段（g2_claim / s6_status / evidence_valid_for_pass / auto_pass / runtime_verified / counts_toward_nfr02）。",
+    "clause_met": false,
+    "sampled_at": "2026-11-30T08:30:38Z",
+    "evidence_dir": "tests/ARCHIVE/evidence/g4-security-20261130T081919Z/",
+    "results_doc": "docs/05-quality/SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md",
+    "harness": {
+      "path": "tests/e2e/g4/security_accept.py",
+      "sha256": "0dc0e3e6422b8a87d32421e0fa67384768f43fa0963a25383ef31a6bb4fd784f"
+    },
+    "binary_sha256": "2e1dd800cbd49e2e1e6d8a8ce25c83bc34edc91de90ee8d496612df4221233f2",
+    "rounds": [
+      {
+        "round": 1,
+        "started_at": "2026-11-30T08:30:38Z"
+      },
+      {
+        "round": 2,
+        "started_at": "2026-11-30T08:31:48Z"
+      },
+      {
+        "round": 3,
+        "started_at": "2026-11-30T08:32:58Z"
+      }
+    ]
   }
 }

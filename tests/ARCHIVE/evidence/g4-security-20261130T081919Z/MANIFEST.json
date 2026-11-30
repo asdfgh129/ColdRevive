@@ -1,0 +1,140 @@
+{
+  "criteria_version": "g4-security-acceptance-v2",
+  "criteria_sha256": "a1ad7c189586836ffb4c9c2d32cc74585076540253bc1c6933cdfdbb35880065",
+  "harness": "tests/e2e/g4/security_accept.py",
+  "harness_sha256": "0dc0e3e6422b8a87d32421e0fa67384768f43fa0963a25383ef31a6bb4fd784f",
+  "binary": "target/debug/coldrevived.exe",
+  "binary_sha256": "2e1dd800cbd49e2e1e6d8a8ce25c83bc34edc91de90ee8d496612df4221233f2",
+  "rounds": 3,
+  "files": {
+    "component-tests.txt": {
+      "sha256": "b949f769914f63352239560dcbefeb424951f4807a682a8fba3cc4fe16b5bef7",
+      "bytes": 1260
+    },
+    "regression-workspace-20261130.log": {
+      "sha256": "009cd6497259e08d34ba9518eec98c9f87fb6de7d1eec99ed4e735410e36bc73",
+      "bytes": 49884
+    },
+    "report-round1.json": {
+      "sha256": "7d7ca0757f23ce3f90be3e12ed9de54f47bd2550ff80dd3938a58146ae6b6845",
+      "bytes": 26925
+    },
+    "report-round2.json": {
+      "sha256": "40a43aec4c07e63e3982866b619f17cc1063826c4d5c2d2d26f6156564d30ed7",
+      "bytes": 26919
+    },
+    "report-round3.json": {
+      "sha256": "b687b0139cc4a276f558e5d26a889c4e4a5b040d9181d6bfab274f5974a67239",
+      "bytes": 26927
+    },
+    "RUN-STATEMENT.md": {
+      "sha256": "5405cd323582041ef4afb5e57130cdee48f17aed81f68c924c8506b704c60116",
+      "bytes": 7324
+    },
+    "s1-round1.json": {
+      "sha256": "2e57f156dccbccb6d21ec7e1cde8cdfbe12bcba164e41b452d5ed511513424bc",
+      "bytes": 2087
+    },
+    "s1-round2.json": {
+      "sha256": "748bd10ced392aebf18d75cde9a03978c19d07298c26cb69362b90481f696f78",
+      "bytes": 2086
+    },
+    "s1-round3.json": {
+      "sha256": "b4b4ba7a753926df4295e6ecdf06606ed594c12e594925e802b31de25f0f0846",
+      "bytes": 2087
+    },
+    "s2-round1.json": {
+      "sha256": "597e52ec56029acb3e9f7e6eb49c4e0792bf9dc7103efb0e63519497828109f7",
+      "bytes": 1684
+    },
+    "s2-round2.json": {
+      "sha256": "0eea2d6b23b7682c337712feb1ec81a5db7e7455673d2d1191ddccee74c6e1a8",
+      "bytes": 1685
+    },
+    "s2-round3.json": {
+      "sha256": "ed886322f98991037278a11f12ba401fe7b352863e8d93e8125773b08f95fe93",
+      "bytes": 1685
+    },
+    "s3-round1.json": {
+      "sha256": "664888138005e618dc4972051a8fb23f948f67b3b9e4cead7abc5861a4c60cac",
+      "bytes": 4269
+    },
+    "s3-round2.json": {
+      "sha256": "8915f09c16b0dcf148e272140eab7214430de136a3efee755616d376e5cbd15a",
+      "bytes": 4269
+    },
+    "s3-round3.json": {
+      "sha256": "7a50a2e5921424aa6f4188a1d502b75a670ff27671d63e3d5ae60e40fb4577af",
+      "bytes": 4270
+    },
+    "s4-round1.json": {
+      "sha256": "675772fd928a8049edd8a57a50723d5d55c9a1e6fb7ba5c95aaa9fcbb442e663",
+      "bytes": 980
+    },
+    "s4-round2.json": {
+      "sha256": "652ba8247e0d19b86893da15646a5058f081c528814ead46544e8cea00c4ba50",
+      "bytes": 980
+    },
+    "s4-round3.json": {
+      "sha256": "acfcfa03c36e46cb29955287add115cde9d85129c82de238d468a93d2e55834d",
+      "bytes": 979
+    },
+    "s5-round1.json": {
+      "sha256": "fa3d57380aa5206ef5fc86d7e9c26e50521ba308894d7b12906d20f02014ff3e",
+      "bytes": 7198
+    },
+    "s5-round2.json": {
+      "sha256": "fcf59620353289f8b41ba088c1f0e86553dfe340b55ca3119f2abed88fda2d1d",
+      "bytes": 7196
+    },
+    "s5-round3.json": {
+      "sha256": "688171808950e0f9dfa44636f0823179344a8aeca4fe38950bf7dd14adad07a5",
+      "bytes": 7203
+    },
+    "s6-round1.json": {
+      "sha256": "14575dc460e10962c8cd79229362e9b72fe85548dbe663c32271bd846311e003",
+      "bytes": 4008
+    },
+    "s6-round2.json": {
+      "sha256": "13da44be2563e2bfefd0ba06c602eeaad064b413c00be0d966f40c47c002ecff",
+      "bytes": 4004
+    },
+    "s6-round3.json": {
+      "sha256": "a577713bce263f7b4154e6cd6c3d8e961cbf2648c97b8c2c66e9e943ed4fb87b",
+      "bytes": 4004
+    },
+    "s7-round1.json": {
+      "sha256": "29122944a36aac3a2d3220082086048d7be59bf4e63cddac1f0c048ea65571e7",
+      "bytes": 1355
+    },
+    "s7-round2.json": {
+      "sha256": "f1073a34b324ff2cebae551c244b86747bb8ef585fc7813b1bbee38603b0b74e",
+      "bytes": 1355
+    },
+    "s7-round3.json": {
+      "sha256": "aeff23cdedf0078520ff8d497dc51f8a8a53734c15ab205dfdfbcc220fb6b890",
+      "bytes": 1355
+    },
+    "s8-round1.json": {
+      "sha256": "043a130f8ff19e0e17810f97fa931bba84ac06cc9ac82c54e22ea487aec9dc1e",
+      "bytes": 1102
+    },
+    "s8-round2.json": {
+      "sha256": "7cdab24e1088a5a10192264ed51abfbac0f6fc9e8c0a342eefe104de8e8ce3f5",
+      "bytes": 1102
+    },
+    "s8-round3.json": {
+      "sha256": "158ccb18469f76149279468f4b2bb83786a148386e5eb4decb8c92573953b53e",
+      "bytes": 1102
+    }
+  },
+  "regression": {
+    "command": "CARGO_INCREMENTAL=0 cargo test --workspace --offline -- --test-threads=1",
+    "passed": 597,
+    "failed": 0,
+    "ignored": 3,
+    "log": "regression-workspace-20261130.log",
+    "note": "含本轮新增单测（cr-wake 4、cr-reputation 7、coldrevived 黑名单 2 + logredact 1）"
+  },
+  "run_note": "报告已用最终 harness (0dc0e3e6…) 与最终二进制 (2e1dd800…) 重跑，覆盖当日 16:19 的第一版（其二进制 8332587… 与最终版的差异仅为一处 #[cfg(test)] 断言，无行为差异）。第一版数据不入库，避免同一目录两个 sha。"
+}

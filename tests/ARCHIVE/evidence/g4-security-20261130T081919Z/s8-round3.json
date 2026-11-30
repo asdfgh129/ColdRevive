@@ -1,0 +1,37 @@
+{
+  "checks": {
+    "not_found_code": true,
+    "not_found_fields_4": true,
+    "publish_set_equals_declared": true,
+    "no_key_for_random_hash": true,
+    "log_lines_available": true,
+    "no_abs_paths_in_logs": true,
+    "no_sample_names_in_logs": true
+  },
+  "raw": {
+    "not_found": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "71d66dc6-0649-4443-872f-a7972c949e4f",
+      "status": "REJECT_NOT_FOUND"
+    },
+    "published_keys_count": 4,
+    "entries_count": 2,
+    "declared_keys_total": 4,
+    "log_sample": {
+      "lines": 200,
+      "abs_path_hits": [],
+      "sample_name_hits": [],
+      "tail": [
+        "[A] 唤醒来源 127.0.0.2 已拉黑，拒绝（累计 218 次）",
+        "[A] 唤醒来源 127.0.0.2 已拉黑，拒绝（累计 219 次）",
+        "[A] 唤醒来源 127.0.0.2 已拉黑，拒绝（累计 220 次）",
+        "[B] UDP 监听 127.0.0.1:57888",
+        "[B] HTTP 监听 127.0.0.1:57887"
+      ]
+    },
+    "log_total_lines": 234
+  },
+  "duration_s": 1.25,
+  "criteria_version": "g4-security-acceptance-v2"
+}

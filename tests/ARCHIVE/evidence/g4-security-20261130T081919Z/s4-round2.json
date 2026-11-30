@@ -1,0 +1,37 @@
+{
+  "checks": {
+    "first_ok": true,
+    "replay_rejected": true,
+    "same_nonce_other_hash_rejected": true,
+    "outside_window_rejected": true,
+    "bad_version_rejected": true
+  },
+  "raw": {
+    "replay": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "e707ed4d-11ba-4bfc-a81b-c4cc870876d6",
+      "status": "REJECT_BAD_CHALLENGE"
+    },
+    "same_nonce_other_hash": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "6b93c8dc-753d-4aef-8e50-9d352e50b3da",
+      "status": "REJECT_BAD_CHALLENGE"
+    },
+    "outside_window": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "bc341904-7e96-42c3-87e4-d0b81a9d634d",
+      "status": "REJECT_BAD_CHALLENGE"
+    },
+    "bad_version": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "3b9cde0f-24ce-4d3a-b108-ebfeb9d41198",
+      "status": "REJECT_VERSION"
+    }
+  },
+  "duration_s": 0.57,
+  "criteria_version": "g4-security-acceptance-v2"
+}

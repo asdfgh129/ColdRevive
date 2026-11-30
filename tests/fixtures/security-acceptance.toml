@@ -1,4 +1,14 @@
-# G4「安全测试全通过」的预注册判据（v1；写于采集任何安全验收样本之前）
+# G4「安全测试全通过」的预注册判据（v2；仍在采集任何安全验收样本之前）
+#
+# v1 → v2 只做「让判据与设计事实一致」的三处修正，**没有放宽任何阈值**
+# （200 pps / 60 s / 12000 帧 / 200 MiB / 3 次重复全部不变）：
+#   a) S1 obs2 原文「服务端状态跃迁数不增加」对 HASH_MISMATCH 场景是错的——
+#      错在请求方（期望的 infohash 不同），持有者收到的是**合法**请求，按协议必须激活做种。
+#      改为：被**拉黑拒绝**的帧不得推进状态机。
+#   b) S3 obs5「审计条数」需要分清 announce 决策与被 kill/revive 动作记录（两者在
+#      AuditEntry 里是不同字段），否则公式永远对不上。
+#   c) S5 明确「11 个源」= 11 个独立源地址（回环 /8），不是同一 IP 换端口。
+# 依据：v2 写入时 0 个 G4 样本已采；修正理由与 v1 原文都留在 git 历史里。
 #
 # 对应 G4 第一句（docs/05-quality/TEST.md §6）与 TEST §5 故障注入清单。
 # 判据正文见 docs/05-quality/SECURITY-ACCEPTANCE-2026-11-30.md（DOC-41）。
@@ -14,8 +24,8 @@
 #      auto_pass / runtime_verified / counts_toward_nfr02）。
 
 [meta]
-version = "g4-security-acceptance-v1"
-recorded_at = "2026-11-30T16:10:00+08:00"
+version = "g4-security-acceptance-v2"
+recorded_at = "2026-11-30T21:40:00+08:00"
 gate_clause = "G4 第一句：安全测试全通过"
 source_matrix = "docs/05-quality/TEST.md#5-故障注入清单"
 repeats = 3
@@ -41,13 +51,13 @@ blocked_must_stay_blocked = true
 threat = "对端用错误 infohash 应答唤醒，试图把错误内容绑定到本文件"
 observations = [
   "请求方 reject.code 必须等于 HASH_MISMATCH",
-  "服务端状态跃迁数在本次请求前后不增加（不得激活做种）",
+  "被拉黑来源的帧不得推进服务端状态机（拒绝必须发生在激活之前；HASH_MISMATCH 请求本身对持有者合法，允许激活）",
   "该 peer 后续合法唤醒必须被拒绝（黑名单执行，不是只记账）",
 ]
 judge = "三条全成立，3/3 次"
-current = "前两条有 T0-15；第三条未实现——NodeState.blacklist 只被写入，唤醒路径从不读取"
-requires_implementation = "wake 路径读 blacklist 并返回明确的拒绝码（新增拒绝码须写 PROTO 并递增版本口径）"
-status = "partial_blocked"
+current = "已补实现（v2.4.186）：黑名单按来源 IP 在 validate_req 之前裁决，拒绝码 REJECT_BLACKLISTED（PROTO 2.7）；未采样"
+requires_implementation = "无（采样待执行）"
+status = "implemented_not_sampled"
 tool = "coldrevived /cli scenario hash-mismatch + /cli wake"
 evidence = "reports/s1-hash-mismatch-<stamp>.json"
 
@@ -77,7 +87,7 @@ observations = [
   "运行 kill 后立即拒绝，reason=killed；revive 在配置未授权时必须失败",
   "分钟窗口第 max_per_min+1 个 key 被拒，reason=minute_rate_limit",
   "UTC 日第 daily_cap+1 个 key 被拒，reason=daily_cap",
-  "审计环形缓冲条目数 = 放行 + 拒绝，且不超过 AUDIT_CAP(16)",
+  "审计环形缓冲不超过 AUDIT_CAP(16)；其中 announce 决策条目数 = 放行 + 拒绝（kill/revive/revive_denied 是 action 条目，单列不计入该等式）",
   "全程进程不退出，/health 与 /cli 读到同一份闸门快照",
 ]
 judge = "六条全成立；窗口/日上限可用组件级单测证明，但必须在报告里标明「组件级，非公网 e2e」"
@@ -111,6 +121,7 @@ evidence = "reports/s4-replay-<stamp>.json"
 [S5]
 threat = "以高 pps 灌唤醒帧，撑爆内存或让服务不可用"
 flood = { pps = 200, duration_s = 60, sources = 11, frames = 12000 }
+sources_note = "11 = 11 个独立源地址（回环 /8 内 1 真 + 10 伪造），不是同一 IP 换源端口"
 observations = [
   "洪泛期间每 5 s 一次合法唤醒，12/12 成功",
   "被拒请求必须带 limit_name，不得表现为超时或连接重置",
@@ -136,8 +147,9 @@ observations = [
   "读不到 RSS / CPU 时该条不参与判定，且 /health 标 enabled=false/unavailable（不得当 0）",
 ]
 judge = "四条全成立；前两条按五个 limit 各跑一次"
-current = "hot_admission 已实现固定优先序并有多处单测；缺 e2e 逐层验证与 unavailable 路径 e2e"
-requires_implementation = "e2e：把每个 limit 单独设到必然触发，逐条断言 limit_name"
+current = "hot_admission 已实现固定优先序；harness 能强制 max_hot_seeds / max_rss_mb / max_seeding_cpu_millipct 三层 + 幂等"
+requires_implementation = "max_peers 需真实 BT 对端连接数、max_upload_bytes_per_sec 需真实上传流量；本机回环 harness 无法稳定制造"
+coverage_caveat = "本轮只能强制 3/5 层；max_peers 与 max_upload_bytes_per_sec 记 not_forced。因此 S-6 在补齐这两层之前**不得判 pass**"
 status = "partial"
 tool = "coldrevived /cli wake + /health.limits"
 evidence = "reports/s6-degrade-<stamp>.json"

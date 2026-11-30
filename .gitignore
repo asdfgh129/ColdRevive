@@ -120,3 +120,7 @@ dist/results*.zip
 # 只把脱敏后的定稿与作废报告逐字节归档到 tests/ARCHIVE/evidence/）
 tests/e2e/nfr04-public/report*.json
 tests/e2e/w67-punched-bt/report*.json
+
+# G4 安全验收运行产物（原始报告进 tests/ARCHIVE/evidence，本地不重复入库）
+tests/e2e/g4/reports/
+tests/e2e/g4/reports/.run*/

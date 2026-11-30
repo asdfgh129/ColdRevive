@@ -1,0 +1,136 @@
+{
+  "checks": {
+    "hot_seeds_rejected": true,
+    "idempotent_repeat_not_rejected": true,
+    "rss_rejected": true,
+    "cpu_rejected": true
+  },
+  "raw": {
+    "health_limits_rss": {
+      "max_hot_seeds": null,
+      "hot": 0,
+      "max_peers": {
+        "enabled": false,
+        "limit": null,
+        "current": 0,
+        "unit": "peers"
+      },
+      "max_upload_bytes_per_sec": {
+        "enabled": false,
+        "limit": null,
+        "current": 0,
+        "unit": "B/s"
+      },
+      "max_rss_mb": {
+        "enabled": true,
+        "limit": 1,
+        "current": 19,
+        "unit": "MiB"
+      },
+      "max_seeding_cpu_millipct": {
+        "enabled": false,
+        "limit": null,
+        "current": null,
+        "unit": "milli-percent",
+        "current_percent": null
+      },
+      "sample_at_secs": 0
+    },
+    "cpu_seen_before_wake": 6200,
+    "health_limits_cpu": {
+      "max_hot_seeds": null,
+      "hot": 0,
+      "max_peers": {
+        "enabled": false,
+        "limit": null,
+        "current": 0,
+        "unit": "peers"
+      },
+      "max_upload_bytes_per_sec": {
+        "enabled": false,
+        "limit": null,
+        "current": 0,
+        "unit": "B/s"
+      },
+      "max_rss_mb": {
+        "enabled": false,
+        "limit": null,
+        "current": 19,
+        "unit": "MiB"
+      },
+      "max_seeding_cpu_millipct": {
+        "enabled": true,
+        "limit": 1,
+        "current": 6200,
+        "unit": "milli-percent",
+        "limit_percent": 0.001,
+        "current_percent": 6.2
+      },
+      "sample_at_secs": 2
+    },
+    "not_forced": {
+      "max_peers": "需要真实 BT 对端连接数 ≥ 上限；回环手工握手未让引擎记到对端（reply 0 B，peers 保持 0）",
+      "max_upload_bytes_per_sec": "需要真实上传流量；单次 8 KiB 样本无法稳定造出速率"
+    }
+  },
+  "layers": {
+    "max_hot_seeds": {
+      "first": {
+        "v": 1,
+        "type": "WAKEUP_ACK",
+        "trace_id": "2b15017b-f11a-4c16-956b-0c35d9372261",
+        "status": "OK",
+        "magnet": "magnet:?xt=urn:btih:2fe212cd6c161571da1e3ce38e99bb8a309bdfc2&xs=http%3A%2F%2F127.0.0.1%3A62279%2Ftorrent%2F2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+        "torrent_url": "http://127.0.0.1:62279/torrent/2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+        "file_size": 8192,
+        "piece_size": 262144,
+        "ttl": 7200,
+        "bt_port": 62281
+      },
+      "second": {
+        "v": 1,
+        "type": "WAKEUP_ACK",
+        "trace_id": "134f46c6-e0c4-4c04-a220-5830eb65799d",
+        "status": "REJECT_RESOURCE_LIMIT",
+        "limit_name": "max_hot_seeds",
+        "limit": 1,
+        "current": 1,
+        "limit_unit": "entries"
+      },
+      "repeat_hot": {
+        "v": 1,
+        "type": "WAKEUP_ACK",
+        "trace_id": "b7aed309-c24b-4201-8d77-5e04d3a3b71f",
+        "status": "OK",
+        "magnet": "magnet:?xt=urn:btih:2fe212cd6c161571da1e3ce38e99bb8a309bdfc2&xs=http%3A%2F%2F127.0.0.1%3A62279%2Ftorrent%2F2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+        "torrent_url": "http://127.0.0.1:62279/torrent/2fe212cd6c161571da1e3ce38e99bb8a309bdfc2",
+        "file_size": 8192,
+        "piece_size": 262144,
+        "ttl": 7200,
+        "bt_port": 62281
+      }
+    },
+    "max_rss_mb": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "a10a74b1-3803-46c0-bd08-befe9439028c",
+      "status": "REJECT_RESOURCE_LIMIT",
+      "limit_name": "max_rss_mb",
+      "limit": 1,
+      "current": 19,
+      "limit_unit": "MiB"
+    },
+    "cpu": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "a567d532-2ab5-4b98-bfbe-44a585853a1b",
+      "status": "REJECT_RESOURCE_LIMIT",
+      "limit_name": "max_seeding_cpu_millipct",
+      "limit": 1,
+      "current": 6200,
+      "limit_unit": "milli-percent"
+    }
+  },
+  "duration_s": 3.54,
+  "criteria_version": "g4-security-acceptance-v2"
+}

@@ -11,7 +11,8 @@ use cr_hash::sha256_hex;
 use cr_kad::{detect_language, dual_track_frame_keys, expand_keywords, find_frame, kad_id_128,
              keyword_key, publish_keys, socket_addr, udp_roundtrip, dht_id_160, MAX_KEYWORD_KEYS};
 use cr_store::FileEntry;
-use cr_wake::{ack_infohash, ack_is_ok, build_req, challenge, has_exact_fields, REQ_FIELDS};
+use cr_wake::{ack_infohash, ack_is_ok, build_req, challenge, has_exact_fields, REQ_FIELDS,
+              HASH_MISMATCH, REJECT_BLACKLISTED};
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -107,6 +108,62 @@ fn dht_gate_cmd(state: &Shared, args: &[String]) -> Json {
     ])
 }
 
+/// `/cli security [clear]`：黑名单与信誉的只读快照；`clear` 清空黑名单并留日志。
+///
+/// 为什么需要这个命令：S-1 的判据是「该 peer 后续唤醒被拒」，验收与运维都需要一个
+/// **不依赖日志格式**的读取点；`/health` 只给计数与前 8 名对端。
+fn security_cmd(state: &Shared, sub: &str) -> Json {
+    if sub == "clear" {
+        let mut st = state.lock().unwrap();
+        let n = st.blacklist.len();
+        st.blacklist.clear();
+        drop(st);
+        println!("[security] 黑名单已清空 {} 条（运维动作，rejects 计数保留）", n);
+        return Json::obj(vec![
+            ("cleared", Json::n(n as f64)),
+            ("blacklist_peers", Json::n(0.0)),
+        ]);
+    }
+    let st = state.lock().unwrap();
+    let now = unix_ts();
+    let mut ips: Vec<String> = st.blacklist.iter().cloned().collect();
+    ips.sort();
+    let scored: Vec<Json> = st.reputation.snapshot(now, 32).into_iter()
+        .map(|(p, s, n)| Json::obj(vec![
+            ("peer", Json::s(&p)), ("score", Json::n(s)), ("events", Json::n(n as f64))]))
+        .collect();
+    Json::obj(vec![
+        ("blacklist", Json::obj(vec![
+            ("peers", Json::n(ips.len() as f64)),
+            ("rejects", Json::n(st.blacklist_rejects as f64)),
+            ("reject_code", Json::s(REJECT_BLACKLISTED)),
+            ("list", Json::arr(ips.iter().map(|s| Json::s(s)).collect())),
+            // 口径限制：黑名单按 **IP** 记，同一 NAT 后的两个对端无法区分。
+            ("key", Json::s("peer_ip")),
+        ])),
+        ("reputation", Json::obj(vec![
+            ("status", Json::s(st.reputation.status())),
+            ("enforcement", Json::b(cr_api::reputation::ENFORCEMENT)),
+            ("peers", Json::n(st.reputation.peers() as f64)),
+            ("events", Json::n(st.reputation.total() as f64)),
+            ("scored", Json::arr(scored)),
+        ])),
+    ])
+}
+
+/// PROTO §3.3：ACK 的 magnet infohash 与请求不一致 = 对端用错误内容应答。
+/// 动作是「拉黑 + 信誉扣分」，两件必须一起做：
+/// - 只有拉黑没有扣分，等于没有代价（S-2）；
+/// - 只有扣分没有拉黑，下一次照样去问它（S-1）。
+fn note_hash_mismatch(state: &Shared, peer_ip: &str) {
+    if peer_ip.is_empty() {
+        return;
+    }
+    let mut st = state.lock().unwrap();
+    st.blacklist.insert(peer_ip.to_string());
+    st.reputation.observe(peer_ip, cr_api::reputation::EvidenceKind::HashMismatch, unix_ts());
+}
+
 fn peer_wake(cfg: &Config) -> Result<SocketAddr, String> {
     socket_addr(cfg.peer_host(), cfg.peer()?.wake_udp_port)
 }
@@ -175,6 +232,8 @@ pub fn dispatch(state: &Shared, req: &Json) -> Json {
         // DOC-35 决定 3：公共 DHT 宣告闸门。默认关闭；这里提供运行时的读取与开关，
         // 关闭动作立即生效并留痕。
         "dht" => dht_gate_cmd(state, &args),
+        // S-1 / S-2 的只读面：黑名单与信誉。清空是运维动作，必须显式 `clear`。
+        "security" => security_cmd(state, &arg(&args, 0)),
         other => Json::obj(vec![("error", Json::s(format!("未知命令 {}", other)))]),
     };
     result
@@ -236,6 +295,21 @@ fn inspect(state: &Shared, cfg: &Config, sub: &str, hash: &str) -> Json {
                 ("schema_version", Json::n(st.index.loaded_schema as f64)),
                 ("entries", Json::arr(all.into_iter().map(|(_, j)| j).collect())),
             ])
+        }
+        // 逐条目的**已发布 key 集合**。S-8 要判「发布集合 == 条目声明集合」，
+        // 只有总数（`inspect kad`）无法区分「多了一个 phantom key」和「关键词 key 跨文件去重」。
+        "keys" => {
+            let mut rows: Vec<Json> = Vec::new();
+            for e in st.index.entries.values() {
+                if !e.kad_published { continue; }
+                rows.push(Json::obj(vec![
+                    ("file_hash", Json::s(&e.file_hash)),
+                    ("keys", Json::arr(e.published_keys.iter().map(|k| Json::s(k)).collect())),
+                ]));
+            }
+            rows.sort_by(|a, b| a.get("file_hash").and_then(Json::as_str)
+                .cmp(&b.get("file_hash").and_then(Json::as_str)));
+            Json::obj(vec![("keys", Json::arr(rows))])
         }
         "kad" => {
             let keys = st.index.all_published_keys();
@@ -393,6 +467,17 @@ fn find(state: &Shared, cfg: &Config, keyword: &str) -> Json {
 }
 
 fn wake(state: &Shared, cfg: &Config, sub: &str, file_hash: &str, infohash: &str) -> Json {
+    // S-1 请求方侧：对已拉黑的对端**不发包**，并返回明确拒绝码。
+    // 不能表现为超时：超时在报告里会被读成网络问题，而不是「我们自己拒绝的」。
+    let peer_ip = peer_wake(cfg).map(|a| a.ip().to_string()).unwrap_or_default();
+    if !peer_ip.is_empty() && state.lock().unwrap().blacklist.contains(&peer_ip) {
+        return Json::obj(vec![
+            ("status", Json::s(REJECT_BLACKLISTED)),
+            ("error", Json::s(format!("对端 {} 在本地黑名单，未发包", peer_ip))),
+            ("peer", Json::s(&peer_ip)),
+            ("sent", Json::b(false)),
+        ]);
+    }
     let req = build_req(NODE_SECRET, file_hash, infohash);
     let nonce = req.get("nonce").and_then(Json::as_str).unwrap_or("").to_string();
     let fresh = state.lock().unwrap().nonces.insert(nonce.clone());
@@ -402,6 +487,20 @@ fn wake(state: &Shared, cfg: &Config, sub: &str, file_hash: &str, infohash: &str
     };
     let status_ok = ack.get("status").and_then(Json::as_str) == Some("OK");
     if status_ok {
+        // PROTO §3.3 的请求方义务：magnet 里的 InfoHash 必须与请求一致。
+        // 不一致时立刻扣分 + 拉黑，并且**不**把这次 ACK 记成 last_ack（它不是证据）。
+        let got = ack_infohash(&ack).unwrap_or_default();
+        if !infohash.is_empty() && !got.is_empty() && got != infohash {
+            note_hash_mismatch(state, &peer_ip);
+            return Json::obj(vec![
+                ("status", Json::s(HASH_MISMATCH)),
+                ("expected_infohash", Json::s(infohash)),
+                ("got_infohash", Json::s(&got)),
+                ("peer", Json::s(&peer_ip)),
+                ("blacklisted", Json::b(true)),
+                ("ack_recorded", Json::b(false)),
+            ]);
+        }
         let mut st = state.lock().unwrap();
         st.last_ack = Some(ack.clone());
         st.last_file_hash = Some(file_hash.to_string());
@@ -1043,26 +1142,79 @@ fn scenario_not_whitelisted(state: &Shared, cfg: &Config) -> Json {
     ]))])
 }
 
+/// 持有者（A）某个条目的真实状态跃迁条数。用于 S-1「不得激活做种」的证据：
+/// 只看本地布尔不足以证明对面没动，必须问对面的状态机。
+fn holder_transitions(cfg: &Config, file_hash: &str) -> usize {
+    let query = Json::obj(vec![
+        ("node", Json::s("A")), ("command", Json::s("inspect")),
+        ("args", Json::arr(vec![Json::s("state"), Json::s(file_hash)])),
+    ]);
+    http_post_json(&holder_http_cli(cfg), &query).ok()
+        .and_then(|j| j.get("state").and_then(|s| s.get("transitions"))
+            .and_then(Json::as_arr).map(|a| a.len()))
+        .unwrap_or(0)
+}
+
+fn reputation_score(state: &Shared, peer: &str) -> Option<f64> {
+    state.lock().unwrap().reputation.score(peer, unix_ts())
+}
+
+/// S-1 的三条观测一次测完：`HASH_MISMATCH` + 无状态跃迁 + 后续合法唤醒被拒。
+///
+/// 第三条分两层，缺一层都不算「拉黑生效」：
+/// - **请求方**：`/cli wake` 在发包前查黑名单，返回 `REJECT_BLACKLISTED` 且 `sent=false`；
+/// - **服务端**：由 harness 用 `/inject blacklist-add` 让 A 拉黑 B，再发合法帧，
+///   必须收到 A 的 `REJECT_BLACKLISTED`（本函数不制造这一层，避免自测自己）。
+///
+/// 收尾清空黑名单是为了不污染后续用例；**信誉事件保留**，否则 S-2 读不到扣分。
 fn scenario_hash_mismatch(state: &Shared, cfg: &Config, file_hash: &str) -> Json {
     let wrong = "0000000000000000000000000000000000000000";
+    let peer_ip = peer_wake(cfg).map(|a| a.ip().to_string()).unwrap_or_default();
+    let transitions_before = holder_transitions(cfg, file_hash);
     let req = build_req(NODE_SECRET, file_hash, wrong);
-    let (code, blacklisted) = match send_wake(state, cfg, &req, 1200) {
+    let (code, score_before, score_after) = match send_wake(state, cfg, &req, 1200) {
         Ok((ack, _)) => {
             let got = ack_infohash(&ack).unwrap_or_default();
             if got != wrong {
-                let mut st = state.lock().unwrap();
-                st.blacklist.insert(cfg.peer_id());
-                ("HASH_MISMATCH".to_string(), st.blacklist.contains(&cfg.peer_id()))
-            } else { (String::new(), false) }
+                let before = reputation_score(state, &peer_ip);
+                note_hash_mismatch(state, &peer_ip);
+                (HASH_MISMATCH.to_string(), before, reputation_score(state, &peer_ip))
+            } else {
+                (String::new(), None, None)
+            }
         }
-        Err(_) => (String::new(), false),
+        Err(_) => (String::new(), None, None),
     };
-    // 故障注入是隔离实验：清理拉黑，避免影响后续真实链路用例
+    let transitions_after = holder_transitions(cfg, file_hash);
+    let blacklisted = state.lock().unwrap().blacklist.contains(&peer_ip);
+
+    let real_infohash = state.lock().unwrap().index.get(file_hash)
+        .map(|e| e.infohash.clone()).unwrap_or_default();
+    let followup = wake(state, cfg, "raw", file_hash, &real_infohash);
+    let followup_status = followup.get("status").and_then(Json::as_str).unwrap_or("").to_string();
+    let followup_sent = followup.get("sent").and_then(Json::as_bool).unwrap_or(true);
+
+    // 故障注入是隔离实验：清理拉黑，避免影响后续真实链路用例（信誉事件不清）。
     state.lock().unwrap().blacklist.clear();
-    Json::obj(vec![("reject", Json::obj(vec![
-        ("code", Json::s(&code)),
-        ("blacklisted", Json::b(blacklisted)),
-    ]))])
+    Json::obj(vec![
+        ("reject", Json::obj(vec![
+            ("code", Json::s(&code)),
+            ("blacklisted", Json::b(blacklisted)),
+            ("peer", Json::s(&peer_ip)),
+            ("duplicate_activation", Json::b(transitions_after > transitions_before)),
+            ("transitions_before", Json::n(transitions_before as f64)),
+            ("transitions_after", Json::n(transitions_after as f64)),
+        ])),
+        ("score", Json::obj(vec![
+            ("before", score_before.map(Json::n).unwrap_or(Json::Null)),
+            ("after", score_after.map(Json::n).unwrap_or(Json::Null)),
+        ])),
+        ("followup", Json::obj(vec![
+            ("status", Json::s(&followup_status)),
+            ("sent", Json::b(followup_sent)),
+            ("blocked", Json::b(followup_status == REJECT_BLACKLISTED && !followup_sent)),
+        ])),
+    ])
 }
 
 fn scenario_holder_offline(state: &Shared, cfg: &Config, file_hash: &str) -> Json {

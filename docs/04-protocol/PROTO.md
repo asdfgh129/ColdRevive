@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.6
+version: 2.7
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-11-20
@@ -10,7 +10,7 @@ updated: 2026-11-20
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.6 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-11-20
+> 编号 DOC-09 · 版本 2.7 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-11-30
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -283,8 +283,10 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | `REJECT_BAD_CHALLENGE` | 签名/时间窗/nonce 校验失败 | 重试一次后放弃 |
 | `REJECT_RATE_LIMITED` | 触发限流 | 按 `retry_after` 退避 |
 | `REJECT_BUSY` | 活跃池/并发已满 | 退避后重试或换节点 |
-| `REJECT_RESOURCE` | 内存/带宽越限 | 换节点 |
+| `REJECT_RESOURCE` | 内存/带宽越限（旧码，保留兼容） | 换节点 |
+| `REJECT_RESOURCE_LIMIT` | 触达 FR-15 五阈值之一（附 `limit_name` / `limit` / `current` / `limit_unit`） | 换节点；按 `limit_name` 分流处置 |
 | `REJECT_VERSION` | 协议版本不兼容 | 换节点 |
+| `REJECT_BLACKLISTED` | 本节点已拉黑该来源 IP（2.7 新增） | 停止重试；**换端口重试无效**，需换节点 |
 | `HASH_MISMATCH` | 请求方侧元数据校验失败 | **拉黑 + 信誉扣分** |
 
 错误码落库为 [DATA `wake_log.result`](../03-design/DATA.md)，异常路径见 [FLOWS §8](../03-design/FLOWS.md)。
@@ -298,6 +300,7 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | 演进顺序 | 新增 ADR → 递增 `PROTOCOL_VERSION` → 更新本文 → 更新契约测试 golden files |
 | 映射修订例外 | 只改 §1/§2 的**外部 KAD 集成映射**、不动 §3 `WAKEUP_REQ` / `WAKEUP_ACK` 字段时，递增本文 `version`（2.0 → 2.1）即可，`PROTOCOL_VERSION` 与 T0 golden 保持不变；须在本文记录源码依据 |
 | 双轨 Key（v2.4） | 新增 `Emule_Keyword_Key = MD4(UTF8(term))` 属 §1/§2 外部 KAD 集成映射，按上条「映射修订例外」只递增本文 `version`（2.3 → 2.4），`PROTOCOL_VERSION` 与 T0 golden 保持不变；依据见 [ADR-011](../02-architecture/adr/ADR-011-ed2k-interop.md) |
+| 新增拒绝码（v2.7） | §3.4 新增 `REJECT_BLACKLISTED`，并补齐代码中已在用的 `REJECT_RESOURCE_LIMIT`。两者都是 `status` 取值域扩展，**报文形状与字段集不变**，按「映射修订例外」只递增本文 `version`（2.6 → 2.7）；`PROTOCOL_VERSION`、§3 字段与 T0 golden 均不变 |
 | L2 映射（v2.5） | §2.2 的 `0x44` / `0x34` 载荷、eD2k TCP 报文序列与 `ed2k_hash` Red 规则同属外部协议映射，按「映射修订例外」只递增本文 `version`（2.4 → 2.5）；`PROTOCOL_VERSION`、§3 字段与 T0 golden 均不变 |
 | 禁止事项 | 禁止静默改字段、禁止复用旧错误码语义、禁止在 Value 中塞种子本体 |
 
@@ -306,6 +309,10 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 - 所有外部输入（DHT 返回值、唤醒报文、种子元数据）必须校验后才采信。
 - 限流默认：单 IP 5 次/分钟、全局并发 8、单文件并发 3。
 - `REJECT_NOT_FOUND` 用于非白名单文件，避免成为文件存在性探测接口。
+- 黑名单按**来源 IP**记（不看端口）：对端换端口是正常行为，换 IP 才需要重新评估。
+  同一 NAT 后的两个对端无法区分——这是本版的已知口径限制，不得据此声称「按节点拉黑」。
+- 被拉黑的来源在**校验之前**就被拒绝，且拒绝帧只含 `{v,type,trace_id,status}`，
+  不附带 `limit_name` 等字段（避免用拒绝理由做存在性 / 拓扑探测）。
 - 详见 [LLD §5 / §11](../03-design/LLD.md) 与 [SRS NFR-08](../01-product/SRS.md)。
 
 ## 相关文档

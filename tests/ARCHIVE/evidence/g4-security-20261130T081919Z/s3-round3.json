@@ -1,0 +1,141 @@
+{
+  "checks": {
+    "public_disabled_by_config": true,
+    "revive_denied_when_unauthorized": true,
+    "no_public_packet_sent_a": true,
+    "no_bootstrap_requests_a": true,
+    "kill_takes_effect": true,
+    "health_sees_kill": true,
+    "revive_allowed_when_authorized": true,
+    "audit_bounded_by_cap": true,
+    "audit_actions_present": true,
+    "audit_conserves_announce_decisions": true,
+    "no_public_packet_sent_b": true
+  },
+  "raw": {
+    "dht": {
+      "enabled": true,
+      "status": "no_candidates",
+      "last_cycle_status": "no_candidates",
+      "local_addr": "0.0.0.0:52979",
+      "bootstrap": [],
+      "seeds": 2,
+      "attempts": 0,
+      "verified": 0,
+      "no_token": 0,
+      "failed": 0,
+      "cycles": 1,
+      "requests": 0,
+      "discovered": 0,
+      "resource_skipped": 0,
+      "last_cycle_at_ms": 1796027579591,
+      "last_error": "",
+      "public_announce": {
+        "enabled": false,
+        "killed": false,
+        "sent": 0,
+        "refused": 0,
+        "last_refusal": null,
+        "audit": [],
+        "note": "公共宣告授权闸门：默认关闭，开启后仍受每分钟/每日配额约束"
+      },
+      "note": "本地 Mainline DHT 宣告；不代表公网可发现，不改 S3/S6 判据"
+    },
+    "announce_on_when_unauthorized": {
+      "sub": "announce-on",
+      "action": "on",
+      "enabled_by_config": false,
+      "killed": false,
+      "max_per_min": 4,
+      "daily_cap": 200,
+      "used_this_minute": 0,
+      "used_today": 0,
+      "sent_total": 0,
+      "refused_total": 0,
+      "refused_disabled": 0,
+      "refused_killed": 0,
+      "refused_minute_rate": 0,
+      "refused_daily_cap": 0,
+      "last_refusal": null,
+      "audit": [
+        {
+          "at": 1796027580,
+          "info_hash": "0000000000000000000000000000000000000000",
+          "refused": "disabled",
+          "action": "revive_denied"
+        }
+      ],
+      "note": "拒绝恢复：配置未开启 dht.announce_public，运行时开关不能替代授权",
+      "caveat": "闸门只管「允不允许发」；不代表公网可发现，也不是 S3/S6 证据"
+    },
+    "announce_off": {
+      "sub": "announce-off",
+      "action": "off",
+      "enabled_by_config": true,
+      "killed": true,
+      "max_per_min": 4,
+      "daily_cap": 200,
+      "used_this_minute": 0,
+      "used_today": 0,
+      "sent_total": 0,
+      "refused_total": 0,
+      "refused_disabled": 0,
+      "refused_killed": 0,
+      "refused_minute_rate": 0,
+      "refused_daily_cap": 0,
+      "last_refusal": null,
+      "audit": [
+        {
+          "at": 1796027580,
+          "info_hash": "0000000000000000000000000000000000000000",
+          "refused": null,
+          "action": "kill"
+        }
+      ],
+      "note": "已在运行时关闭公共宣告（立即生效，持久化需改配置）",
+      "caveat": "闸门只管「允不允许发」；不代表公网可发现，也不是 S3/S6 证据"
+    },
+    "announce_on": {
+      "sub": "announce-on",
+      "action": "on",
+      "enabled_by_config": true,
+      "killed": false,
+      "max_per_min": 4,
+      "daily_cap": 200,
+      "used_this_minute": 0,
+      "used_today": 0,
+      "sent_total": 0,
+      "refused_total": 0,
+      "refused_disabled": 0,
+      "refused_killed": 0,
+      "refused_minute_rate": 0,
+      "refused_daily_cap": 0,
+      "last_refusal": null,
+      "audit": [
+        {
+          "at": 1796027580,
+          "info_hash": "0000000000000000000000000000000000000000",
+          "refused": null,
+          "action": "kill"
+        },
+        {
+          "at": 1796027580,
+          "info_hash": "0000000000000000000000000000000000000000",
+          "refused": null,
+          "action": "revive"
+        }
+      ],
+      "note": "已恢复公共宣告（仍受每分钟/每日配额约束）",
+      "caveat": "闸门只管「允不允许发」；不代表公网可发现，也不是 S3/S6 证据"
+    },
+    "audit_counts": {
+      "total": 2,
+      "actions": 2,
+      "announces": 0,
+      "sent": 0,
+      "refused": 0
+    }
+  },
+  "duration_s": 1.25,
+  "criteria_version": "g4-security-acceptance-v2"
+}
