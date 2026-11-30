@@ -1,0 +1,774 @@
+{
+  "suite": "T0",
+  "schema": "coldrevive.t0.report/v1",
+  "gate": "G1",
+  "generated_at": "2026-11-30T13:41:16Z",
+  "mode": "real",
+  "adapter": "cli",
+  "wired": true,
+  "evidence_valid": true,
+  "reason": "真实链路全部通过",
+  "thresholds": {
+    "wake_p95_ms": 3000,
+    "revival_success_rate": 1.0,
+    "wake_sample_count": 30
+  },
+  "fixture": {
+    "file": "tests/fixtures/t0/sample/coldrevive-t0-sample.bin",
+    "size_bytes": 262144,
+    "sha256": "1d9f2dd6b7b51e897259121daab36080f2e98b886ae80a1675e41caa11b9fc35",
+    "infohash_stub": "c932fde336a8b5185442e81cf506c8ca9ffbc361",
+    "target_key": "cacea6cff1400383696b7d78f6ff8d6a244f4d1f",
+    "keyword_keys": [
+      "2634b5e9b11989412a489b71fa071cd6f7eca47c",
+      "893b0c4bf0260a9be85f96836b7d74cc8e405593",
+      "17d8e8c41432eb91e7424bc3c4945f0cc90fb384"
+    ],
+    "infohash_is_real": false
+  },
+  "summary": {
+    "total": 21,
+    "passed": 21,
+    "failed": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "mandatory_failed": []
+  },
+  "cases": [
+    {
+      "id": "T0-00",
+      "title": "断言引擎自检（注入坏观测，验证引擎能判 FAIL）",
+      "group": "framework",
+      "mandatory": true,
+      "flow": "—",
+      "source": "本骨架自检",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "理想观测全部通过",
+          "ok": true,
+          "actual": "4/4 PASS",
+          "expect": "全部 PASS",
+          "key": "—"
+        },
+        {
+          "label": "损坏哈希必须被至少一条断言捕获",
+          "ok": true,
+          "actual": "捕获 1 条: 下载文件 SHA-256 与样本一致",
+          "expect": ">= 1 条 FAIL",
+          "key": "—"
+        }
+      ],
+      "note": "框架自检：注入坏观测验证断言引擎"
+    },
+    {
+      "id": "T0-01",
+      "title": "样本文件入库与伴随种子生成",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F1",
+      "source": "FLOWS §1 / ROADMAP M1",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "样本文件已生成",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "fixture_exists"
+        },
+        {
+          "label": "SHA-256 与确定性样本一致",
+          "ok": true,
+          "actual": "1d9f2dd6b7b51e897259121daab36080f2e98b886ae80a1675e41caa11b9fc35",
+          "expect": "1d9f2dd6b7b51e897259121daab36080f2e98b886ae80a1675e41caa11b9fc35",
+          "key": "fixture_sha256"
+        },
+        {
+          "label": "影子索引写入成功",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "indexed"
+        },
+        {
+          "label": "伴随种子已生成",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "torrent_generated"
+        },
+        {
+          "label": "伴随种子已缓存到元数据目录",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "torrent_cached"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用 + 本机独立计算 2 项）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-02",
+      "title": "影子索引建立且文件处于 COLD 冷态",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F1",
+      "source": "FLOWS §1、§7 / DATA files.state",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "文件状态为 COLD（物理休眠）",
+          "ok": true,
+          "actual": "COLD",
+          "expect": "COLD",
+          "key": "file_state"
+        },
+        {
+          "label": "影子索引保留通告（不撤销）",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "shadow_index"
+        },
+        {
+          "label": "KAD 命名空间 Key 已发布",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "kad_published"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-03",
+      "title": "KAD 专属命名空间发布与关键词发现命中",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F2",
+      "source": "PROTO §1、§2 / M0 Spike S2",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "使用专属命名空间 ColdRevive_V1:",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "namespace_ok"
+        },
+        {
+          "label": "关键词 Key 数不超过 8",
+          "ok": true,
+          "actual": 3,
+          "expect": 8,
+          "key": "keyword_count"
+        },
+        {
+          "label": "发布 Key 含 Target_Key",
+          "ok": true,
+          "actual": [
+            "17d8e8c41432eb91e7424bc3c4945f0cc90fb384",
+            "2634b5e9b11989412a489b71fa071cd6f7eca47c",
+            "893b0c4bf0260a9be85f96836b7d74cc8e405593",
+            "cacea6cff1400383696b7d78f6ff8d6a244f4d1f"
+          ],
+          "expect": "cacea6cff1400383696b7d78f6ff8d6a244f4d1f",
+          "key": "published_keys"
+        },
+        {
+          "label": "FIND_VALUE 命中持有者 A",
+          "ok": true,
+          "actual": "A",
+          "expect": "A",
+          "key": "find_hit_node"
+        },
+        {
+          "label": "结果集非空",
+          "ok": true,
+          "actual": 1,
+          "expect": 1,
+          "key": "find_result_count"
+        }
+      ],
+      "note": "真实 CLI 观测（2 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-04",
+      "title": "WAKEUP_REQ 与 Challenge / nonce / 时间窗校验",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F3",
+      "source": "PROTO §3.2 / FLOWS §3",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "WAKEUP_REQ 字段合法",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "wake_req_valid"
+        },
+        {
+          "label": "Challenge 校验通过",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "challenge_ok"
+        },
+        {
+          "label": "nonce 唯一（未重放）",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "nonce_unique"
+        },
+        {
+          "label": "时间窗 ±5 min 内",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "time_window_ok"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-05",
+      "title": "WAKEUP_ACK 状态 OK 且必填字段齐全",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F3",
+      "source": "PROTO §3.3",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "ACK status = OK",
+          "ok": true,
+          "actual": "OK",
+          "expect": "OK",
+          "key": "wake_status"
+        },
+        {
+          "label": "ACK 必填字段齐全",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "ack_fields_ok"
+        },
+        {
+          "label": "ACK 含 magnet",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "ack_has_magnet"
+        },
+        {
+          "label": "ACK 含 torrent_url",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "ack_has_torrent_url"
+        },
+        {
+          "label": "ttl 大于 0",
+          "ok": true,
+          "actual": 7200,
+          "expect": 1,
+          "key": "ack_ttl"
+        },
+        {
+          "label": "bt_port 与 A 配置一致",
+          "ok": true,
+          "actual": 16802,
+          "expect": 16802,
+          "key": "ack_bt_port"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-06",
+      "title": "magnet InfoHash 一致且伴随种子可取",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F3",
+      "source": "PROTO §3.3 / ADR-006",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "magnet InfoHash 与请求一致",
+          "ok": true,
+          "actual": "4089abe229c699aaf35e363bc6ad05948e96b1ef",
+          "expect": "expected_infohash",
+          "key": "magnet_infohash"
+        },
+        {
+          "label": "伴随种子可从 torrent_url 取得",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "torrent_fetch_ok"
+        },
+        {
+          "label": "伴随种子可解析",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "torrent_parse_ok"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用 + 本机独立计算 1 项）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-07",
+      "title": "COLD → WAKING → HOT 状态跃迁与按需做种就绪",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F7 状态机",
+      "source": "FLOWS §7 / M0 Spike S1",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "状态跃迁 COLD → WAKING → HOT",
+          "ok": true,
+          "actual": [
+            "COLD",
+            "WAKING",
+            "HOT"
+          ],
+          "expect": [
+            "COLD",
+            "WAKING",
+            "HOT"
+          ],
+          "key": "state_transition"
+        },
+        {
+          "label": "标准 BT 端口已就绪",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "bt_port_listening"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-08",
+      "title": "第三方 BT 客户端完成标准数据面下载且逐片校验通过",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F4",
+      "source": "ROADMAP M1 / TEST §3 兼容性矩阵",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "数据面不含私有唤醒协议",
+          "ok": true,
+          "actual": false,
+          "expect": null,
+          "key": "private_protocol_in_data_plane"
+        },
+        {
+          "label": "第三方 BT 客户端完成下载",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "download_complete"
+        },
+        {
+          "label": "下载文件 SHA-256 与样本一致",
+          "ok": true,
+          "actual": "1d9f2dd6b7b51e897259121daab36080f2e98b886ae80a1675e41caa11b9fc35",
+          "expect": "1d9f2dd6b7b51e897259121daab36080f2e98b886ae80a1675e41caa11b9fc35",
+          "key": "downloaded_sha256"
+        },
+        {
+          "label": "逐片 SHA-1 校验通过",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "piece_sha1_ok"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-09",
+      "title": "下载完成落共享目录并触发 F1 入库闭环",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F4 → F1",
+      "source": "FLOWS §4 / LLD §13 冷启动策略",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "下载完成触发 F1 入库闭环",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "loopback_index_ok"
+        },
+        {
+          "label": "B 成为新持有者并发布索引",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "loopback_published"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-10",
+      "title": "唤醒时延采样 P95 < 3 s 且无失败",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "F3 指标",
+      "source": "SRS NFR-04 / TEST §4",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "采样数达到配置要求",
+          "ok": true,
+          "actual": 30,
+          "expect": 30,
+          "key": "wake_latency_samples_ms"
+        },
+        {
+          "label": "唤醒时延 P95 低于阈值",
+          "ok": true,
+          "actual": "P95=10 ms",
+          "expect": 3000,
+          "key": "wake_latency_samples_ms"
+        },
+        {
+          "label": "无超阈值失败样本",
+          "ok": true,
+          "actual": "max=13",
+          "expect": 3000,
+          "key": "wake_latency_samples_ms"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-11",
+      "title": "受控环境复活成功率 100%",
+      "group": "chain",
+      "mandatory": true,
+      "flow": "全链路",
+      "source": "ROADMAP G1 / TEST §6",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "复活成功数等于尝试总数",
+          "ok": true,
+          "actual": 30,
+          "expect": "revival_total",
+          "key": "revival_success"
+        },
+        {
+          "label": "样本量非零",
+          "ok": true,
+          "actual": 30,
+          "expect": 1,
+          "key": "revival_total"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-12",
+      "title": "索引命中但文件已删除 → REJECT_FILE_GONE 且撤销发布",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F8 降级",
+      "source": "FLOWS §8 / PROTO §3.4 / TEST §5",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "返回 REJECT_FILE_GONE",
+          "ok": true,
+          "actual": "REJECT_FILE_GONE",
+          "expect": "REJECT_FILE_GONE",
+          "key": "reject_code"
+        },
+        {
+          "label": "撤销该 Key 的 KAD 发布",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "kad_revoked"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-13",
+      "title": "错误 Challenge → REJECT_BAD_CHALLENGE",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F3 异常",
+      "source": "PROTO §3.4",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "返回 REJECT_BAD_CHALLENGE",
+          "ok": true,
+          "actual": "REJECT_BAD_CHALLENGE",
+          "expect": "REJECT_BAD_CHALLENGE",
+          "key": "reject_code"
+        },
+        {
+          "label": "重试一次后放弃",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "retry_once"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-14",
+      "title": "非白名单文件 → REJECT_NOT_FOUND 且不泄露存在性",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F3 异常",
+      "source": "PROTO §5 / SRS NFR-09",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "返回 REJECT_NOT_FOUND",
+          "ok": true,
+          "actual": "REJECT_NOT_FOUND",
+          "expect": "REJECT_NOT_FOUND",
+          "key": "reject_code"
+        },
+        {
+          "label": "不泄露文件存在性",
+          "ok": true,
+          "actual": false,
+          "expect": null,
+          "key": "existence_leak"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-15",
+      "title": "magnet InfoHash 不符 → HASH_MISMATCH 并拉黑节点",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F3 异常",
+      "source": "PROTO §3.4 / FLOWS §8",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "请求方判定 HASH_MISMATCH",
+          "ok": true,
+          "actual": "HASH_MISMATCH",
+          "expect": "HASH_MISMATCH",
+          "key": "reject_code"
+        },
+        {
+          "label": "拉黑该节点",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "node_blacklisted"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-16",
+      "title": "持有者离线 → 1.5 s 超时后切换候选，不阻塞",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F8 降级",
+      "source": "PROTO §3.1 / FLOWS §8",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "1.5 s 内超时",
+          "ok": true,
+          "actual": 0,
+          "expect": 1500,
+          "key": "wake_timeout_ms"
+        },
+        {
+          "label": "切换到下一候选",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "candidate_switched"
+        },
+        {
+          "label": "不阻塞 UI",
+          "ok": true,
+          "actual": false,
+          "expect": null,
+          "key": "ui_blocked"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-17",
+      "title": "nonce 重放 → 去重生效，不重复激活",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F3 异常",
+      "source": "PROTO §3.2 / SRS NFR-08",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "nonce 重放被识别",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "replay_detected"
+        },
+        {
+          "label": "未重复激活做种",
+          "ok": true,
+          "actual": false,
+          "expect": null,
+          "key": "duplicate_activation"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-18",
+      "title": "协议版本不兼容 → REJECT_VERSION",
+      "group": "negative",
+      "mandatory": false,
+      "flow": "F3 异常",
+      "source": "PROTO §4",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "返回 REJECT_VERSION",
+          "ok": true,
+          "actual": "REJECT_VERSION",
+          "expect": "REJECT_VERSION",
+          "key": "reject_code"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-19",
+      "title": "golden 唤醒报文与 PROTO v1 字段契约一致",
+      "group": "contract",
+      "mandatory": false,
+      "flow": "契约测试",
+      "source": "PROTO §3 / TEST §1 协议一致性",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "WAKEUP_REQ golden 与 PROTO v1 一致",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "golden_req_ok"
+        },
+        {
+          "label": "WAKEUP_ACK golden 与 PROTO v1 一致",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "golden_ack_ok"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用 + 本机独立计算 2 项）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    },
+    {
+      "id": "T0-20",
+      "title": "默认最小暴露与双实例端口隔离、退出无残留",
+      "group": "env",
+      "mandatory": false,
+      "flow": "环境",
+      "source": "CONFIG §3 / OPS 合规边界",
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "默认仅回环监听",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "bind_loopback"
+        },
+        {
+          "label": "双实例端口互不冲突",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "ports_distinct"
+        },
+        {
+          "label": "进程退出无残留",
+          "ok": true,
+          "actual": [],
+          "expect": [],
+          "key": "residual_pids"
+        },
+        {
+          "label": "默认共享目录为空",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "shared_dirs_empty_by_default"
+        },
+        {
+          "label": "非回环必须配置 rpc_secret",
+          "ok": true,
+          "actual": true,
+          "expect": null,
+          "key": "rpc_secret_required_ok"
+        }
+      ],
+      "note": "真实 CLI 观测（1 次调用 + 本机独立计算 2 项）；字段缺失将由断言引擎判 FAIL",
+      "observation_source": "cli"
+    }
+  ],
+  "preflight": {
+    "wired": true,
+    "binaries": {
+      "COLDREVIVE_DAEMON": "C://Users//bemin//WorkBuddy//ColdRevive//target//debug//coldrevived.exe",
+      "COLDREVIVE_CLI": "C://Users//bemin//WorkBuddy//ColdRevive//target//debug//coldrevive-cli.exe",
+      "T0_DOWNLOADER": "C://Program Files//Rayburst//aria2-next.exe"
+    },
+    "contract": "coldrevive.t0.cli-contract/v1",
+    "observe_plan_size": 20,
+    "missing_observers": [],
+    "infohash_source": "伴随 .torrent 的 info 字典 SHA-1（t0_cli.torrent_infohash）",
+    "blockers": [
+      "CliAdapter.wired 为代码层接线开关；本机二进制就绪性由 real 运行前动态校验"
+    ]
+  },
+  "next_actions": []
+}

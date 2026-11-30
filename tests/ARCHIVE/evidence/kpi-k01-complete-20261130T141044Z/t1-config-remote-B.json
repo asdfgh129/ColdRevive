@@ -1,0 +1,34 @@
+{
+  "suite": "T1",
+  "schema": "coldrevive.daemon.config/v1",
+  "bind": "192.168.1.210",
+  "nodes": {
+    "A": {
+      "host": "192.168.1.210",
+      "http_port": 17800,
+      "wake_udp_port": 17801,
+      "bt_port": 17802
+    },
+    "B": {
+      "host": "192.168.1.221",
+      "http_port": 17900,
+      "wake_udp_port": 17901,
+      "bt_port": 17902
+    }
+  },
+  "sample_path": "tests/e2e/t1/.run/sample/coldrevive-t1-sample.bin",
+  "keywords": [
+    "coldrevive",
+    "t1",
+    "sample"
+  ],
+  "namespace": "ColdRevive_V1:",
+  "workdir": "tests/e2e/t1/.run",
+  "golden_req": "tests/fixtures/t0/golden/wakeup_req.v1.json",
+  "golden_ack": "tests/fixtures/t0/golden/wakeup_ack.v1.json",
+  "downloader": "C://Program Files//Rayburst//aria2-next.exe",
+  "challenge_window_sec": 300,
+  "api": {
+    "rpc_secret": "<redacted-in-evidence-copy>"
+  }
+}

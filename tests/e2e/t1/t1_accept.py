@@ -283,6 +283,11 @@ class T1Runner:
             "golden_ack": rel(self.golden_dir / "wakeup_ack.v1.json"),
             "downloader": self.binaries().get("downloader_env", ""),
             "challenge_window_sec": self.cfg["protocol"]["challenge_window_sec"],
+            # 非回环绑定必须配置 api.rpc_secret 才能启动（cr-api::validate_exposure）。
+            # real/nic 模式 A/B 都绑物理网卡，所以这里必须写进可移植配置；
+            # 仅用于受控验收环境，不是产品默认密钥，也不写进 /health 的明文。
+            "api": {"rpc_secret": os.environ.get(
+                "T1_RPC_SECRET", "coldrevive-t1-local-only-secret")},
         }
         self.config_path.write_text(
             json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

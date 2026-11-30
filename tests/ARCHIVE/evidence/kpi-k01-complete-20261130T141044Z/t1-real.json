@@ -1,0 +1,906 @@
+{
+  "suite": "T1",
+  "schema": "coldrevive.t1.report/v1",
+  "recorded_at": "2026-11-30T14:10:35.203324+00:00",
+  "mode": "real",
+  "gate": "G1",
+  "evidence_valid": true,
+  "reason": "真实双机 + 真实 NAT 全链路通过；可与 T0 共同构成 G1 证据",
+  "environment": {
+    "definition": "TEST.md §2 T1：两台物理主机、A/B 各跑一个 coldrevived 实例，处于真实 NAT 内网",
+    "two_distinct_hosts": true,
+    "real_nat": true,
+    "address_mode": "aliases",
+    "observation_source": "real",
+    "scope": "two-hosts-real-nat",
+    "health": {
+      "A": {
+        "status": "ok",
+        "node": "A",
+        "host": "192.168.1.210",
+        "machine_id": "DESKTOP-DJQSC95",
+        "pid": 20744,
+        "seed_tasks": 1,
+        "seed_active": 0,
+        "served_bytes": 0,
+        "seeding": {
+          "cap": 8,
+          "scheduled": 0,
+          "evictions": 0
+        },
+        "limits": {
+          "max_hot_seeds": null,
+          "hot": 0,
+          "max_peers": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "peers"
+          },
+          "max_upload_bytes_per_sec": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "B/s"
+          },
+          "max_rss_mb": {
+            "enabled": false,
+            "limit": null,
+            "current": null,
+            "unit": "MiB"
+          },
+          "max_seeding_cpu_millipct": {
+            "enabled": false,
+            "limit": null,
+            "current": null,
+            "unit": "milli-percent",
+            "current_percent": null
+          },
+          "sample_at_secs": 0
+        },
+        "punch_route": {
+          "enabled": false,
+          "attempts": 0,
+          "direct": 0,
+          "relay": 0,
+          "failed": 0,
+          "relay_data_plane": "tcp-carrier-implemented",
+          "relay_data_plane_udp": "udp-carrier-implemented-rst-path-verified",
+          "is_s6_evidence": false,
+          "g2_claim": false,
+          "s6_status": "not_run"
+        },
+        "data_plane": {
+          "enabled": false,
+          "carrier": "none"
+        },
+        "holder_data": {
+          "enabled": false,
+          "carrier": "none",
+          "opens": 0,
+          "accepted": 0,
+          "rejected": 0,
+          "duplicate_open": 0,
+          "peer_mismatch": 0,
+          "unknown_channel": 0,
+          "data_frames": 0,
+          "bytes_to_engine": 0,
+          "bytes_from_engine": 0,
+          "bytes_scope": "local_socket_writes_not_peer_receipt",
+          "splices_done": 0
+        },
+        "byte_accounting": {
+          "engine_reported_uploaded": 0,
+          "tunnel_written": 0,
+          "splice_written": 0,
+          "peer_received_bytes": null,
+          "peer_received_status": "not_observable_from_this_process",
+          "note": "engine_reported_uploaded=引擎自报 BT 上传；tunnel_written=写入本地 SOCKS5/隧道；splice_written=写入本地 socket。三者都不是对端确认字节。对端实际落地只在 e2e 读对端文件 md5 时证明，本进程无法观测。"
+        },
+        "guard": {
+          "enabled": false,
+          "handshakes": 0,
+          "woken": 0,
+          "missed": 0
+        },
+        "idle": {
+          "enabled": false,
+          "threshold_secs": 0,
+          "idle_secs": 0,
+          "sleeps": 0,
+          "last_slept": []
+        },
+        "idle_priority": {
+          "requested": true,
+          "applied": 3,
+          "failed": 0,
+          "unsupported": 0
+        },
+        "api": {
+          "rpc_secret": {
+            "enabled": true,
+            "note": "token 值不会出现在 /health 或任何响应中"
+          },
+          "web_ui": {
+            "enabled": false
+          },
+          "websocket": {
+            "enabled": false
+          }
+        },
+        "nat": {
+          "enabled": false,
+          "status": "disabled",
+          "attempts": [],
+          "note": "映射仅来自路由器真实应答；不改变 s6_status"
+        },
+        "qos": {
+          "enabled": true,
+          "background_upload_ratio": 0.02,
+          "reference_link_bps": 12500000,
+          "cap_bps": 250000,
+          "observed_bytes": 0,
+          "allowed_bytes": 0,
+          "denied_bytes": 0,
+          "note": "字节预算 + 引擎硬上限；不是 LEDBAT，S5 仍 not_run"
+        },
+        "dht": {
+          "enabled": false,
+          "status": "disabled",
+          "last_cycle_status": "",
+          "local_addr": null,
+          "bootstrap": [],
+          "seeds": 0,
+          "attempts": 0,
+          "verified": 0,
+          "no_token": 0,
+          "failed": 0,
+          "cycles": 0,
+          "requests": 0,
+          "discovered": 0,
+          "resource_skipped": 0,
+          "last_cycle_at_ms": 0,
+          "last_error": "",
+          "public_announce": {
+            "enabled": false,
+            "killed": false,
+            "sent": 0,
+            "refused": 0,
+            "last_refusal": null,
+            "audit": [],
+            "note": "公共宣告授权闸门：默认关闭，开启后仍受每分钟/每日配额约束"
+          },
+          "note": "本地 Mainline DHT 宣告；不代表公网可发现，不改 S3/S6 判据"
+        },
+        "cross_protocol": {
+          "enabled": false,
+          "status": "not_implemented",
+          "bt_to_ed2k": "invalid_input",
+          "ed2k_to_bt": "invalid_input",
+          "note": "跨协议补源未实现；不生成来源、不伪造成功"
+        },
+        "reputation": {
+          "enabled": true,
+          "status": "minimal_model_v1",
+          "enforcement": false,
+          "peers": 0,
+          "events": 0,
+          "lowest_score": null,
+          "scored": [],
+          "load_errors": 0,
+          "save_error": null,
+          "model": {
+            "default": 100,
+            "halflife_secs": 604800,
+            "w_hash_mismatch": 40,
+            "w_source_conflict": 25,
+            "w_verified_transfer": -5
+          },
+          "note": "最小模型：可读分 + 7 天半衰期；不参与准入"
+        },
+        "security": {
+          "blacklist_peers": 0,
+          "blacklist_rejects": 0,
+          "blacklist": [],
+          "reject_code": "REJECT_BLACKLISTED"
+        },
+        "kad_publish": {
+          "cycles": 0,
+          "last": null,
+          "note": "尚未到第一个周期"
+        }
+      },
+      "B": {
+        "status": "ok",
+        "node": "B",
+        "host": "192.168.1.221",
+        "machine_id": "ubuntu-221",
+        "pid": 745781,
+        "seed_tasks": 0,
+        "seed_active": 0,
+        "served_bytes": 0,
+        "seeding": {
+          "cap": 8,
+          "scheduled": 0,
+          "evictions": 0
+        },
+        "limits": {
+          "max_hot_seeds": null,
+          "hot": 0,
+          "max_peers": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "peers"
+          },
+          "max_upload_bytes_per_sec": {
+            "enabled": false,
+            "limit": null,
+            "current": 0,
+            "unit": "B/s"
+          },
+          "max_rss_mb": {
+            "enabled": false,
+            "limit": null,
+            "current": null,
+            "unit": "MiB"
+          },
+          "max_seeding_cpu_millipct": {
+            "enabled": false,
+            "limit": null,
+            "current": null,
+            "unit": "milli-percent",
+            "current_percent": null
+          },
+          "sample_at_secs": 0
+        },
+        "punch_route": {
+          "enabled": false,
+          "attempts": 0,
+          "direct": 0,
+          "relay": 0,
+          "failed": 0,
+          "relay_data_plane": "tcp-carrier-implemented",
+          "relay_data_plane_udp": "udp-carrier-implemented-rst-path-verified",
+          "is_s6_evidence": false,
+          "g2_claim": false,
+          "s6_status": "not_run"
+        },
+        "data_plane": {
+          "enabled": false,
+          "carrier": "none"
+        },
+        "holder_data": {
+          "enabled": false,
+          "carrier": "none",
+          "opens": 0,
+          "accepted": 0,
+          "rejected": 0,
+          "duplicate_open": 0,
+          "peer_mismatch": 0,
+          "unknown_channel": 0,
+          "data_frames": 0,
+          "bytes_to_engine": 0,
+          "bytes_from_engine": 0,
+          "bytes_scope": "local_socket_writes_not_peer_receipt",
+          "splices_done": 0
+        },
+        "byte_accounting": {
+          "engine_reported_uploaded": 0,
+          "tunnel_written": 0,
+          "splice_written": 0,
+          "peer_received_bytes": null,
+          "peer_received_status": "not_observable_from_this_process",
+          "note": "engine_reported_uploaded=引擎自报 BT 上传；tunnel_written=写入本地 SOCKS5/隧道；splice_written=写入本地 socket。三者都不是对端确认字节。对端实际落地只在 e2e 读对端文件 md5 时证明，本进程无法观测。"
+        },
+        "guard": {
+          "enabled": false,
+          "handshakes": 0,
+          "woken": 0,
+          "missed": 0
+        },
+        "idle": {
+          "enabled": false,
+          "threshold_secs": 0,
+          "idle_secs": 9,
+          "sleeps": 0,
+          "last_slept": []
+        },
+        "idle_priority": {
+          "requested": true,
+          "applied": 0,
+          "failed": 0,
+          "unsupported": 0
+        },
+        "api": {
+          "rpc_secret": {
+            "enabled": true,
+            "note": "token 值不会出现在 /health 或任何响应中"
+          },
+          "web_ui": {
+            "enabled": false
+          },
+          "websocket": {
+            "enabled": false
+          }
+        },
+        "nat": {
+          "enabled": false,
+          "status": "disabled",
+          "attempts": [],
+          "note": "映射仅来自路由器真实应答；不改变 s6_status"
+        },
+        "qos": {
+          "enabled": true,
+          "background_upload_ratio": 0.02,
+          "reference_link_bps": 12500000,
+          "cap_bps": 250000,
+          "observed_bytes": 0,
+          "allowed_bytes": 0,
+          "denied_bytes": 0,
+          "note": "字节预算 + 引擎硬上限；不是 LEDBAT，S5 仍 not_run"
+        },
+        "dht": {
+          "enabled": false,
+          "status": "disabled",
+          "last_cycle_status": "",
+          "local_addr": null,
+          "bootstrap": [],
+          "seeds": 0,
+          "attempts": 0,
+          "verified": 0,
+          "no_token": 0,
+          "failed": 0,
+          "cycles": 0,
+          "requests": 0,
+          "discovered": 0,
+          "resource_skipped": 0,
+          "last_cycle_at_ms": 0,
+          "last_error": "",
+          "public_announce": {
+            "enabled": false,
+            "killed": false,
+            "sent": 0,
+            "refused": 0,
+            "last_refusal": null,
+            "audit": [],
+            "note": "公共宣告授权闸门：默认关闭，开启后仍受每分钟/每日配额约束"
+          },
+          "note": "本地 Mainline DHT 宣告；不代表公网可发现，不改 S3/S6 判据"
+        },
+        "cross_protocol": {
+          "enabled": false,
+          "status": "not_implemented",
+          "bt_to_ed2k": "invalid_input",
+          "ed2k_to_bt": "invalid_input",
+          "note": "跨协议补源未实现；不生成来源、不伪造成功"
+        },
+        "reputation": {
+          "enabled": true,
+          "status": "minimal_model_v1",
+          "enforcement": false,
+          "peers": 0,
+          "events": 0,
+          "lowest_score": null,
+          "scored": [],
+          "load_errors": 0,
+          "save_error": null,
+          "model": {
+            "default": 100,
+            "halflife_secs": 604800,
+            "w_hash_mismatch": 40,
+            "w_source_conflict": 25,
+            "w_verified_transfer": -5
+          },
+          "note": "最小模型：可读分 + 7 天半衰期；不参与准入"
+        },
+        "security": {
+          "blacklist_peers": 0,
+          "blacklist_rejects": 0,
+          "blacklist": [],
+          "reject_code": "REJECT_BLACKLISTED"
+        },
+        "kad_publish": {
+          "cycles": 0,
+          "last": null,
+          "note": "尚未到第一个周期"
+        }
+      }
+    },
+    "nat_report": "fresh STUN probe (--refresh-nat)"
+  },
+  "config": {
+    "hosts": {
+      "A": "192.168.1.210",
+      "B": "192.168.1.221"
+    },
+    "binds": {
+      "A": "192.168.1.210"
+    },
+    "config_file": "C:\\Users\\bemin\\WorkBuddy\\ColdRevive\\tests\\e2e\\t1\\.run\\t1-config.json"
+  },
+  "summary": {
+    "total": 11,
+    "passed": 11,
+    "failed": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "mandatory_failed": 0
+  },
+  "cases": [
+    {
+      "id": "T1-01",
+      "title": "A/B 为不同物理主机且双侧 /health 可达",
+      "group": "environment",
+      "flow": "环境",
+      "source": "TEST.md §2 T1 / ROADMAP G1",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "A /health 返回 200",
+          "key": "a_health",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "B /health 返回 200",
+          "key": "b_health",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "A/B 对外 IP 不同",
+          "key": "distinct_host",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "A/B 机器名不同",
+          "key": "distinct_machine",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "A/B 节点角色不同",
+          "key": "distinct_node",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：a_health=True, b_health=True, distinct_host=True, distinct_machine=True, distinct_node=True",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-02",
+      "title": "跨主机 KAD 命名空间发布与发现",
+      "group": "chain",
+      "flow": "F2",
+      "source": "PROTO §2 / ADR-001",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "B 的 find 命中 A",
+          "key": "hit_node",
+          "op": "eq",
+          "expect": "A",
+          "actual": "A",
+          "ok": true
+        },
+        {
+          "label": "发现结果数 ≥ 1",
+          "key": "result_count",
+          "op": "gte",
+          "expect": 1,
+          "actual": 1,
+          "ok": true
+        },
+        {
+          "label": "命名空间为 ColdRevive_V1:",
+          "key": "namespace_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "已发布 key 非空",
+          "key": "published_keys_count",
+          "op": "gte",
+          "expect": 1,
+          "actual": 4,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：hit_node=A, result_count=1, namespace_ok=True, published_keys_count=4",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-03",
+      "title": "跨主机 UDP WAKEUP_REQ v1 Challenge-Response",
+      "group": "chain",
+      "flow": "F3",
+      "source": "PROTO §3.1 / §3.2",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "请求字段与 golden 契约一致",
+          "key": "req_valid",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "Challenge 校验通过",
+          "key": "challenge_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "nonce 唯一",
+          "key": "nonce_unique",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "时间窗有效",
+          "key": "time_window_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "ACK 状态 OK",
+          "key": "wake_status",
+          "op": "eq",
+          "expect": "OK",
+          "actual": "OK",
+          "ok": true
+        },
+        {
+          "label": "ACK 必填字段齐全",
+          "key": "ack_fields_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：req_valid=True, challenge_ok=True, nonce_unique=True, time_window_ok=True, wake_status=OK, ack_fields_ok=True",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-04",
+      "title": "跨主机唤醒时延 P95 < 3000 ms",
+      "group": "metric",
+      "flow": "NFR-04",
+      "source": "SRS NFR-04 / TEST.md §2.1",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "P95 低于阈值",
+          "key": "p95_ms",
+          "op": "lt",
+          "expect": 3000,
+          "actual": 11.0,
+          "ok": true
+        },
+        {
+          "label": "样本数达标",
+          "key": "sample_count",
+          "op": "eq",
+          "expect": 30,
+          "actual": 30,
+          "ok": true
+        },
+        {
+          "label": "无超时样本",
+          "key": "timeout_samples",
+          "op": "eq",
+          "expect": 0,
+          "actual": 0,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：p95_ms=11.0, sample_count=30, timeout_samples=0",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-05",
+      "title": "受控环境复活成功率 100%",
+      "group": "metric",
+      "flow": "G1",
+      "source": "ROADMAP §3 G1 / TEST.md §3",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "成功率 ≥ 1.0",
+          "key": "success_rate",
+          "op": "gte",
+          "expect": 1.0,
+          "actual": 1.0,
+          "ok": true
+        },
+        {
+          "label": "成功次数等于样本数",
+          "key": "success",
+          "op": "eq",
+          "expect": 30,
+          "actual": 30.0,
+          "ok": true
+        },
+        {
+          "label": "样本数达标",
+          "key": "total",
+          "op": "eq",
+          "expect": 30,
+          "actual": 30.0,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：success=30.0, total=30.0, success_rate=1.0",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-06",
+      "title": "伴随种子跨主机取回与真实 InfoHash 校验",
+      "group": "chain",
+      "flow": "F3→F4",
+      "source": "PROTO §3.3 / T0 §5 接线清单第 5 条",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "种子经 HTTP 真实取回",
+          "key": "torrent_fetch_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "种子可解析",
+          "key": "torrent_parse_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "ACK InfoHash 与伴随种子一致",
+          "key": "infohash_match",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "InfoHash 为 40 位十六进制",
+          "key": "infohash_len",
+          "op": "eq",
+          "expect": 40,
+          "actual": 40,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：torrent_fetch_ok=True, torrent_parse_ok=True, infohash_match=True, infohash_len=40",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-07",
+      "title": "第三方 BT 客户端跨主机标准数据面下载闭环",
+      "group": "chain",
+      "flow": "F4",
+      "source": "ROADMAP M1 / S1 cross_client_round",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "下载完成",
+          "key": "download_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "落盘 SHA-256 与样本一致",
+          "key": "sha256_match",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "逐片 SHA-1 校验通过",
+          "key": "piece_sha1_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "私有协议未进入数据面",
+          "key": "private_protocol_in_data_plane",
+          "op": "eq",
+          "expect": false,
+          "actual": false,
+          "ok": true
+        },
+        {
+          "label": "下载器为真实第三方程序",
+          "key": "downloader_third_party",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：download_ok=True, sha256_match=True, piece_sha1_ok=True, private_protocol_in_data_plane=False, downloader_third_party=True",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-08",
+      "title": "真实 NAT 特征取证（STUN / UPnP / NAT-PMP）",
+      "group": "environment",
+      "flow": "环境",
+      "source": "S6 pilot / RISK R-04",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "STUN 至少 1 台应答",
+          "key": "stun_responded",
+          "op": "gte",
+          "expect": 1,
+          "actual": 3,
+          "ok": true
+        },
+        {
+          "label": "取得公网映射地址",
+          "key": "mapped_address",
+          "op": "nonempty",
+          "expect": null,
+          "actual": "112.5.60.4:54071",
+          "ok": true
+        },
+        {
+          "label": "公网 UDP 出站可用",
+          "key": "public_udp_egress",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "报告来自真实探针而非合成",
+          "key": "nat_report_real",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：stun_responded=3, mapped_address=112.5.60.4:54071, public_udp_egress=True, nat_report_real=True",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-09",
+      "title": "PROTO v1 golden 唤醒报文契约跨主机回归",
+      "group": "contract",
+      "flow": "F3",
+      "source": "PROTO §3.2 / §3.3 / golden fixtures",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "WAKEUP_REQ golden 合规",
+          "key": "golden_req_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "WAKEUP_ACK golden 合规",
+          "key": "golden_ack_ok",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "协议版本为 1",
+          "key": "protocol_version",
+          "op": "eq",
+          "expect": 1,
+          "actual": 1,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：golden_req_ok=True, golden_ack_ok=True, protocol_version=1",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-10",
+      "title": "默认最小暴露与退出无残留",
+      "group": "safety",
+      "flow": "NFR",
+      "source": "CONFIG.md / cr-api RPC_SECRET_REQUIRED_OUTSIDE_LOOPBACK",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "默认共享目录为空",
+          "key": "shared_dirs_empty",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "非回环监听须配置 rpc_secret",
+          "key": "rpc_secret_required",
+          "op": "eq",
+          "expect": true,
+          "actual": true,
+          "ok": true
+        },
+        {
+          "label": "无残留 PID 文件",
+          "key": "residual_pids",
+          "op": "eq",
+          "expect": 0,
+          "actual": 0,
+          "ok": true
+        }
+      ],
+      "note": "真实观测：shared_dirs_empty=True, rpc_secret_required=True, residual_pids=0",
+      "observation_source": "real"
+    },
+    {
+      "id": "T1-00",
+      "title": "断言引擎自检（注入坏观测必须判 FAIL）",
+      "group": "framework",
+      "flow": "—",
+      "source": "本 harness 自检",
+      "mandatory": true,
+      "status": "PASS",
+      "assertions": [
+        {
+          "label": "正常观测被判 PASS",
+          "ok": true,
+          "actual": true
+        },
+        {
+          "label": "坏观测被判 FAIL",
+          "ok": true,
+          "actual": true
+        }
+      ],
+      "note": "框架自检，不计入 G1 用例数",
+      "observation_source": "stub"
+    }
+  ],
+  "next_actions": []
+}

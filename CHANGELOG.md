@@ -1,3 +1,25 @@
+## [2.4.191] - 2026-11-30 — K-01 补齐 T1 real：32/32 用例、BLOCKED=0，观测满足已签合格线
+
+> 判据仍为 DOC-43 v1.0（sha `25630fb3…df50`，未改）。**只记录观测，不自动置 pass**，
+> 不写「G4 第二句达标／公测 KPI 达标」；六个门禁机器字段原样。
+
+- **T1 real 跑通**：A `192.168.1.210` + B `192.168.1.221`，`--mode real --refresh-nat`，
+  11/11 PASS、0 BLOCKED、`evidence_valid=true`；A/B `machine_id` 互异
+  （`DESKTOP-DJQSC95` / `ubuntu-221`），现场 STUN `public_udp_egress_ok=true`。
+  叠加已采 T0 real 21/21 → K-01 分母 32/32 用例满足合格线，未再出现 `not_verified`。
+- **远端环境自行打通**：用 `git bundle` 把当前提交 `1428223` 原样部署到 221（保留 commit，
+  不用无 `.git` 的 tar 快照），离线构建当前 daemon/CLI、安装 aria2 1.36.0；
+  B 由 `systemd-run --collect` 启动，必须显式 `HOSTNAME=ubuntu-221`，否则 `/health.machine_id`
+  为 `unknown` 会让双机守卫失败。非回环绑定还须 `api.rpc_secret`。
+- **量具最小改动**：`tests/e2e/t1/t1_accept.py` 的 `_write_config()` 写入 `api.rpc_secret`
+  （值取 `T1_RPC_SECRET`，默认仅用于受控验收）；用例、断言、阈值、`evidence_valid`
+  生成条件均未改。harness sha `73f2ee1e…b8f`，证据中逐项登记。
+- 证据 `tests/ARCHIVE/evidence/kpi-k01-complete-20261130T141044Z/`（T0/T1 报告、两份现场
+  STUN、远端配置脱敏副本、健康快照、RUN-STATEMENT、逐文件 sha256 MANIFEST，已校验一致）；
+  台账追加一条。早前单机预检 `evidence_valid=false` 原样保留、未回写。
+- NAT 是同一出口双主机样本，不是四类 NAT 矩阵／CGNAT／公网可达率（ADR-012）；
+  K-02～K-08 本轮未采，状态不变。
+
 ## [2.4.190] - 2026-11-30 — 法务分句按所有者书面决定结案（非第三方意见）
 
 > **只按所有者 22:01 决定登记结案，不改任何测试结论、不改门禁机器字段。**
