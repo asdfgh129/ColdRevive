@@ -1,0 +1,11 @@
+{
+  "suite": "k05",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-11-30T14:55:00Z",
+  "note": "K-05 probe: candidate detail unavailable, not_verified",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "k05-probe.json": "11c3f8854ec922dff2e4eca22698c86da0dc61413334f81f7220c775debb7096",
+    "RUN-STATEMENT.md": "803e668035eceb9b3af64a74b2ebe810f8e02a40e3f1067b46e5c37bbe9e8c72"
+  }
+}

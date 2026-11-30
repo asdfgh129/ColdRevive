@@ -1,0 +1,14 @@
+{
+  "suite": "k07",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-11-30T14:55:00Z",
+  "note": "K-07 size observation for Windows/Linux x86_64",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "coldrevive-2.4.191-linux-x86_64.manifest.json": "a79532f610c2d474fa395758234185071865741e8e0fad292bd3aa7f62900c1a",
+    "coldrevive-2.4.191-linux-x86_64.tar.gz": "ba9506f3fc43a24ddbd5731b5a31488274c2b580179a23e6e023fbf1a406428e",
+    "coldrevive-2.4.191-windows-x86_64.manifest.json": "7695851886b19c781e0bb4966436eafbc83b1200c9ec9835ebbbfd7b31730872",
+    "coldrevive-2.4.191-windows-x86_64.zip": "458dada2c823aca3e9063069e624e9f8922a7a85c42ea4fdba3f4e88ee55caac",
+    "RUN-STATEMENT.md": "985d03682ba045df9830f1083725bc3ffece153e67a61edb8ae95f372010a534"
+  }
+}

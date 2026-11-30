@@ -1,0 +1,11 @@
+{
+  "suite": "k08",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-11-30T14:55:00Z",
+  "note": "K-08 tools ready; no consented 14-day data, not_verified",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "k08-report.json": "3fa2f767e6aba3d910b728d03fcc4d28b5f75bf8bf99371f711ab843dabf454c",
+    "RUN-STATEMENT.md": "18498fcbff8960fc823773868eaf50c28af3053ba0cc2b7f5eebe0ea0400a8ae"
+  }
+}

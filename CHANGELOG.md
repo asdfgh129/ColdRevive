@@ -1,3 +1,29 @@
+## [2.4.192] - 2026-11-30 — K-03～K-08 顺序推进：长周期采样启动，量具缺口逐项落地
+
+> 判据仍为 DOC-43 v1.0（sha `25630fb3…df50`）。**本批不判 pass、不写 G4 第二句达标**；
+> 六个门禁机器字段原样。
+
+- **K-03**：新建 `tests/e2e/kpi/k03_soak.py`（10 000 文件、1 Hz RSS/句柄、72 h）。
+  221 上 `k03-soak.service` 已启动并稳定采样；短窗 181 点 RSS max 98.8 MB、
+  中途 1301 点 RSS 97.1–99.5 MB、句柄 10 011、0 次 unavailable。
+  **72 h 窗口未完成，不判**；软 `RLIMIT_NOFILE` 需抬到 200 000。
+- **K-04**：新建 `tests/e2e/kpi/k04_uplink.py`（221 做种 + 222 transmission，51 样本，
+  3 轮 ×10 min）并完成采样：三轮 568/567/567 个 1 Hz 点、51 个活跃做种、`up_bps`
+  max 约 442 KB/s。`engine.max_active_seeds` 必须显式覆盖 51 个任务，否则活跃池只有 8、
+  上行全 0。总上传包含前台交付流量、无法单独隔离后台上行，前台也未覆盖满 10 min 窗口，
+  因此只记观测、**K-04 not_verified**；证据 `kpi-k04-uplink-20261130T150000Z/`。
+- **K-05**：新建只接受真实候选来源并自算 sha256 的量具；对真实 `/cli find` 探测显示
+  只有 `count`/`hit_node`，无前 20 条候选明细 → `not_verified`，未合成有效率。
+- **K-06**：复核 8 行兼容矩阵：均有真实互操作素材，5 行带缺口、6 条例外；
+  机器 `g3_status=not_run`、人工 `closed_with_exceptions`，不写 100%。
+- **K-07**：新建 `scripts/package_release.py`；当前提交 release 构建出
+  Windows x86_64 5,729,598 B、Linux x86_64 6,239,255 B（SI 60 MB 限内），
+  逐文件 sha256 已入清单；未上传发布渠道，macOS/aarch64 `not_verified`。
+- **K-08**：新增 [DOC-44 聚合口径](docs/06-plan/PUBLIC-BETA-TELEMETRY-2026-11-30.md) 与
+  `scripts/export_beta_metrics.py`；无明确同意采集的 14 天数据 → `not_verified`，
+  不生成空聚合、不报成功率。
+- 证据目录、RUN-STATEMENT/MANIFEST 与台账逐项登记；文档索引重建通过。
+
 ## [2.4.191] - 2026-11-30 — K-01 补齐 T1 real：32/32 用例、BLOCKED=0，观测满足已签合格线
 
 > 判据仍为 DOC-43 v1.0（sha `25630fb3…df50`，未改）。**只记录观测，不自动置 pass**，

@@ -1,0 +1,49 @@
+---
+doc_id: DOC-44
+title: 邀请制公测运行数据聚合口径（K-08）
+category: 计划
+version: 1.0
+status: 已建口径与量具；无真实同意数据，未采
+owner: 项目所有者
+updated: 2026-11-30
+---
+
+# 邀请制公测运行数据聚合口径（K-08）
+
+> 依据：[DOC-43 K-08](PUBLIC-BETA-KPI-2026-11-30.md) v1.0（sha `25630fb3…df50`）、
+> [ADR-012](../02-architecture/adr/ADR-012-r04-best-effort.md)、NFR-11 脱敏要求。
+> 本文只定义**怎么记**，不产生任何通过结论。
+
+## 1. 观察窗口与纳入
+
+- 观察周期：**14 天**，按受邀节点首次启动日算起（DOC-43 已签）。
+- 只纳入**明确同意采集**的节点；`consent != true` 一律排除并计数，不猜测、不补默认值。
+- 节点标识必须先脱敏为不可逆 `node_hash`；原始 IP / 端口 / 文件名不进导出。
+- 同一节点同一天可有多条事件，节点数按 `node_hash` 去重，事件数按原样计。
+
+## 2. 只做描述性记录
+
+按已签口径 **不设数值合格率**。导出只给：
+
+| 字段 | 含义 |
+| :--- | :--- |
+| `consented_nodes` | 明确同意采集的去重节点数 |
+| `excluded_no_consent` / `excluded_invalid` | 未同意 / 格式或窗口外事件数 |
+| `by_environment` | 每类环境观察到的路径计数（路径名按 ADR-016 区分） |
+| `paths_observed` | 被实际观察到的路径汇总 |
+| `failure_reasons` | 可解释的失败原因计数 |
+
+禁止从这些计数推导「成功率／可达率／SLA」；ACK 不等于可发现，
+`punched-direct` / `direct-via-static-dnat` / `relay` 不得互相冒充。
+
+## 3. 量具与证据
+
+- 量具：`scripts/export_beta_metrics.py`，输入脱敏 JSONL，输出带 schema 的聚合报告。
+- 无输入数据时输出 `status=not_verified`，**不生成空聚合**，不把 0 条记成 0% 成功。
+- 本轮证据：`tests/ARCHIVE/evidence/kpi-k08-baseline-20261130T145800Z/`。
+  量具与口径已就绪，但**没有同意采集的 14 天数据**，K-08 仍 `not_verified`。
+
+## 4. 与门禁的关系
+
+- 本文不替代 G4 第二句的 K-01～K-07；K-08 只提供描述性运行记录。
+- 六个门禁机器字段不改；不写「公测达标」。

@@ -1,0 +1,46 @@
+{
+  "suite": "K-07",
+  "schema": "coldrevive.kpi.k07-observation/v1",
+  "recorded_at": "2026-11-30T14:53:37.361730+00:00",
+  "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "version": "2.4.191",
+  "platform": "windows",
+  "arch": "x86_64",
+  "git_commit": "7383eadc30a522fa63dceb7292e8217ded0ecb44",
+  "format": "zip",
+  "package_file": "coldrevive-2.4.191-windows-x86_64.zip",
+  "package_sha256": "f67ca7ed191ad9a3e90b7e3d97608269c5b2050946d6f7450fb935352860df65",
+  "package_size_bytes": 5729598,
+  "limit_bytes": 60000000,
+  "within_limit_observation": true,
+  "files": [
+    {
+      "path": "coldrevive-cli.exe",
+      "size_bytes": 309248,
+      "sha256": "6ab2663d866f0e6c34eb825b7bd4b66f6a28cf84a460f9a8b0d4551f9d6d01e4"
+    },
+    {
+      "path": "coldrevive-ed2k.exe",
+      "size_bytes": 593920,
+      "sha256": "0732ff6153dc1da036f764fbd2fea936d99849289816611fd1cf90cf05400670"
+    },
+    {
+      "path": "coldrevive.example.toml",
+      "size_bytes": 3030,
+      "sha256": "3c20974144e1f6c10e52199b57b8c28c075732565f27c878cde63213bf06c444"
+    },
+    {
+      "path": "coldrevived.exe",
+      "size_bytes": 13338624,
+      "sha256": "aed4fa3ed2218f079d38a45717b5e704781418225f09e195f2c4baa550092830"
+    },
+    {
+      "path": "README.md",
+      "size_bytes": 43668,
+      "sha256": "1bb8e10242d23f22b4cc46cfd8f7e9998815ccceacfb4991a314f2fe76f37742"
+    }
+  ],
+  "verdict": "observation_only: no pass/fail assigned by this tool",
+  "note": "只统计 stage-dir 内实际发布文件；调试符号/测试夹具/取证 kit 不入库。未构建的平台/架构不在本清单中，另记 not_verified。"
+}

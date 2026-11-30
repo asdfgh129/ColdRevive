@@ -1,0 +1,12 @@
+{
+  "suite": "k03",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-11-30T14:55:00Z",
+  "note": "K-03 partial: harness smoke + 72h run start, no verdict",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "harness-smoke-report.json": "b7d1a673229b9f2f179af4e7c18a44484b68c91a24282ae71dfeabeb9254a202",
+    "interim-samples.jsonl": "a83ffb78a4e5d714be4541aa63acd80b7675d157d9d93ebcbd96c193412cc84c",
+    "RUN-STATEMENT.md": "fca30b321ab7aa01dc72c04577163416eb9989fa666eca67116cdf832a41634b"
+  }
+}

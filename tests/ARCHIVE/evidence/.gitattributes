@@ -33,3 +33,11 @@ kpi-sampling-20261130T134116Z/* -text
 
 # K-01 completed T0 + T1 real evidence (2026-11-30, criteria DOC-43 v1.0)
 kpi-k01-complete-20261130T141044Z/* -text
+
+# K-03～K-08 KPI progress evidence (2026-11-30, criteria DOC-43 v1.0)
+kpi-k03-soak-start-20261130T143016Z/* -text
+kpi-k04-uplink-*/* -text
+kpi-k05-probe-20261130T145200Z/* -text
+kpi-k06-review-20261130T145300Z/* -text
+kpi-k07-package-20261130T145400Z/* -text
+kpi-k08-baseline-20261130T145800Z/* -text

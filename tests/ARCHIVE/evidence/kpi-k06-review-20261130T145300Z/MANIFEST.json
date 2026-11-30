@@ -1,0 +1,12 @@
+{
+  "suite": "k06",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-11-30T14:55:00Z",
+  "note": "K-06 review: 8 rows evidenced with 6 exceptions, machine not_run",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "g3-closeout.toml": "6b8a5883e017407fd3a9294d2d6daf1903ebeb41aaa9e7e45cb905b497be2a62",
+    "k06-compat-baseline.json": "12eb1a0990ce13bfa3d1e88dd20959f159dc83949c7e4caebedbdf30ad3d9016",
+    "RUN-STATEMENT.md": "00314adbe067f99303913a907004f26236158dc2e91d71751f54c0c5a5ae10d3"
+  }
+}
