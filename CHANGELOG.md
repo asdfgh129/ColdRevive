@@ -1,3 +1,24 @@
+## [2.4.187] - 2026-11-30 — G4 / S-6 双机补采：真实 BT 对端补齐 peers 与上传两层
+
+> 本轮**没有改生产代码**：用 221/222 双机在同一判据 v2（sha `a1ad7c18…`）下补采
+> S-6 的两层。G4 第一句（安全测试）的测试证据已齐；**G4 三句整体仍不可宣布通过**
+> （公测 KPI 口径待签、法务书面意见未到）。门禁机器字段零改动。
+
+- **新 harness** `tests/e2e/g4/s6_lan.py`（sha `ca1cfc24…eb3c`）：在 221 上起 holder A、
+  222 上跑 `transmission-cli` 真实取片；先唤醒样本 0，读到 `/health.limits.<layer>.current ≥ 1`
+  后立刻唤醒样本 1，记录 `REJECT_RESOURCE_LIMIT` 与四个理由字段。脚本只输出观测值。
+- **两层 3/3 轮**：`max_peers` 观测 `current=1`；`max_upload_bytes_per_sec` 观测
+  `up_bps=65508 / 65498 / 65497`、`uploaded_bytes=65536`；六轮逐项 9/9，拒绝帧
+  `limit_name` 均正确。二进制 `coldrevived`（Linux）sha `8c50995c…5524`，六轮一致。
+- **合并口径**：与 `g4-security-20261130T081919Z`（hot_seeds / rss / cpu + 幂等，各 3 轮）
+  合并后 S-6 五层各 3 轮；两份证据互不回写，首轮 `not_forced` 原样保留。
+- **证据** `tests/ARCHIVE/evidence/g4-s6-lan-20261130T110243Z/`：6 份轮次报告 + summary
+  + 12 份两端原始日志 + RUN-STATEMENT + MANIFEST（逐文件 sha256）；`.gitattributes` 逐目录
+  `-text`。DOC-41 升 v1.3、DOC-42 升 v1.1、TEST §6 同步、台账追加。
+- **踩坑记录**：非回环绑定需 `api.rpc_secret`；magnet + `x.pe=` 在 transmission 3.00
+  元数据阶段无效，必须用守护进程生成的 `.torrent`；scp 前先在 222 建父目录；
+  `/health` 必须每轮重读（缓存启动读数会永远看到 0）。
+
 ## [2.4.186] - 2026-11-30 — G4 安全验收：补 S-1/S-2 实现 + harness，3 轮采样（S-6 未闭合）
 
 > 代码 + 判据 v2 + 证据。**G4 第一句仍不可宣布通过**：S-6 五层只强制三层。

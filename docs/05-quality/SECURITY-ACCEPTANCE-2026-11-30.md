@@ -2,8 +2,8 @@
 doc_id: DOC-41
 title: G4 安全验收判据（2026-11-30 预注册，未采样）
 category: 质量
-version: 1.2
-status: 有效（判据 v2 已锁定并采样；S-6 未闭合；不得据此宣布通过）
+version: 1.3
+status: 有效（判据 v2 已锁定并采样；S-6 五层经双机补采齐全；G4 整体三句仍不可宣布通过）
 owner: 架构组 / 项目所有者
 updated: 2026-11-30
 ---
@@ -13,12 +13,15 @@ updated: 2026-11-30
 > G4 第一句是「**安全测试全通过**」（[TEST §6](TEST.md)），对应的攻击面清单在
 > [TEST §5 故障注入清单](TEST.md)。本文件把这句话展开成**可判定、可归档、采样前锁定**的
 > 判据，机读版本在 [`tests/fixtures/security-acceptance.toml`](../../tests/fixtures/security-acceptance.toml)
-> （sha256 `5591ead3d77f439c4aff25fd545667fdeece2d35006946531b9ea19d6d6699d6`，
-> `.gitattributes` 显式 `-text`）。
+> （**v2**，sha256 `a1ad7c189586836ffb4c9c2d32cc74585076540253bc1c6933cdfdbb35880065`；
+> v1 的 `5591ead3…` 留在 git 历史里，不作为本次采样判据。机读文件 `.gitattributes` 显式
+> `-text`。）
 >
-> **判据预注册 ≠ 通过。** v2 写入时 S-1/S-2 的实现与 S-5 的 harness 已补齐，
-> 3 轮采样结果见 [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)：七条成立、
-> **S-6 因只强制 5 层中的 3 层不成立**，因此 G4 第一句**仍不可宣布通过**。
+> **判据预注册 ≠ 通过。** v2 写入时 S-1/S-2 的实现与 S-5 的 harness 已补齐；
+> 结果见 [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)：首轮七条成立、
+> S-6 只强制三层；随后在同 sha 下用 221/222 双机补 `max_peers` 与
+> `max_upload_bytes_per_sec` 各 3 轮，S-6 五层齐全。因此 G4 第一句的**测试证据已齐**，
+> 但 G4 三句里公测 KPI 与法务书面意见仍未满足，**G4 整体不可宣布通过**。
 > 本文件不产生任何 pass，也不改门禁机器字段
 > （`g2_claim` / `s6_status` / `evidence_valid_for_pass` / `auto_pass` / `runtime_verified` /
 > `counts_toward_nfr02` 全部原样）。
@@ -64,7 +67,7 @@ G4 的前两句（安全、公测 KPI）都属于「**采完数据再定合格�
 | **S-3** | 索引污染（公共宣告刷量） | 关闭/ kill / 分钟窗口 / 日上限四类都必须带明确 reason；审计条数守恒 | `pass`（窗口/日上限组件级） |
 | **S-4** | 唤醒重放 | 同 nonce 二发必拒 + 无重复激活 + 换 file_hash 也拒 + 时间窗外拒 | `pass`（3/3） |
 | **S-5** | 唤醒洪泛 | 200 pps × 60 s 下 12/12 合法唤醒成功、RSS ≤ 200 MiB、不退出 | `pass`（3/3，峰值 20.1 MiB） |
-| **S-6** | 内存 / 带宽越限 | 五个 limit 逐层触发且 `limit_name` 正确；幂等不误拒；读不到不当 0 | **`not_met`：5 层只强制 3 层** |
+| **S-6** | 内存 / 带宽越限 | 五个 limit 逐层触发且 `limit_name` 正确；幂等不误拒；读不到不当 0 | **成立**：首轮 3 层 + 双机补 2 层（同 sha，各 3 轮） |
 | **S-7** | 控制面暴露 / TLS 降级 | 非回环缺 secret 启动失败；https 被拒；三路径共用限流器 | `pass`（表满组件级） |
 | **S-8** | 隐私越界 / 存在性泄露 | `REJECT_NOT_FOUND` 且字段集恰 4 个；发布集合与条目声明逐元素相等；日志脱敏 | `pass`（3/3） |
 
@@ -117,36 +120,40 @@ RSS 1 Hz 采样，硬限取 `limits.max_rss_mb=200`。三个必测：合法流�
   会让 sha 不可复现；
 - 台账写 `tests/ARCHIVE/TEST-RUNS-YYYY-MM-DD.md`；FAIL / BLOCKED 同样归档。
 
-## 6. 当前结论（2026-11-30 21:40）
+## 6. 当前结论（2026-11-30 19:00）
 
-**G4 第一句仍不可宣布通过。** 3 轮采样（[DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)）：
+按判据 v2（sha `a1ad7c18…80065`），S-1～S-8 全部成立：
 
-- **七条成立**：S-1 / S-2 / S-3 / S-4 / S-5 / S-7 / S-8，各 3/3 轮；
-- **一条不成立**：**S-6** 五层只强制了 `max_hot_seeds` / `max_rss_mb` /
-  `max_seeding_cpu_millipct` 三层 + 幂等，`max_peers` 与 `max_upload_bytes_per_sec`
-  在回环环境无法制造，按判据「五层各跑一次」记 `not_met`；
-- 上一版的两条硬阻断（S-2 未实现、S-1 不执行）与一条工具缺口（S-5 无 harness）已关闭，
-  但「关掉阻断」不等于「G4 通过」。
+- 首轮 3 轮：S-1 / S-2 / S-3 / S-4 / S-5 / S-7 / S-8 成立；S-6 三层 + 幂等成立，
+  两层 `not_forced`；
+- 双机补采 3 轮：`max_peers` 观察到 `current=1`，`max_upload_bytes_per_sec`
+  观察到 `up_bps=65508 / 65498 / 65497`；两次唤醒的拒绝均带正确 `limit_name`；
+- 两份证据互不回写，合并后 S-6 五层各 3 轮。**G4 第一句（安全测试）的测试证据已齐**，
+  但 G4 三句里的「公测 KPI 达标」（决定 3/4/5 待签）与「法务评审通过」
+  （决定 2=A 仅授权取得书面意见，尚未到手）仍未满足，G4 整体不可宣布通过。
 
-## 7. 执行顺序（1、2 已完成，3 已完成，4 待补 S-6）
+## 7. 执行顺序（1～4 已完成）
 
 1. ~~补实现~~ **已完成**：S-1 黑名单裁决（`REJECT_BLACKLISTED` + PROTO 2.7）、
    S-2 信誉最小模型（评分 + 衰减 + 持久化 + `/health`）。
-2. ~~补 harness~~ **已完成**：`tests/e2e/g4/security_accept.py`（S-1～S-8 全覆盖，
-   含洪泛 + 1 Hz RSS、三路径限流、日志抽样）。
+2. ~~补 harness~~ **已完成**：`tests/e2e/g4/security_accept.py`（回环，S-1～S-8）
+   与 `tests/e2e/g4/s6_lan.py`（双机，S-6 剩余两层）。
 3. ~~采样~~ **已完成**：判据 v2 sha 锁定后跑 3 轮，证据
    `tests/ARCHIVE/evidence/g4-security-20261130T081919Z/`。
-4. **待补**：S-6 的 `max_peers` / `max_upload_bytes_per_sec` 两层——需真实 BT 对端与
-   真实上传流量（221/222 双机或真实下载会话），补跑 `--case s6` 并新开一轮证据。
-   在此之前 G4 记录只能写「S-6 未闭合」。
+4. ~~补 S-6 两层~~ **已完成**：221/222 双机真实 BT 下载，证据
+   `tests/ARCHIVE/evidence/g4-s6-lan-20261130T110243Z/`；合并口径见 DOC-42 §3。
+5. **待所有者**：决定 3/4/5 的公测 KPI 口径与决定 2 的书面法律意见到手后，
+   才能对 G4 三句整体下结论。
 
 ## 8. 措辞红线
 
-- 不得写「安全测试全通过 / G4 已通过」——本文件只是判据；
+- 可写「按判据 v2，S-1～S-8 判据项全部成立 / 第一句测试证据已齐」；**不得**写
+  「G4 已通过 / 公测 KPI 达标 / 法务评审通过」——本文件只覆盖第一句的测试项；
 - 不得写「抗污染能力已验证」——S-3 只证明配额与闸门生效；
-- 不得写「信誉机制有效」——S-2 未实现；
+- 不得写「信誉机制有效 / 会拦投毒节点」——S-2 的 `ENFORCEMENT=false`，评分不参与准入；
 - 不得用 T0 的 21/21 代替安全验收；
-- 组件级单测结论必须标层级，不得与 e2e 混写。
+- 组件级单测结论必须标层级，不得与 e2e 混写；双机 S-6 只证明该 LAN 环境下的
+  准入拒绝，不外推公网或其他 NAT 形态（ADR-012）。
 
 ## 相关文档
 
@@ -154,4 +161,5 @@ RSS 1 Hz 采样，硬限取 `limits.max_rss_mb=200`。三个必测：合法流�
 - [RISK R-02 / R-11 / R-14](../05-quality/RISK.md)
 - [DOC-40 待决事项（R-02、法务、公测 KPI、G2、macOS）](../06-plan/OWNER-DECISIONS-2026-11-30.md)
 - [DOC-38 M4 范围（G4 三句展开）](../06-plan/M4-SCOPE-2026-11-28.md)
+- [S-6 双机补采证据](../../tests/ARCHIVE/evidence/g4-s6-lan-20261130T110243Z/RUN-STATEMENT.md)
 - 机读判据：[`tests/fixtures/security-acceptance.toml`](../../tests/fixtures/security-acceptance.toml)

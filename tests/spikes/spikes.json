@@ -3279,9 +3279,9 @@
       },
       "S6": {
         "title": "内存/带宽越限降级链",
-        "state": "not_met",
-        "result_note": "五层只强制 max_hot_seeds / max_rss_mb / max_seeding_cpu_millipct 三层 + 幂等；max_peers 与 max_upload_bytes_per_sec 未强制",
-        "boundary": "补齐 max_peers / max_upload_bytes_per_sec 后须重跑 s6 并新开证据目录"
+        "state": "pass",
+        "result_note": "合并两份同 sha 证据：首轮 3/3（hot_seeds/rss/cpu + 幂等）；双机补采 3/3（max_peers current=1；max_upload_bytes_per_sec up_bps=65508/65498/65497），第二次唤醒均为 REJECT_RESOURCE_LIMIT 且 limit_name 正确",
+        "boundary": "双机 LAN 一次观测；准入拒绝不是引擎限速证明；不外推公网或其他 NAT 形态（ADR-012）"
       },
       "S7": {
         "title": "控制面鉴权/TLS 降级",
@@ -3294,9 +3294,9 @@
         "result_note": "3/3 轮：REJECT_NOT_FOUND 字段恰 4 个；发布集合与条目声明逐元素相等；日志 200 行无路径/文件名"
       }
     },
-    "overall_state": "G4 第一句不可宣布通过：S-6 五层只强制三层；其余七条 3/3 轮成立",
+    "overall_state": "G4 第一句测试证据齐：S-1～S-8 全部按判据 v2 成立，S-6 五层各 3 轮；G4 三句整体仍不可通过（公测 KPI 口径待签、法务书面意见未到）",
     "gate_fields_touched": false,
-    "note": "判据先锁 sha 再采样；工具只输出观测值，结论人工回填。「七条成立」不等于 G4 通过——S-6 未闭合即整句不成立。不改任何门禁机器字段（g2_claim / s6_status / evidence_valid_for_pass / auto_pass / runtime_verified / counts_toward_nfr02）。",
+    "note": "判据先锁 sha 再采样；工具只输出观测值，结论人工回填。两份 S-6 证据互不回写，首轮 not_forced 原样保留；补采只覆盖 peers/upload 两层。可写「第一句测试证据齐」，不得写「G4 已通过」。不改任何门禁机器字段（g2_claim / s6_status / evidence_valid_for_pass / auto_pass / runtime_verified / counts_toward_nfr02）。",
     "clause_met": false,
     "sampled_at": "2026-11-30T08:30:38Z",
     "evidence_dir": "tests/ARCHIVE/evidence/g4-security-20261130T081919Z/",
@@ -3318,6 +3318,26 @@
       {
         "round": 3,
         "started_at": "2026-11-30T08:32:58Z"
+      }
+    ],
+    "updated_at": "2026-11-30T19:00:00+08:00",
+    "clause_1_test_evidence_complete": true,
+    "s6_supplement_evidence_dir": "tests/ARCHIVE/evidence/g4-s6-lan-20261130T110243Z/",
+    "s6_lan_harness": {
+      "path": "tests/e2e/g4/s6_lan.py",
+      "sha256": "ca1cfc249837a10f363548bd362720eff91692de7a06d6092c0ec210b45aeb3c"
+    },
+    "s6_lan_binary_sha256": "8c50995cb086bf39db0d82721da0fe7d48907add6208a9110c296a650a168524",
+    "s6_lan_rounds": [
+      {
+        "layer": "max_peers",
+        "rounds": 3,
+        "checks_each": 9
+      },
+      {
+        "layer": "max_upload_bytes_per_sec",
+        "rounds": 3,
+        "checks_each": 9
       }
     ]
   }

@@ -1,0 +1,202 @@
+{
+  "meta": {
+    "layer": "max_peers",
+    "round": 1,
+    "tag": "max_peers-r1",
+    "criteria_version": "g4-security-acceptance-v2",
+    "binary": "/root/cr-g4-src/target/debug/coldrevived",
+    "binary_sha256": "8c50995cb086bf39db0d82721da0fe7d48907add6208a9110c296a650a168524",
+    "started_at": "2026-11-30T11:00:18Z",
+    "hosts": {
+      "holder": "192.168.1.221",
+      "downloader": "192.168.1.222"
+    },
+    "ports": {
+      "http": 18804,
+      "wake_udp": 18805,
+      "bt": 18806,
+      "transmission": 42001
+    },
+    "limits": {
+      "max_peers": 1
+    },
+    "sample_bytes": [
+      33554432,
+      65536
+    ],
+    "command_holder": "/root/cr-g4-src/target/debug/coldrevived --config /root/cr-g4-run/work/max_peers-r1/config.json --node-id A --workdir /root/cr-g4-run/work/max_peers-r1/A --sample /root/cr-g4-run/work/max_peers-r1/sample-0.bin",
+    "command_downloader": "ssh root@192.168.1.222 mkdir -p /root/cr-g4-run/work/max_peers-r1/peer/cfg /root/cr-g4-run/work/max_peers-r1/peer/dl && printf '%s' '{\"dht-enabled\": false, \"lpd-enabled\": false, \"pex-enabled\": false, \"utp-enabled\": false}' > /root/cr-g4-run/work/max_peers-r1/peer/cfg/settings.json && timeout 95s transmission-cli -g /root/cr-g4-run/work/max_peers-r1/peer/cfg -w /root/cr-g4-run/work/max_peers-r1/peer/dl -p 42001 -M -d 128 /root/cr-g4-run/work/max_peers-r1/peer/s6.torrent",
+    "finished_at": "2026-11-30T11:00:34Z"
+  },
+  "checks": {
+    "daemon_started": true,
+    "two_distinct_entries": true,
+    "first_wake_ok": true,
+    "torrent_delivered_to_downloader": true,
+    "downloader_launched": true,
+    "real_metric_reached_threshold": true,
+    "second_wake_rejected": true,
+    "limit_name_correct": true,
+    "rejection_has_reason_fields": true
+  },
+  "raw": {
+    "samples": [
+      {
+        "at": "11:00:31",
+        "sample_at_secs": 12,
+        "peers": 0,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      },
+      {
+        "at": "11:00:31",
+        "sample_at_secs": 12,
+        "peers": 0,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      },
+      {
+        "at": "11:00:32",
+        "sample_at_secs": 13,
+        "peers": 0,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      },
+      {
+        "at": "11:00:32",
+        "sample_at_secs": 13,
+        "peers": 0,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      },
+      {
+        "at": "11:00:33",
+        "sample_at_secs": 14,
+        "peers": 0,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      },
+      {
+        "at": "11:00:33",
+        "sample_at_secs": 14,
+        "peers": 0,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      },
+      {
+        "at": "11:00:34",
+        "sample_at_secs": 15,
+        "peers": 1,
+        "up_bps": 0,
+        "uploaded_bytes": 0
+      }
+    ],
+    "entries": [
+      {
+        "name": "sample-1.bin",
+        "file_hash": "2108748ae126e3a21f3ee43056b992551137e33944665ed2bb28c229e3beef94",
+        "infohash": "6e6b31f2ab38da15ec1e20bfe779598adf2652b9",
+        "size": 65536
+      },
+      {
+        "name": "sample-0.bin",
+        "file_hash": "75f70fb5828f5ef1f98f142224ad27620b88f9fb684c720c1bc47162084d3663",
+        "infohash": "ef3ac6ea1d280c1922b8dc09a76b594f807efb2d",
+        "size": 33554432
+      }
+    ],
+    "first_wake": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "71287954-566d-41d5-8ba0-ea5484d52004",
+      "status": "OK",
+      "magnet": "magnet:?xt=urn:btih:ef3ac6ea1d280c1922b8dc09a76b594f807efb2d&xs=http%3A%2F%2F192.168.1.221%3A18804%2Ftorrent%2Fef3ac6ea1d280c1922b8dc09a76b594f807efb2d",
+      "torrent_url": "http://192.168.1.221:18804/torrent/ef3ac6ea1d280c1922b8dc09a76b594f807efb2d",
+      "file_size": 33554432,
+      "piece_size": 262144,
+      "ttl": 7200,
+      "bt_port": 18806
+    },
+    "torrent": {
+      "local": "/root/cr-g4-run/work/max_peers-r1/peer/s6.torrent",
+      "remote": "/root/cr-g4-run/work/max_peers-r1/peer/s6.torrent",
+      "bytes": 2693,
+      "scp_returncode": 0,
+      "scp_stderr": ""
+    },
+    "trigger": {
+      "at": "11:00:34",
+      "sample_at_secs": 15,
+      "peers": 1,
+      "up_bps": 0,
+      "uploaded_bytes": 0
+    },
+    "max_seen_peers": 1,
+    "max_seen_up_bps": 0,
+    "second_wake": {
+      "v": 1,
+      "type": "WAKEUP_ACK",
+      "trace_id": "092857c0-91e5-485e-861c-7970b80200a6",
+      "status": "REJECT_RESOURCE_LIMIT",
+      "limit_name": "max_peers",
+      "limit": 1,
+      "current": 1,
+      "limit_unit": "peers"
+    },
+    "health_limits_after": {
+      "max_hot_seeds": null,
+      "hot": 1,
+      "max_peers": {
+        "enabled": true,
+        "limit": 1,
+        "current": 1,
+        "unit": "peers"
+      },
+      "max_upload_bytes_per_sec": {
+        "enabled": false,
+        "limit": null,
+        "current": 0,
+        "unit": "B/s"
+      },
+      "max_rss_mb": {
+        "enabled": false,
+        "limit": null,
+        "current": 68,
+        "unit": "MiB"
+      },
+      "max_seeding_cpu_millipct": {
+        "enabled": false,
+        "limit": null,
+        "current": 0,
+        "unit": "milli-percent",
+        "current_percent": 0
+      },
+      "sample_at_secs": 15
+    },
+    "log_tail": [
+      "[A] 伴随种子 announce: http://192.168.1.221:18804/announce",
+      "[A] 样本登记: <file:8a58a836> (33554432 B), infohash=ef3ac6ea1d280c1922b8dc09a76b594f807efb2d",
+      "[A] 样本登记: <file:d3f7c920> (65536 B), infohash=6e6b31f2ab38da15ec1e20bfe779598adf2652b9",
+      "[A] 样本入库: 2 条记录, 主 infohash=ef3ac6ea1d280c1922b8dc09a76b594f807efb2d, keys=5",
+      "[engine] 工作线程已降至 Idle 优先级（nice19+sched_idle，线程名 cr-engine-wrk）",
+      "[engine] 工作线程已降至 Idle 优先级（nice19+sched_idle，线程名 cr-engine-wrk）",
+      "[engine] 工作线程已降至 Idle 优先级（nice19+sched_idle，线程名 cr-engine-wrk）",
+      "[A] 做种任务: infohash=6e6b31f2ab38da15ec1e20bfe779598adf2652b9 任务 #1, 已核对 65536/65536 B, finished=true, state=cold",
+      "[A] 做种任务: infohash=ef3ac6ea1d280c1922b8dc09a76b594f807efb2d 任务 #2, 已核对 33554432/33554432 B, finished=true, state=cold",
+      "[A] 做种引擎就绪: 请求监听 0.0.0.0:18806 / 实际 Some(0.0.0.0:18806), 任务 2 个, utp_requested=true, utp_udp_port_occupied=true",
+      "[A] UDP 监听 0.0.0.0:18805",
+      "[A] HTTP 监听 0.0.0.0:18804",
+      "[A] FR-15 拒绝唤醒 sample-1.bin: max_peers 1 已达上限 1（单位 peers）"
+    ],
+    "peer_log_tail": [
+      "[2026-11-30 11:00:31.039] Transmission 3.00 (bb6b5a062e) started",
+      "[2026-11-30 11:00:31.041] RPC Server: Adding address to whitelist: 127.0.0.1",
+      "[2026-11-30 11:00:31.041] RPC Server: Adding address to whitelist: ::1",
+      "[2026-11-30 11:00:31.042] Port Forwarding: Stopped",
+      "[2026-11-30 11:00:31.087] Saved \"/root/cr-g4-run/work/max_peers-r1/peer/cfg/torrents/ef3ac6ea1d280c1922b8dc09a76b594f807efb2d.torrent\"",
+      "[2026-11-30 11:00:32.040] web: will verify tracker certs using envvar CURL_CA_BUNDLE: none",
+      "[2026-11-30 11:00:32.040] web: NB: this only works if you built against libcurl with openssl or gnutls, NOT nss",
+      "[2026-11-30 11:00:32.040] web: NB: invalid certs will show up as 'Could not connect to tracker' like many other errors"
+    ]
+  }
+}

@@ -876,10 +876,12 @@ G3 保持 `not_run`；证据只证明「我方标准 .torrent 可被零改造第
 > [DOC-41 安全验收判据](SECURITY-ACCEPTANCE-2026-11-30.md) 与
 > [`tests/fixtures/security-acceptance.toml`](../../tests/fixtures/security-acceptance.toml)
 > （v2，sha256 `a1ad7c18…`），按 §5 的五个攻击面展开成 S-1～S-8。
-> **已按该 sha 采样 3 轮（2026-11-30），结果见
-> [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)**：S-1/S-2/S-3/S-4/S-5/S-7/S-8 成立，
-> **S-6 五层只强制三层（`max_peers` / `max_upload_bytes_per_sec` 未强制），故仍不可宣布通过**。
-> 本文 §5 的期望值仍是需求描述，判定以 DOC-41 的观测项与重复次数为准。
+> **已按该 sha 采样 3 轮，并于同日 221/222 双机补采 S-6 剩余两层各 3 轮，结果见
+> [DOC-42](SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md)**：S-1～S-8 全部成立，
+> S-6 五层各 3 轮证据齐（首轮三层见 `g4-security-20261130T081919Z`，
+> 补采两层见 `g4-s6-lan-20261130T110243Z`）。**G4 第一句测试证据已齐，但 G4 三句整体
+> 仍不可宣布通过**：公测 KPI 口径（决定 3/4/5）与法务书面意见（决定 2=A，仅授权取得）
+> 未满足。本文 §5 的期望值仍是需求描述，判定以 DOC-41 的观测项与重复次数为准。
 
 ## 7. 交付物
 

@@ -1,0 +1,13 @@
+[A] 伴随种子 announce: http://192.168.1.221:18804/announce
+[A] 样本登记: <file:8a58a836> (33554432 B), infohash=ef3ac6ea1d280c1922b8dc09a76b594f807efb2d
+[A] 样本登记: <file:d3f7c920> (65536 B), infohash=6e6b31f2ab38da15ec1e20bfe779598adf2652b9
+[A] 样本入库: 2 条记录, 主 infohash=ef3ac6ea1d280c1922b8dc09a76b594f807efb2d, keys=5
+[engine] 工作线程已降至 Idle 优先级（nice19+sched_idle，线程名 cr-engine-wrk）
+[engine] 工作线程已降至 Idle 优先级（nice19+sched_idle，线程名 cr-engine-wrk）
+[engine] 工作线程已降至 Idle 优先级（nice19+sched_idle，线程名 cr-engine-wrk）
+[A] 做种任务: infohash=6e6b31f2ab38da15ec1e20bfe779598adf2652b9 任务 #1, 已核对 65536/65536 B, finished=true, state=cold
+[A] 做种任务: infohash=ef3ac6ea1d280c1922b8dc09a76b594f807efb2d 任务 #2, 已核对 33554432/33554432 B, finished=true, state=cold
+[A] 做种引擎就绪: 请求监听 0.0.0.0:18806 / 实际 Some(0.0.0.0:18806), 任务 2 个, utp_requested=true, utp_udp_port_occupied=true
+[A] UDP 监听 0.0.0.0:18805
+[A] HTTP 监听 0.0.0.0:18804
+[A] FR-15 拒绝唤醒 sample-1.bin: max_peers 1 已达上限 1（单位 peers）

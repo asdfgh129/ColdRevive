@@ -1,0 +1,103 @@
+{
+  "criteria_version": "g4-security-acceptance-v2",
+  "criteria_sha256": "a1ad7c189586836ffb4c9c2d32cc74585076540253bc1c6933cdfdbb35880065",
+  "harness": "tests/e2e/g4/s6_lan.py",
+  "harness_sha256": "ca1cfc249837a10f363548bd362720eff91692de7a06d6092c0ec210b45aeb3c",
+  "binary": "/root/cr-g4-src/target/debug/coldrevived",
+  "binary_sha256": "8c50995cb086bf39db0d82721da0fe7d48907add6208a9110c296a650a168524",
+  "source_commit": "50fd83b8336688e300908b81950dbe85fb74b4bd",
+  "hosts": {
+    "holder": "192.168.1.221",
+    "downloader": "192.168.1.222"
+  },
+  "rounds": 3,
+  "layers": [
+    "max_peers",
+    "max_upload_bytes_per_sec"
+  ],
+  "verdict": "observations_only",
+  "gate_fields_touched": false,
+  "note": "只补 S-6 的两层；与 g4-security-20261130T081919Z 合并使用，判据 v2 同一 sha；不写 pass。",
+  "files": {
+    "A-max_peers-r1.log": {
+      "sha256": "cd32ea958942e920b2654e252ea6491dbd0a47172b26a11c30fec67e098e4f2d",
+      "bytes": 1183
+    },
+    "A-max_peers-r2.log": {
+      "sha256": "c78bbc43428f704ae492991988d66ae06f0012a21eabc6548f5dc35f7b30021f",
+      "bytes": 1183
+    },
+    "A-max_peers-r3.log": {
+      "sha256": "40d5fa507406ae4a39092571c260743977978680a2088e7b0b128ec098f84eb0",
+      "bytes": 1183
+    },
+    "A-max_upload_bytes_per_sec-r1.log": {
+      "sha256": "792106856613311ab0426a40fff40cb3345f344d1543da85204559f3c51a4b54",
+      "bytes": 1485
+    },
+    "A-max_upload_bytes_per_sec-r2.log": {
+      "sha256": "eb49546a303b997d6986e562db4fd7f7bbf7ce83c3dff5610ef06eb3db7bf4e6",
+      "bytes": 1390
+    },
+    "A-max_upload_bytes_per_sec-r3.log": {
+      "sha256": "1ed8be87ab0cf75e38ab9ae1a8c133b9c8012221ad3da84f949e884e323edfa4",
+      "bytes": 1390
+    },
+    "peer-max_peers-r1.log": {
+      "sha256": "72a485bb44975af1d50bd8d7a5537ab2d49ae46816de5990aac9162cc5b7977e",
+      "bytes": 721
+    },
+    "peer-max_peers-r2.log": {
+      "sha256": "a81c1eae6819c74dd0bdf5abc373fbb99a4845bdf2b2473172179c55b2dda3a2",
+      "bytes": 1023
+    },
+    "peer-max_peers-r3.log": {
+      "sha256": "4aa387825daf963a3ebfc66cdc4053deb95b5e0ce09ff42b9d15999f1d1d59d1",
+      "bytes": 1023
+    },
+    "peer-max_upload_bytes_per_sec-r1.log": {
+      "sha256": "ffeff9bb26f87c74dc7dd5ab2ca921056bd97b7f3618da868bcdd2ea419512d6",
+      "bytes": 4832
+    },
+    "peer-max_upload_bytes_per_sec-r2.log": {
+      "sha256": "75ee1fddf9c2263fa21c84b32d68126a5ba76fadef4433686464cf6ba55bbf86",
+      "bytes": 5149
+    },
+    "peer-max_upload_bytes_per_sec-r3.log": {
+      "sha256": "247f25f922ae9b9065713152dff1991f270491afb81003d302850db43f7673a5",
+      "bytes": 5149
+    },
+    "RUN-STATEMENT.md": {
+      "sha256": "d9ff569a90b0ff8193999827ac41a832d32e3cb467aa38162c26dc1b6b9de60a",
+      "bytes": 6205
+    },
+    "s6-max_peers-r1.json": {
+      "sha256": "29608ba476dc891880d02025b8455b852470ca96b35a62725cd99dd3f84ed1e1",
+      "bytes": 7294
+    },
+    "s6-max_peers-r2.json": {
+      "sha256": "aa1bb8454c58fdb30f64b51529cedc9bff257dbebf652f5b37326c19dc2c0e3e",
+      "bytes": 7634
+    },
+    "s6-max_peers-r3.json": {
+      "sha256": "2ca953800333b05330491ec528184ff9a9f75109b65eb913dd4ad63acf9ba444",
+      "bytes": 7495
+    },
+    "s6-max_upload_bytes_per_sec-r1.json": {
+      "sha256": "af9d74f6376ad33eb21ce6ab70ed8d14c17a43025791f0352d4caf024693d694",
+      "bytes": 12888
+    },
+    "s6-max_upload_bytes_per_sec-r2.json": {
+      "sha256": "31c713323ea4ab2715e1d711798d68fa0568d42f5148277359e8c1aff27737ea",
+      "bytes": 12784
+    },
+    "s6-max_upload_bytes_per_sec-r3.json": {
+      "sha256": "f5cf677c5853fea18de4ba4477d927b32e1dea51e19cb1a4af7e5b2d70a299eb",
+      "bytes": 12638
+    },
+    "summary.json": {
+      "sha256": "8e75130358becd61a50e11f53d13536770edbc79b968757f2e9b55304141e5e0",
+      "bytes": 1653
+    }
+  }
+}

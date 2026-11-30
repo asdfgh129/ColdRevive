@@ -1,0 +1,88 @@
+{
+  "criteria_version": "g4-security-acceptance-v2",
+  "criteria_sha256_note": "见 tests/fixtures/security-acceptance.toml，本脚本不改判据",
+  "binary_sha256": "8c50995cb086bf39db0d82721da0fe7d48907add6208a9110c296a650a168524",
+  "reports": [
+    "/root/cr-g4-run/final/s6-max_peers-r1.json",
+    "/root/cr-g4-run/final/s6-max_peers-r2.json",
+    "/root/cr-g4-run/final/s6-max_peers-r3.json",
+    "/root/cr-g4-run/final/s6-max_upload_bytes_per_sec-r1.json",
+    "/root/cr-g4-run/final/s6-max_upload_bytes_per_sec-r2.json",
+    "/root/cr-g4-run/final/s6-max_upload_bytes_per_sec-r3.json"
+  ],
+  "observed_true_by_check": {
+    "daemon_started": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "two_distinct_entries": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "first_wake_ok": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "torrent_delivered_to_downloader": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "downloader_launched": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "real_metric_reached_threshold": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "second_wake_rejected": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "limit_name_correct": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "rejection_has_reason_fields": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "verdict": "observations_only"
+}
