@@ -1,0 +1,116 @@
+{
+  "schema": "coldrevive.r02.run-wrapper/v1",
+  "generated_at": "2026-12-01T09:07:27.133009+00:00",
+  "execute_requested": true,
+  "steps": [
+    {
+      "step": "criteria_sha256",
+      "ok": true,
+      "detail": {
+        "actual": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
+        "registered": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496"
+      }
+    },
+    {
+      "step": "criteria_params_parsed",
+      "ok": true,
+      "detail": {
+        "wall_clock_cap_s": 900.0,
+        "key_count": 24,
+        "version": "r02-operational-rate-v8",
+        "max_protocol_ratio": 0.5,
+        "min_success_samples": 3,
+        "control_peers": [
+          "5.50.30.179:1007",
+          "46.253.133.34:4672"
+        ],
+        "control_thresholds": [
+          2,
+          1,
+          1
+        ],
+        "assigned_peers": [],
+        "corpus_mode": "random_unrelated_corpus_verified_in_zone_only",
+        "min_operational_ack_hit_keys": 12,
+        "min_distinct_publish_targets": 2,
+        "min_distinct_verified_pool_nodes": 10,
+        "warning_threshold_ratio": 0.2,
+        "min_effective_samples": 10,
+        "escalation_on_warning": true,
+        "escalation_verdict": "escalate_r02"
+      }
+    },
+    {
+      "step": "bootstrap_freshness",
+      "ok": true,
+      "detail": {
+        "age_hours": 0.01,
+        "max_hours": 48
+      }
+    },
+    {
+      "step": "bootstrap_public_only",
+      "ok": true,
+      "detail": {
+        "nodes": 20,
+        "bad": []
+      }
+    },
+    {
+      "step": "gate_check",
+      "ok": true,
+      "detail": {
+        "schema": "coldrevive.r02.operational-rate/v2",
+        "generated_at": "2026-12-01T09:07:27Z",
+        "mode": "r02-live-gate-check",
+        "public_kad_contacted": false,
+        "evidence_valid_for_pass": false,
+        "r02_status": "not_run",
+        "gate": {
+          "passed": true,
+          "blockers": [],
+          "info": [
+            "registered_criteria_sha256=6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
+            "criteria_sha256_match=true",
+            "criteria_version=r02-operational-rate-v8",
+            "bootstrap_nodes=20 public_validation=passed",
+            "wall_clock_cap_s=900",
+            "key_count=24",
+            "max_protocol_ratio=0.5",
+            "min_success_samples=3",
+            "min_control_keyword_acks=2",
+            "min_control_source_acks=1",
+            "min_control_search_hits=1",
+            "min_operational_ack_hit_keys=12",
+            "min_distinct_publish_targets=2",
+            "min_distinct_verified_pool_nodes=10",
+            "min_effective_samples=10",
+            "corpus_mode=random_unrelated_corpus_verified_in_zone_only",
+            "warning_threshold_ratio=0.2",
+            "escalation_verdict=escalate_r02"
+          ],
+          "attested": true,
+          "check_only": true
+        },
+        "note": "仅 --check 或门禁未通过：未发送任何报文。"
+      }
+    },
+    {
+      "step": "live_streamed_evidence",
+      "ok": true,
+      "detail": {
+        "exit": 0,
+        "timed_out": false,
+        "per_key_lines": 24,
+        "raw_packet_lines": 1048,
+        "summary_present": true
+      }
+    }
+  ],
+  "verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+  "criteria_version": "r02-operational-rate-v8",
+  "evidence_dir": "/opt/cr-r02-v8/tests/ARCHIVE/evidence/r02-operational-rate-v8-20261201T090727Z",
+  "probe_verdict": "inconclusive_operational_capability",
+  "per_key_lines": 24,
+  "raw_packet_lines": 1048
+}

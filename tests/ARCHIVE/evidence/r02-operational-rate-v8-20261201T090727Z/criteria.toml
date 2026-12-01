@@ -1,0 +1,219 @@
+# R-02 公共 KAD 运营速率判据（v8 预注册；在采集任何 v8 公网样本之前写入）
+#
+# 授权链：DOC-35 决定 6 授权公网发布动作本身；决定 7 选 C，授权突破 G0
+# sample_size 上限做真·全量双轨发布，并要求立即开公共 DHT 闸门（受控配额）。
+# 历史链：v1（sha 3688193d…）run 作废（VOID_NO_EVIDENCE，87 min 超 900 s、逐包证据丢失）；
+# v2（sha 36b9e88f…）修复三处工具缺陷后执行，逐 key 证据完整，但 900.97 s 触帽、
+# 仅完成 41/64 key，verdict=inconclusive_wall_clock_cap，不判 pass。
+# v3 只缩窄语料规模（64→32 key），完成但第一桶 29/32、成功桶 0；DOC-39 决定 9
+# 已签 A（不关闭 R-02，补协议能力后重采）。v4（sha 0ec153f8…）修双轨收敛 +
+# PUBLISH_RES 回显 + 迟包捕获，24/24 key / 674.74 s 完成，但成功桶 0，
+# verdict=inconclusive_probe_capability。
+# v5（sha 4c839838…）新增正向对照 + live KadID 刷新 + 解码器 ID 修正，
+# 24/24 key / 680.46 s，对照 2/2 peer 全闭环，但运营期仍 24/0/0、0 ACK/0 命中，
+# 证明探针能力可用，未证明运营期语料能被索引；R-02 未关闭。
+#
+# v6 问题定位（2026-11-30）：v5 的正向对照把 Key 取为对端 live KadID（top32 距离 0），
+# 两轨 ACK + SEARCH 命中全部成立；而运营期 Key 来自与对端 KadID 无关的合成字符串哈希，
+# 24 key 全部静默。两者差别在 Key 是否落在接收端当前 KadID 的 SEARCHTOLERANCE(2^24)
+# 责任区，而不在帧编码或响应解析。v6 因此把运营期语料改为「预注册可响应 peer 的
+# live KadID + 确定性低 64 位偏移」，并让该 peer 成为双轨首选发布目标；
+# 该设计只证明这些预注册 peer 的端到端协议闭环，**不是**公网可达性/成功率/
+# 索引层普遍不拒绝的证据，R-02 仍不关闭。
+#
+# v7 问题定位（2026-11-30）：v6 实跑 24/24 key 拿到分配 peer 两轨 ACK + SEARCH 命中、
+# 三桶 0/0/24，运营期闭环门槛 24 >= 12 达标；但机器 verdict 仍是
+# `inconclusive_environment_blocked`，因为 `min_distinct_nodes=10` 被套在
+# 「发布目标公网 IP 数」上，而 v6 分配区语料刻意集中在 2 个 peer（实际 6 个目标 IP）。
+# 这把两个不同问题混成了一个数字：环境广度（本轮到底连到了多少公网节点）与
+# 语料集中度（发布目标铺开到多少 IP）。v7 将两者拆开、分别预注册：
+#   - 已验证路由池公网 IP >= 10（环境广度；bootstrap 与收敛过程中真实回包的节点，
+#     阈值 10 不降）；
+#   - 发布目标公网 IP >= 2（分配设计下限；语料集中度，明确不要求 10）。
+# 这是判据口径修正 + 新 sha，不是把 v6 的 6 改写成 10；v6 结论不被回写。
+#
+# 采样期间不得改动本文件。改任一项即须新时间戳 + 新 sha256 + 新证据，不得调
+# 阈值解释旧数据（降判据 ≠ 降证据）。
+
+recorded_at = "2026-12-01T16:55:48+08:00"
+version = "r02-operational-rate-v8"
+supersedes = "r02-operational-rate-v7 sha256 754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c（24/24 key、381.53s、三桶 0/0/24、两种节点数达标，但运营期 key 按预注册 peer live ID 派生，ACK 由构造保证，不能回答 R-02 原问题；不判 pass、R-02 未关闭）"
+scope = "公共 eMule KAD 真实 UDP 双轨发布（0x43 关键词 + 0x44 源）；非回环 / 非 LAN；运营期语料与目标 KadID 无关，只向收敛后经 BOOTSTRAP_RES.self_id 复核为 in-zone 的节点发布；不产出公网可达性、普遍拒绝率或成功率结论"
+authorization = "DOC-35 决定 6 + 决定 7=C + 决定 8（所有者确认法务材料包 L1-L6，不构成书面法律意见）；DOC-39 决定 9=A；DOC-40 决定 1=A（2026-11-30 15:48 所有者原话『1决定选A』：随机语料 + 收敛后逐目标 live ID 校验 + 只向承接者发布 + 三桶口径不变；第二桶 >20% 升级 R-02 而非关闭）"
+supersedes_g0 = "S2.public_kad_approval.confirmed.sample_size=3 与 hard_caps.sample_size_max=10；决定 7=C 明确突破，v6 仍突破（24 key × 双轨 = 48 条发布），须在 spikes.json 留痕新旧值"
+
+[revision_reason]
+change = "运营期语料改为与目标 KadID 无关的确定性随机语料（v8 salt 0x56A8），移除 v6/v7 的分配 peer 派生与置顶注入；发布前对每个收敛候选逐目标刷新 BOOTSTRAP_RES.self_id，只有 live top_chunk<=SEARCHTOLERANCE 的节点才可承接该 key；保留 v5 正向能力对照与 v7 两种节点数口径"
+root_cause = "v7 的 24/24 ACK+命中来自 key 按预注册 peer live ID 派生、top32 距离 0，ACK 由构造保证，不能回答『公共 KAD 是否把运营速率当污染』；v4 的第一桶虚高则来自收敛邻居本身越界，v8 用逐目标 live ID 复核同时关掉这两个工具缺陷"
+unchanged = "pps 1.0, tracks_per_key 2, fanout_per_key 3, key_count 24, bounded_converge_hops 6, 第二桶 0.20 预警阈值与 min_effective_samples 10, wall_clock_cap_s 900, 三桶语义, v5 正向对照阈值, min_operational_ack_hit_keys 12, v7 两种节点数阈值, 全部原有证据字段"
+escalation_rule = "v8 第二桶占有效样本比例 > 0.20 且有效样本 >= 10 时，机器 verdict=escalate_r02；这是升级风险项而不是关闭 R-02，不判 pass，也不把比例写成公网普遍拒绝率"
+evidence_boundary = "不降低证据要求：逐 key JSONL、正向对照 JSONL、逐包 send/recv JSONL 均 fsync，MANIFEST 逐文件 sha，不自动 pass；对照样本不进入运营速率三桶；v4～v7 结论不被 v8 回写；v8 语料与任何 peer live ID 无关"
+
+[pre_registration_calibration]
+# 下面几包发生在写本判据之前，只是为定位 root cause 做的只读/能力校准，
+# 不计入 v6 三桶，也不作为 v6 的对照证据。
+at = "2026-11-30T00:38:00Z 至 2026-11-30T01:20:00Z"
+actions = "对 v4 证据中曾回 PUBLISH_RES 的两个公网 peer 发 BOOTSTRAP_REQ；以各自 live self_id 为 Key 做 0x43/0x44/0x33 闭环；检查 live ID 与快照一致性及 tag 编码"
+result = "两 peer 均回 BOOTSTRAP_RES 且 live self_id 与 v4 快照一致；0x43 两条均回 PUBLISH_RES 且回显 Key 匹配、0x33 两条均命中；源轨 tag 类型修正后可回 PUBLISH_RES"
+not_counted = true
+
+[capability_gate]
+# v5 的能力证明方式原样保留：固定正向对照 peer 的 0x43 ACK / 0x44 ACK / 0x33 命中。
+min_keyword_acks = 2
+min_source_acks = 1
+min_search_hits = 1
+capability_failure_verdict = "inconclusive_probe_capability"
+auto_close_r02 = false
+max_protocol_ratio = 0.50
+min_success_samples = 3
+legacy_v4_observation_only = "max_protocol_ratio=0.50 与 min_success_samples=3 原样写入 summary 作为观测字段，不参与 v5/v6 能力判定，不回写 v4 结论"
+
+[positive_control]
+peers = ["5.50.30.179:1007", "46.253.133.34:4672"]
+key_derivation = "key = peer 当前 BOOTSTRAP_RES.self_id（top_chunk(key XOR self_id)=0）；source_id = ed2k_hash('R02_V5_CONTROL:<ip:port>')；0x44 的 fileID 同样用 self_id"
+purpose = "证明 0x43/0x44 帧编码、PUBLISH_RES 回显解析与 SEARCH_RES 命中解析在本轮公网可用；对照包不计入三桶"
+separate_stream = "control.jsonl（每个 peer 一行，flush + sync_all）"
+
+[operational_assignment]
+# v8：不再预注册运营期分配 peer。正向对照 peer 只用于证明探针能力，
+# 不参与运营期语料派生或发布目标指派。
+mode = "random_unrelated_corpus_verified_in_zone_only"
+assigned_peers = []
+assignment = "no preregistered target; publish only to converged contacts whose BOOTSTRAP_RES.self_id puts the key inside SEARCHTOLERANCE"
+key_derivation = "keyword_key = ed2k_hash('R02_V8_KW|0x56A8|<seq>'); file_id = ed2k_hash('R02_V8_SRC|0x56A8|<seq>'); 两者与任何 peer 当前/历史 live KadID 无关，且 48 个键互不相同、不等于 v7 已发布键"
+min_operational_ack_hit_keys = 12
+operational_ack_hit_definition = "同一 key 至少有一个经 live ID 复核为 in-zone 的发布目标同时满足 keyword_ack=true、source_ack=true、keyword_hit=true；PUBLISH_RES 回显与 SEARCH_RES source_id 均校验通过"
+operational_gate_failure_verdict = "inconclusive_operational_capability"
+scope_note = "该门槛只证明随机语料在经 live 复核的责任区节点上能闭环，不是公网可达性、普遍拒绝率或成功率证据"
+
+[tool_fixes]
+wall_clock_cap_enforced = true
+streaming_jsonl = true
+bootstrap_once = true
+discovery_rate_decoupled = true
+bounded_converge_hops = 6
+public_kad_contacted_from_records = true
+dual_track_convergence = true
+publish_res_echo_validation = true
+late_response_capture = true
+live_id_refresh = true
+decode_uses_bound_client_id = true
+positive_capability_control = true
+assigned_zone_corpus = false            # v8：运营期 key 不再按任何 peer live KadID 派生
+assigned_peer_routing_injection = false # v8：不把预注册 peer 置顶注入路由池
+assigned_peer_ack_hit_gate = false      # v8：不再按分配 peer 归属统计 ACK/命中
+random_unrelated_corpus = true          # v8：确定性随机语料，与目标 KadID 无关
+per_target_live_id_in_zone_check = true # v8：逐目标 BOOTSTRAP_RES.self_id 复核
+verified_in_zone_only_publish = true    # v8：只向真正承接 key 的节点发布
+
+[publish_corpus]
+kind = "deterministic_random_unrelated_to_any_target_kad_id"
+key_count = 24
+tracks_per_key = 2
+fanout_per_key = 3
+max_publish_requests = 144              # 24 key × 2 轨 × 3 目标；control 单列，不占此配额
+key_derivation = "见 [operational_assignment].key_derivation；v8 全新语料（salt 0x56A8），与 v3～v7 key 均不重合，且不由任何目标 live ID 派生"
+payload = "128-bit key + Node_Descriptor Tag 列表；不含明文文件名（发布明文文件名是 LEGAL-REVIEW L2 待答问题）"
+search_after_publish = true
+
+[rate]
+pps = 1.0
+token_bucket = true
+inter_publish_gap_ms = 1000
+applies_to = "PUBLISH only (0x43/0x44，含 control 的 PUBLISH); discovery/SEARCH use 20 pps"
+
+[nodes]
+min_distinct_publish_targets = 2       # v7：发布目标公网 IP 下限（分配设计，2 个预注册 peer）
+min_distinct_verified_pool_nodes = 10  # v7：环境广度下限（bootstrap+收敛真实回包，阈值不降）
+distinct_publish_targets_definition = "本轮实际被选为 0x43/0x44 目标的公网 IPv4 去重数；分配区语料天然集中，不要求 >=10"
+distinct_verified_pool_definition = "本轮向公网 IPv4 发过 BOOTSTRAP_REQ 或 KADEMLIA2_REQ 并真实收到对应回包的地址去重数（含 control peers），用于判断环境广度"
+dedup_key = "source_ip"
+selection = "共享路由池 -> KADEMLIA2 有界迭代分别收敛到 keyword key / fileID 的 SEARCHTOLERANCE 邻域 -> 逐目标 BOOTSTRAP_RES.self_id 复核 -> 只保留已验证 in-zone 目标作为发布候选"
+bootstrap_max_age_hours = 48
+distribution = "closest live-verified in-zone per track, fanout 3（无预注册分配 peer）"
+unconverged_policy = "skip_and_record（该轨无目标即整体计入协议层桶，不猜测结果）"
+
+[window]
+bootstrap_iteration_timeout_s = 30
+per_request_timeout_s = 10
+wall_clock_cap_s = 900
+wall_clock_enforced_in_probe = true
+wall_clock_enforced_in_wrapper = true
+day_window = "UTC，与 GateConfig.daily_cap 对齐"
+
+[buckets]
+protocol_unparseable = ["0xE5_zlib", "rc4", "timeout", "no_hello_verification", "not_converged_to_searchtolerance", "no_verified_in_zone_after_bounded_hops", "assigned_peer_BOOTSTRAP_RES_unavailable", "publish_res_parse_or_echo_mismatch"]
+protocol_unparseable_in_denominator = false
+index_rejected = ["PUBLISH_RES_explicit_reject", "payload_cap", "namespace_key_dropped", "no_PUBLISH_RES_after_verified_in_zone"]
+index_rejected_in_denominator = true
+success = ["PUBLISH_RES_confirm", "SEARCH_RES_hit_descriptor"]
+warning_threshold_ratio = 0.20
+min_effective_samples = 10
+escalation_on_warning = true
+escalation_verdict = "escalate_r02"
+escalation_note = "第二桶 > 20% 时升级风险项，不是关闭 R-02；不判 pass、不写成公网普遍拒绝率"
+control_excluded_from_buckets = true
+
+[precondition]
+# v7：两个节点数口径必须同时达标；任一未达即 environment_blocked，并分别记录。
+min_distinct_publish_targets = 2
+min_distinct_verified_pool_nodes = 10
+publish_targets_verdict = "inconclusive_environment_blocked（发布目标少于预注册下限；语料设计失败，不是环境结论）"
+verified_pool_verdict = "inconclusive_environment_blocked（已验证公网路由池少于 10；环境广度不足）"
+failure_verdict = "inconclusive_environment_blocked"
+failure_criteria = "与 KAD 无关的公网高位 UDP 往返也失败（STUN 19302/3478），且 DNS/UDP-53 正常"
+stun_is_proxy_only = true
+lan_emule_not_valid = true
+incomplete_run_verdict = "inconclusive_incomplete（completed_keys < key_count）"
+wall_clock_verdict = "inconclusive_wall_clock_cap（超上限即不合规，不由执行人改口径）"
+capability_verdict = "inconclusive_probe_capability（正向对照阈值未达；不是 pass，也不是索引层拒绝证据）"
+operational_verdict = "inconclusive_operational_capability（分配 peer 的 ACK/命中门槛未达；不是 pass）"
+
+[evidence]
+required_fields = [
+  "recorded_at", "criteria_sha256", "git_commit", "binary_sha256",
+  "bootstrap_file_sha256", "bootstrap_capture_time", "per_node_counts",
+  "bucket_counts", "raw_packets", "gate_snapshot", "wall_clock_elapsed",
+  "per_track_convergence", "publish_ack_echo_validation", "late_response_capture",
+  "protocol_capability_gate", "positive_control", "live_id_refresh",
+  "assigned_zone_capability", "distinct_node_metrics", "random_unrelated_corpus", "per_target_live_id_check", "verified_in_zone_only_publish", "escalation_rule",
+]
+streamed_per_key_jsonl = true
+streamed_control_jsonl = true
+raw_packets_from_send_recv_records = true
+gate_snapshot_required = true
+no_success_rate_claim = true
+no_reachability_claim = true
+gate_must_not_auto_pass = true
+
+[gate_snapshot]
+g2_claim = true
+s6_status = "not_run"
+evidence_valid_for_pass = false
+auto_pass = false
+runtime_verified = false
+counts_toward_nfr02 = false
+
+[forbidden_claims]
+entries = [
+  "不得写公共 DHT 已发布或公网可发现或 FR-25 公网侧已验证",
+  "不得写 R-02 已关闭；结论只由实验执行人依证据人工回填",
+  "不得报成功率 / 可达率（ADR-012）",
+  "不得把本轮结果外推为多 NAT 形态或跨公网结论",
+  "不得在本文件写入后修改阈值来解释数据",
+  "不得以 LAN 回环结果代替公网证据",
+  "不得把 v1 作废 run（VOID_NO_EVIDENCE）当作有效样本",
+  "不得把所有者确认材料包 L1-L6 写成已取得外部书面法律意见",
+  "不得在超 wall_clock_cap_s 后改口径判 pass",
+  "不得用 v3 的 no_rejection_warning 关闭 R-02（DOC-39 决定 9=A 已签不关闭）",
+  "不得把 v4 能力门槛未达解释为索引层拒绝",
+  "不得把正向对照命中写成 R-02 通过或索引层不拒绝",
+  "不得把 v4/v5 的 protocol_ratio / success 阈值移用于 v6 数据",
+  "不得把预注册分配 peer 的运营期 ACK/命中写成公网普遍可发现、索引层不拒绝或成功率证据",
+  "不得把 v7 的 verified_pool 节点数与 publish_targets 节点数混用、互相替代或跨版本比较",
+  "不得把 v6 的 distinct_nodes=6 改写成 v7 的 10 或据此判 pass",
+  "不得把 v7 按预注册 peer live ID 派生的构造性 ACK/命中当作 v8 基线",
+  "不得把 v8 随机语料结果写成公网普遍拒绝率、可达率或成功率",
+  "不得在 v8 第二桶 > 20% 时关闭 R-02；结论必须是 escalate_r02",
+
+]

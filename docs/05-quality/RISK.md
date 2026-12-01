@@ -110,6 +110,17 @@ salt `0x7637`，与 v6 的 48 个键不重合。实跑 24/24 key / 381.53 s < 90
 R-02 仍开放。** v6 的 `distinct_nodes=6` 未被改写成 10，v2–v6 结论未被回写。
 证据见 [v7 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v7-20261130T072618Z/RUN-STATEMENT.md)。
 
+**2026-12-01 v8 重采（新判据 sha `6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496`）**：
+按 DOC-40 决定 1=A，运营期语料改为与任何 peer live KadID 无关的确定性随机 key，
+移除 v6/v7 的分配 peer 派生与置顶注入；每个收敛候选在发布前按
+`BOOTSTRAP_RES.self_id` 复核，只有 live `top_chunk<=SEARCHTOLERANCE` 的节点可承接。
+222 实跑 24/24 key / 726.40 s < 900 s；正向能力对照 2/2/1 达标，发布目标 120、
+已验证路由池 310，均超过预注册下限。运营期三桶 **24/0/0**，第二桶 0/24 未触发
+>20% 升级线；随机语料同目标闭环 0/24 < 12，机器 verdict
+`inconclusive_operational_capability`。**这既不是「公网不拒绝」，也不是「运营速率被当成污染」**；
+不判 pass、不报成功率／可达率／普遍拒绝率，R-02 仍开放，v2～v7 结论互不回写。
+证据见 [v8 RUN-STATEMENT](../../tests/ARCHIVE/evidence/r02-operational-rate-v8-20261201T090727Z/RUN-STATEMENT.md)。
+
 **前置条件失败不是一个桶（2026-11-10 P4 实测补充）**：若实验执行环境本身过滤公网
 高位 UDP（出站或回程），整次实验应判 `inconclusive_environment_blocked` 并整批作废，
 三桶计数全部不适用。判据是「与 KAD 无关的公网高位 UDP 往返也失败」（STUN/19302、

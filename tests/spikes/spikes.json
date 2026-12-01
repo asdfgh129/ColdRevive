@@ -3181,7 +3181,24 @@
       "no_retroactive_interpretation": true,
       "scope": "scoped to preregistered responsive peers; not public reachability/success/index-layer conclusion"
     },
-    "last_run": {
+    "v8_authorization": {
+      "decision": "A",
+      "signed_at": "2026-11-30T15:48:00+08:00",
+      "owner_wording": "1决定选A",
+      "scope": "语料与目标 KadID 无关 + 收敛后逐目标 live ID 校验 + 只向承接者发布 + 三桶口径不变",
+      "criteria_preregistered": true,
+      "executed": true,
+      "escalation_rule": "若 v8 第二桶 > 20%，结论是升级 R-02，不是关闭；该规则须写进 v8 判据本身",
+      "status_unchanged": "prepared",
+      "note": "判据已按 DOC-40 决定 1=A 预注册并固定 sha；采样前须按新 sha 运行包装器，v2～v7 结论互不回写。",
+      "criteria_version": "r02-operational-rate-v8",
+      "criteria_sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
+      "registered_at": "2026-12-01T16:55:48+08:00",
+      "executed_at": "2026-12-01T09:07:27Z",
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v8-20261201T090727Z"
+    },
+    "v8_registered_at": "2026-12-01T16:55:48+08:00",
+    "v7_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v7-20261130T072618Z",
       "criteria_version": "r02-operational-rate-v7",
       "criteria_sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
@@ -3239,21 +3256,56 @@
       },
       "note": "v7 拆分节点数口径后重采，v6 的 6<10 不被改写；v2-v6 结论互不回写；若回答公网普遍接纳/拒绝率须另立判据与随机/分层语料"
     },
-    "v8_authorization": {
-      "decision": "A",
-      "signed_at": "2026-11-30T15:48:00+08:00",
-      "owner_wording": "1决定选A",
-      "scope": "语料与目标 KadID 无关 + 收敛后逐目标 live ID 校验 + 只向承接者发布 + 三桶口径不变",
-      "criteria_preregistered": true,
-      "executed": false,
-      "escalation_rule": "若 v8 第二桶 > 20%，结论是升级 R-02，不是关闭；该规则须写进 v8 判据本身",
-      "status_unchanged": "prepared",
-      "note": "判据已按 DOC-40 决定 1=A 预注册并固定 sha；采样前须按新 sha 运行包装器，v2～v7 结论互不回写。",
+    "last_run": {
+      "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v8-20261201T090727Z",
       "criteria_version": "r02-operational-rate-v8",
       "criteria_sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
-      "registered_at": "2026-12-01T16:55:48+08:00"
-    },
-    "v8_registered_at": "2026-12-01T16:55:48+08:00"
+      "git_commit": "1cb7a657e5e94605607cac226f2f64db720e6da1",
+      "wrapper_verdict": "EXECUTED_NEEDS_HUMAN_VERDICT",
+      "probe_verdict": "inconclusive_operational_capability",
+      "probe_verdict_meaning": "随机语料同目标闭环 0/24 未达预注册门槛 12；不是 pass，也不是公网拒绝或污染结论",
+      "completed_keys": 24,
+      "key_count": 24,
+      "wall_clock_elapsed_s": 726.402574248,
+      "wall_clock_cap_s": 900,
+      "wall_clock_cap_reached": false,
+      "per_key_lines": 24,
+      "control_lines": 2,
+      "raw_packet_lines": 1048,
+      "bucket_counts": {
+        "protocol_unparseable": 24,
+        "index_rejected": 0,
+        "success": 0
+      },
+      "reject_ratio": 0.0,
+      "warning_threshold_exceeded": false,
+      "control_counts": {
+        "keyword_acks": 2,
+        "source_acks": 2,
+        "search_hits": 1
+      },
+      "control_thresholds": {
+        "min_keyword_acks": 2,
+        "min_source_acks": 1,
+        "min_search_hits": 1
+      },
+      "capability_gate_met": true,
+      "verified_target_ack_hit_keys": 0,
+      "min_operational_ack_hit_keys": 12,
+      "operational_ack_hit_gate_met": false,
+      "distinct_publish_targets": 120,
+      "distinct_verified_pool_nodes": 310,
+      "counts_toward_r02_pass": false,
+      "human_verdict_recorded": false,
+      "executor_note": {
+        "recorded_at": "2026-12-01T17:20:00+08:00",
+        "verdict": "v8 按新判据完成 24/24 key、726.4026s<900s；三桶 24/0/0，第二桶 0/24 未触发升级线；正向对照 2/2/1 达标，随机语料同目标闭环 0/24<12，机器 verdict=inconclusive_operational_capability。不判 pass、不报成功率/可达率/普遍拒绝率、R-02 未关闭；六项门禁机器字段原样。",
+        "r02_closed": false,
+        "gate_fields_changed": false,
+        "scope": "random unrelated corpus; no public/index-layer acceptance claim"
+      },
+      "note": "v8 关掉 v7 按预注册 peer live ID 派生的构造性 ACK；随机语料 + 逐目标 live ID 复核后 0 闭环，结论仍待所有者人工回填。"
+    }
   },
   "g4_security_acceptance": {
     "recorded_at": "2026-11-30T21:40:00+08:00",
