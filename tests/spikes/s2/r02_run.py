@@ -26,6 +26,9 @@ CRITERIA = os.path.join(ROOT, "tests", "fixtures", "r02-operational-rate.toml")
 SPIKES = os.path.join(HERE, "..", "spikes.json")
 EVID = os.path.join(ROOT, "tests", "ARCHIVE", "evidence")
 MINI = os.path.join(HERE, "kad-mini", "target", "debug", "kad-mini.exe")
+if not os.path.exists(MINI):
+    # Linux lab hosts build the same zero-dependency spike without .exe.
+    MINI = os.path.join(HERE, "kad-mini", "target", "debug", "kad-mini")
 
 
 def sha256(path):

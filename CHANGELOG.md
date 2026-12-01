@@ -18,7 +18,7 @@
   `cargo test` 21 passed；只读门禁 `DRY_RUN_GATE_PASSED`，`public_kad_contacted=false`。
   证据 `tests/ARCHIVE/evidence/r02-v8-prereg-20261201T085911Z/`。
 - **兼容**：`kad-mini` 把 `io::Error::other` 换成 `io::Error::new(Other, ..)`，使只读 spike 可在
-  222 的 Rust 1.70 上编译；判据与证据语义不变。
+  222 的 Rust 1.70 上编译；`r02_run.py` 在无 `.exe` 时回退到无后缀二进制。判据与证据语义不变。
 - **边界**：R-02 仍 `prepared`、未关闭；真实 v8 公网采样须按上述 sha 另立证据，结果由所有者人工回填。
 
 ## [2.4.198] - 2026-12-01 — K-08 观察周期改 72 h，批准文案与节点并启动实采
