@@ -203,6 +203,9 @@ pub fn dispatch(state: &Shared, req: &Json) -> Json {
         "scenario" => scenario(state, &cfg, &arg(&args, 0), &arg(&args, 1)),
         "metrics" => metrics(state, &cfg, &arg(&args, 0), &arg(&args, 1), &arg(&args, 2)),
         "seed" => seed_stats(state),
+        // 只读诊断：逐任务列出引擎真实 uploaded_bytes。K-04 需要把前台交付
+        // 与后台做种的上行分开；不改变任何状态，不产生 pass 结论。
+        "seed-tasks" => seed_tasks_detail(state),
         "ed2k" => ed2k_links(state, &arg(&args, 0)),
         // FR-05/07：KAD 关键词去重健康度 + 刷新状态（只读）。
         "kad-health" => kad_health(state),
@@ -634,6 +637,30 @@ fn seed_stats(state: &Shared) -> Json {
         }
     }
     Json::obj(vec![("seed", Json::obj(fields))])
+}
+
+/// 逐任务做种计数（只读）。数字全部来自引擎 `progress()`，不估算、不合成。
+/// 用途：K-04 把前台样本的上行从「所有任务之和」中剥离，得到真正的后台上行。
+fn seed_tasks_detail(state: &Shared) -> Json {
+    let st = state.lock().unwrap();
+    let mut rows = Vec::new();
+    if let Ok(mut eg) = st.engine.lock() {
+        if let Some(eng) = eg.as_mut() {
+            for (infohash, task) in st.seed_tasks.iter() {
+                if let Some(p) = eng.progress(*task) {
+                    rows.push(Json::obj(vec![
+                        ("infohash", Json::s(infohash)),
+                        ("engine_task", Json::n(*task as f64)),
+                        ("uploaded_bytes", Json::n(p.uploaded_bytes as f64)),
+                        ("total_bytes", Json::n(p.total_bytes as f64)),
+                        ("state", Json::s(p.state.as_str())),
+                        ("peers", Json::n(p.peers as f64)),
+                    ]));
+                }
+            }
+        }
+    }
+    Json::obj(vec![("tasks", Json::arr(rows))])
 }
 
 /// FR-24（本地可验证部分）：按真实文件内容算 `ed2k_hash`，产出标准 `ed2k://` 链接。

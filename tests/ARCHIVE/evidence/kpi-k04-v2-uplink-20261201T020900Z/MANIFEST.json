@@ -1,0 +1,12 @@
+{
+  "suite": "K-04",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-12-01T02:09:00Z",
+  "observation": "1 baseline + 3x10min with per-task background isolation; degradation 0.18/0.69/1.99%; 0 samples above configured QoS cap",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "k04-isolated.json": "ebb88640b78ef9df62d688e0149c984d7fab874f5ce5eac02e2b58c91ee7a8b5",
+    "qos-cap-analysis.json": "784ed91f0490e75a20aebe5fb7f0fd656223ff1049e65551ff794b962f5f4908",
+    "RUN-STATEMENT.md": "ef4a92178587c801075397fcbd2d229b726660f1a38dc3b4c3fd9a613aaec9e6"
+  }
+}

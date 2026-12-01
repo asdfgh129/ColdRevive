@@ -1,0 +1,30 @@
+{
+  "k04-r101-1796088353": {
+    "phase": "baseline_no_background",
+    "qos_cap_bps": 20000000.0,
+    "bg_samples": 567,
+    "bg_max_bps": 0.0,
+    "samples_above_cap": 0
+  },
+  "k04-r1-1796088962": {
+    "phase": "test_with_background",
+    "qos_cap_bps": 20000000.0,
+    "bg_samples": 564,
+    "bg_max_bps": 227398.99315352328,
+    "samples_above_cap": 0
+  },
+  "k04-r2-1796089629": {
+    "phase": "test_with_background",
+    "qos_cap_bps": 20000000.0,
+    "bg_samples": 565,
+    "bg_max_bps": 32536.212025530127,
+    "samples_above_cap": 0
+  },
+  "k04-r3-1796090297": {
+    "phase": "test_with_background",
+    "qos_cap_bps": 20000000.0,
+    "bg_samples": 564,
+    "bg_max_bps": 4118713.9749945104,
+    "samples_above_cap": 0
+  }
+}

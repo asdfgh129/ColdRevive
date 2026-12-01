@@ -45,11 +45,17 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def snapshot(port: int) -> dict[str, Any]:
+def snapshot(port: int, fg_infohash: str = "") -> dict[str, Any]:
+    """1 Hz 同时读总计数与前台样本计数。
+
+    /health.served_bytes 是所有 seed_tasks 的 uploaded_bytes 之和；
+    /cli seed-tasks 逐任务给出引擎真实 uploaded_bytes，按前台 infohash
+    精确取出前台交付量。两者相减才是后台 50 个做种的真实上行。
+    """
     _, h = http_json(port, "GET", "/health", timeout=3.0)
     lim = h.get("limits", {})
     up = lim.get("max_upload_bytes_per_sec", {})
-    return {
+    row: dict[str, Any] = {
         "at": utc_now(),
         "up_bps": up.get("current"),
         "up_limit_enabled": up.get("enabled"),
@@ -59,6 +65,20 @@ def snapshot(port: int) -> dict[str, Any]:
         "seed_active": h.get("seed_active"),
         "served_bytes": h.get("served_bytes"),
     }
+    try:
+        _, cli = http_json(port, "POST", "/cli",
+                           {"node": "A", "command": "seed-tasks", "args": []}, timeout=3.0)
+        tasks = cli.get("tasks", [])
+        match = next((t for t in tasks if t.get("infohash") == fg_infohash), None)
+        row["fg_served_bytes"] = match.get("uploaded_bytes") if match else None
+        row["fg_total_bytes"] = match.get("total_bytes") if match else None
+        row["fg_seed_state"] = match.get("state") if match else "not_found"
+        row["task_rows"] = len(tasks)
+    except Exception as exc:
+        row["fg_served_bytes"] = None
+        row["fg_total_bytes"] = None
+        row["seed_read_error"] = repr(exc)
+    return row
 
 
 def round_run(args: argparse.Namespace, idx: int) -> dict[str, Any]:
@@ -122,7 +142,8 @@ def round_run(args: argparse.Namespace, idx: int) -> dict[str, Any]:
            "--workdir", str(root / "A"), "--sample", str(fg)]
     obs["meta"]["command_holder"] = " ".join(shlex.quote(c) for c in cmd)
     proc = subprocess.Popen(cmd, cwd=str(root), stdout=log, stderr=subprocess.STDOUT)
-    peer_proc = None
+    peer_procs: list[subprocess.Popen] = []
+    logs: list[Any] = []
     try:
         deadline = time.monotonic() + 240
         while time.monotonic() < deadline and proc.poll() is None:
@@ -139,6 +160,9 @@ def round_run(args: argparse.Namespace, idx: int) -> dict[str, Any]:
         _, body = http_json(http_port, "POST", "/cli",
                             {"node": "A", "command": "inspect", "args": ["entries"]})
         entries = body.get("entries", [])
+        fg_ih = next((e.get("infohash") for e in entries
+                      if e.get("name") == fg.name), None)
+        obs["meta"]["fg_infohash"] = fg_ih
         obs["meta"]["entries"] = [{"name": e.get("name"), "file_hash": e.get("file_hash"),
                                    "infohash": e.get("infohash"), "size": e.get("size")}
                                   for e in entries]
@@ -183,33 +207,36 @@ def round_run(args: argparse.Namespace, idx: int) -> dict[str, Any]:
                 obs.setdefault("checks", {}).setdefault("scp_errors", []).append(
                     {"infohash": ih, "stderr": scp.stderr.strip()[-200:]})
         obs["checks"]["torrents_delivered"] = len(torrent_paths)
-        if len(torrent_paths) < 51:
+        if len(torrent_paths) < args.background_seeds + 1:
             return obs
-        # transmission-cli 的队列只先跑第一个种子；把前台样本放首位，
-        # 否则进度文件永远是 bg-*，前台吞吐会被错读成 0。
-        fg_ih = next((e.get("infohash") for e in entries
-                      if e.get("name") == fg.name), None)
+        # 前台样本排首位，便于 aria2 优先拉它；精确的后台归因用 seed-tasks 的
+        # 逐任务计数，不再依赖「主样本」这一不可控的顺序。
         if fg_ih:
             first = str(root / "t" / f"{fg_ih}.torrent")
             if first in torrent_paths:
                 torrent_paths.remove(first)
                 torrent_paths.insert(0, first)
 
-        settings = ('{"dht-enabled": false, "lpd-enabled": false, '
-                    '"pex-enabled": false, "utp-enabled": false}')
+        # transmission-cli 只跑队列第一个种子；aria2 并发拉全部 51 个真实种子，
+        # 后台做种才有真实下载请求。前台吞吐用守护进程侧 seed-tasks 的
+        # uploaded_bytes 差分衡量，不依赖 aria2 的 .ar2 分片文件名。
         remote_torrents = " ".join(shlex.quote(p) for p in torrent_paths)
         peer_cmd = (
-            f"printf '%s' {shlex.quote(settings)} > "
-            f"{shlex.quote(str(root / 'peer' / 'cfg' / 'settings.json'))} && "
-            f"timeout {args.round_secs + 30}s transmission-cli "
-            f"-g {shlex.quote(str(root / 'peer' / 'cfg'))} "
-            f"-w {shlex.quote(str(root / 'peer' / 'dl'))} "
-            f"-p {peer_port} -d {args.downlimit_kbps} {remote_torrents}"
+            f"mkdir -p {shlex.quote(str(root / 'peer' / 'dl'))} && "
+            f"timeout {args.round_secs + 30}s aria2c "
+            f"--dir={shlex.quote(str(root / 'peer' / 'dl'))} "
+            f"--max-concurrent-downloads={len(torrent_paths)} "
+            f"--max-overall-download-limit={args.downlimit_kbps}K "
+            f"--file-allocation=none --bt-tracker= --enable-dht=false "
+            f"--enable-peer-exchange=false --summary-interval=0 "
+            f"--console-log-level=warn {remote_torrents}"
         )
-        peer_log = (root / "peer" / "transmission.log").open("wb")
+        peer_log = (root / "peer" / "aria2.log").open("wb")
         peer_proc = subprocess.Popen(
             ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
              f"root@{PEER_IP}", peer_cmd], stdout=peer_log, stderr=subprocess.STDOUT)
+        peer_procs = [peer_proc]
+        logs = [peer_log]
         time.sleep(2)
         obs["checks"]["downloader_launched"] = peer_proc.poll() is None
         obs["meta"]["command_downloader"] = f"ssh root@{PEER_IP} {peer_cmd}"
@@ -218,10 +245,14 @@ def round_run(args: argparse.Namespace, idx: int) -> dict[str, Any]:
         end = start + args.round_secs
         p0 = 0
         while time.monotonic() < end and proc.poll() is None:
-            row = snapshot(http_port)
+            row = snapshot(http_port, fg_ih or "")
             obs["samples"].append(row)
             if len(obs["samples"]) % 10 == 0:
-                check = ssh_run(f"stat -c %s {shlex.quote(str(root / 'peer' / 'dl' / 'foreground.bin'))} 2>/dev/null || echo 0")
+                # aria2 未完成的文件名为 `<name>.ar2`，只 stat 最终名会永远读到 0。
+                final_p = shlex.quote(str(root / "peer" / "dl" / "foreground.bin"))
+                partial_p = shlex.quote(str(root / "peer" / "dl" / "foreground.bin.ar2"))
+                check = ssh_run(f"(stat -c %s {final_p} || stat -c %s {partial_p} "
+                                f"|| echo 0) 2>/dev/null | tail -1")
                 try:
                     p1 = int(check.stdout.strip().splitlines()[-1])
                 except Exception:
@@ -235,35 +266,94 @@ def round_run(args: argparse.Namespace, idx: int) -> dict[str, Any]:
                  if isinstance(r["up_bps"], (int, float))]
         unavailable = sum(1 for r in obs["samples"] if r["up_bps"] is None)
         progress = obs.get("foreground_progress", [])
-        if len(progress) >= 2:
-            dt = 10 * (len(progress) - 1)
-            fg_rate = (progress[-1]["downloaded_bytes"] - progress[0]["downloaded_bytes"]) / max(dt, 1)
+        rows_all = obs["samples"]
+        # 前台吞吐用守护进程侧主样本的真实 uploaded_bytes 差分；
+        # 首个窗口只建基准，不计入（与 sysres::observe 一致）。
+        fg_pairs = [(p, c) for p, c in zip(rows_all, rows_all[1:])
+                    if isinstance(c.get("fg_served_bytes"), (int, float))
+                    and isinstance(p.get("fg_served_bytes"), (int, float))]
+        if fg_pairs:
+            from datetime import datetime
+            deltas = []
+            for p, c in fg_pairs:
+                try:
+                    dt_s = max((datetime.fromisoformat(c["at"])
+                                - datetime.fromisoformat(p["at"])).total_seconds(), 0.2)
+                except Exception:
+                    dt_s = 1.0
+                deltas.append(max(0, c["fg_served_bytes"] - p["fg_served_bytes"]) / dt_s)
+            fg_rate = sum(deltas) / len(deltas)
         else:
             fg_rate = None
+        downloader_rate = None
+        if len(progress) >= 2:
+            dt = 10 * (len(progress) - 1)
+            downloader_rate = (progress[-1]["downloaded_bytes"]
+                               - progress[0]["downloaded_bytes"]) / max(dt, 1)
         threshold = None if fg_rate is None else fg_rate * args.ratio
+
+        # 后台隔离：总数 - 主样本（前台）计数。只有 fg_total_bytes 与前台样本
+        # 大小一致时才承认归因成立，否则不拿差值冒充后台上行。
+        rows = obs["samples"]
+        attribution_ok = bool(rows and rows[0].get("fg_total_bytes") == fg.stat().st_size)
+        bg_deltas: list[float] = []
+        for prev, cur in zip(rows, rows[1:]):
+            total = cur.get("served_bytes")
+            fg_now = cur.get("fg_served_bytes")
+            fg_prev = prev.get("fg_served_bytes")
+            if None in (total, fg_now, fg_prev, prev.get("served_bytes")):
+                continue
+            bg_now = total - fg_now
+            bg_prev = prev["served_bytes"] - fg_prev
+            dt_s = 1.0
+            try:
+                from datetime import datetime
+                t0 = datetime.fromisoformat(prev["at"])
+                t1 = datetime.fromisoformat(cur["at"])
+                dt_s = max((t1 - t0).total_seconds(), 0.2)
+            except Exception:
+                pass
+            bg_deltas.append(max(0, bg_now - bg_prev) / dt_s)
+
         obs["observations"] = {
-            "sample_count": len(obs["samples"]),
+            "sample_count": len(rows),
             "unavailable_up_bps": unavailable,
             "up_bps_max": max(valid) if valid else None,
             "up_bps_mean": sum(valid) / len(valid) if valid else None,
             "foreground_rate_bps": fg_rate,
+            "downloader_progress_rate_bps": downloader_rate,
             "configured_ratio": args.ratio,
             "threshold_bps": threshold,
             "samples_above_threshold": sum(1 for v in valid if threshold is not None and v > threshold),
-            "seed_active_last": obs["samples"][-1]["seed_active"] if obs["samples"] else None,
-            "served_bytes_delta": (obs["samples"][-1]["served_bytes"] - obs["samples"][0]["served_bytes"])
-                                  if len(obs["samples"]) >= 2 else None,
+            "seed_active_last": rows[-1]["seed_active"] if rows else None,
+            "served_bytes_delta": (rows[-1]["served_bytes"] - rows[0]["served_bytes"])
+                                  if len(rows) >= 2 else None,
             "foreground_full_window": bool(progress and progress[-1]["downloaded_bytes"] < fg.stat().st_size),
             "window_seconds": args.round_secs,
+            # 新增：真正隔离后的后台读数
+            "attribution_ok": attribution_ok,
+            "fg_total_bytes": rows[0].get("fg_total_bytes") if rows else None,
+            "fg_served_bytes_last": rows[-1].get("fg_served_bytes") if rows else None,
+            "bg_served_bytes_last": (rows[-1]["served_bytes"] - rows[-1]["fg_served_bytes"])
+                                    if rows and rows[-1].get("fg_served_bytes") is not None else None,
+            "bg_up_bps_max": max(bg_deltas) if bg_deltas and attribution_ok else None,
+            "bg_up_bps_mean": sum(bg_deltas) / len(bg_deltas) if bg_deltas and attribution_ok else None,
+            "bg_samples_above_threshold": sum(1 for v in bg_deltas
+                                              if attribution_ok and threshold is not None and v > threshold),
+            "bg_sample_count": len(bg_deltas) if attribution_ok else 0,
         }
     finally:
-        if peer_proc is not None and peer_proc.poll() is None:
+        if peer_procs:
             ssh_run(f"pkill -f {shlex.quote(tag)} || true", timeout=15)
-            peer_proc.terminate()
-            try:
-                peer_proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                peer_proc.kill()
+        for p_peer in peer_procs:
+            if p_peer.poll() is None:
+                p_peer.terminate()
+                try:
+                    p_peer.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    p_peer.kill()
+        for log in logs:
+            log.close()
         if proc.poll() is None:
             proc.terminate()
             try:
@@ -280,21 +370,47 @@ def main() -> int:
     ap.add_argument("--work-root", required=True)
     ap.add_argument("--report", required=True)
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--baseline-rounds", type=int, default=1,
+                    help="0 后台做种的前台吞吐基准轮数，用于计算劣化")
     ap.add_argument("--round-secs", type=int, default=600)
     ap.add_argument("--background-seeds", type=int, default=50)
-    ap.add_argument("--fg-mib", type=int, default=64)
+    ap.add_argument("--fg-mib", type=int, default=128)
     ap.add_argument("--bg-mib", type=int, default=1)
     ap.add_argument("--downlimit-kbps", type=int, default=128)
+    ap.add_argument("--bg-downlimit-kbps", type=int, default=1600)
     ap.add_argument("--ratio", type=float, default=0.2)
     ap.add_argument("--reference-bps", type=int, default=100_000_000)
     ap.add_argument("--up-cap-bps", type=int, default=100_000_000)
     args = ap.parse_args()
 
-    rounds = []
+    rounds: list[dict[str, Any]] = []
+    import copy
+    for i in range(1, args.baseline_rounds + 1):
+        base = copy.copy(args)
+        base.background_seeds = 0
+        print(f"[K-04] baseline {i}/{args.baseline_rounds} start {utc_now()}", flush=True)
+        obs = round_run(base, 100 + i)
+        obs["meta"]["phase"] = "baseline_no_background"
+        rounds.append(obs)
+        print(f"[K-04] baseline {i} done {utc_now()}", flush=True)
     for i in range(1, args.rounds + 1):
         print(f"[K-04] round {i}/{args.rounds} start {utc_now()}", flush=True)
-        rounds.append(round_run(args, i))
+        obs = round_run(args, i)
+        obs["meta"]["phase"] = "test_with_background"
+        rounds.append(obs)
         print(f"[K-04] round {i} done {utc_now()}", flush=True)
+
+    baselines = [r["observations"].get("foreground_rate_bps") for r in rounds
+                 if r["meta"].get("phase") == "baseline_no_background"]
+    base_rate = (sum(baselines) / len(baselines)) if baselines and all(
+        isinstance(b, (int, float)) for b in baselines) else None
+    degradations: list[float | None] = []
+    for r in rounds:
+        if r["meta"].get("phase") != "test_with_background":
+            continue
+        rate = r["observations"].get("foreground_rate_bps")
+        degradations.append(None if not (base_rate and isinstance(rate, (int, float)))
+                            else max(0.0, (base_rate - rate) / base_rate))
     report = {
         "suite": "K-04", "schema": "coldrevive.kpi.k04-observation/v1",
         "recorded_at": utc_now(),
@@ -303,11 +419,21 @@ def main() -> int:
                         "daemon": args.daemon, "rounds": args.rounds,
                         "round_secs": args.round_secs,
                         "downlimit_kbps": args.downlimit_kbps,
-                        "ratio": args.ratio},
+                        "ratio": args.ratio,
+                        "baseline_rounds": args.baseline_rounds,
+                        "downloader": "aria2c (all torrents concurrent)"},
+        "summary": {
+            "baseline_foreground_rate_bps": base_rate,
+            "foreground_degradation_per_test_round": degradations,
+            "degradation_limit": 0.05,
+            "background_isolation": "/health.served_bytes - /cli seed.served_bytes "
+                                    "(only when fg_total_bytes matches sample file)",
+        },
         "rounds": rounds,
         "verdict": "observation_only: no pass/fail assigned by this tool",
         "note": "首个差分窗口(sysres 首次 up_bps=0)不计入；计数器不可读记 unavailable；"
-                "前台下载被 transmission 限速以维持 10 min 窗口，不能写成「无限制满速」。",
+                "前台下载被 aria2 限速以维持 10 min 窗口，不能写成「无限制满速」；"
+                "后台上行只在归因成立(attribution_ok=true)时才计算。",
     }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",

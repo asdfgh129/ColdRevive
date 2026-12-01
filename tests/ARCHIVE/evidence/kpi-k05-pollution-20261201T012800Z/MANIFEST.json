@@ -1,0 +1,11 @@
+{
+  "suite": "K-05",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-12-01T01:28:00Z",
+  "observation": "3x100 real UDP queries via production coldrevive-ed2k; 300 search/300 bootstrap; ratio 0.65 per round",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "k05-pollution-real.json": "68013e8de19b43f066f7e5b72c4f7e9d89943535f5416aa149ca64542389fee9",
+    "RUN-STATEMENT.md": "61d816ec039773fa7934378266a5bfbc677606dfeeb23768f876eac39c56f5e1"
+  }
+}
