@@ -1,3 +1,24 @@
+## [2.4.199] - 2026-12-01 — K-08 采集链非空事件自检；R-02 v8 判据预注册与工具改造
+
+> 按所有者「按 1 → 2 → 3 开始」执行本批。只补观测链与判据，不判任何 KPI/R-02 pass；
+> 六个门禁机器字段零改动；不报成功率/可达率。
+
+- **K-08 自检**：在 222 起临时 `SELFTEST` 同意节点，真实私网自唤醒
+  （`path=private-lan`、`ack_status=OK`）后，脱敏 JSONL 从 `none-observed`
+  推进到 ADR-016 词表的 `punched-direct`。临时节点已停止，未触碰 BETA-P01～P05 与 221/P02。
+  证据 `tests/ARCHIVE/evidence/k08-collector-nonempty-selftest-20261201T085333Z/`；
+  K-08 仍 `not_verified`。
+- **R-02 v8 预注册**：按 DOC-40 决定 1=A 固定新判据 sha
+  `6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496`
+  （`r02-operational-rate-v8`，`recorded_at=2026-12-01T16:55:48+08:00`）：
+  语料与目标 KadID 无关、逐目标 live ID 复核、只向承接者发布；第二桶 >20% 升级 R-02 而非关闭。
+  v2～v7 结论互不回写。
+- **工具**：`kad-mini` 新增 v8 语料模式、阈值/升级参数与
+  `verified_target_ack_hit_keys`；`r02_run.py` 从判据解析并传入，v8 允许无 assigned-peer。
+  `cargo test` 21 passed；只读门禁 `DRY_RUN_GATE_PASSED`，`public_kad_contacted=false`。
+  证据 `tests/ARCHIVE/evidence/r02-v8-prereg-20261201T085911Z/`。
+- **边界**：R-02 仍 `prepared`、未关闭；真实 v8 公网采样须按上述 sha 另立证据，结果由所有者人工回填。
+
 ## [2.4.198] - 2026-12-01 — K-08 观察周期改 72 h，批准文案与节点并启动实采
 
 > 所有者 14:37 +08 明示「节点运行时间改为 72 h，同意方案和节点，现在开始测试；

@@ -1,0 +1,44 @@
+{
+  "suite": "K-08",
+  "schema": "coldrevive.k08-collector-selftest-manifest/v1",
+  "batch": "k08-collector-nonempty-selftest-20261201T085333Z",
+  "criteria_sha256": "ba53d50857cac935b107c1aaaff347543b195280f9a5c9520e93d56b456891a5",
+  "commit": "eea8b0fc39ac2bf7ab5e0d43228f4483a11a8b11",
+  "snapshot_utc": "2026-12-01T08:53:33Z",
+  "verdict": "observation_only: collector emits non-none-observed event on real private-lan wake; K-08 remains not_verified",
+  "files": {
+    "config.redacted.json": {
+      "bytes": 804,
+      "sha256": "5ea8148da1c3509b56718328b8dd199c83bfcc0c72f6ef1a2bf3f7d950d96792"
+    },
+    "events.jsonl": {
+      "bytes": 249,
+      "sha256": "2f4c49001a1f738a1b1ead9a44c006006e019f93295fb771620f0de7dbe5869c"
+    },
+    "health.json": {
+      "bytes": 3585,
+      "sha256": "abbf7488494b93c42523e96284a4473fc4ab181e694a4fd8d00a97e924083920"
+    },
+    "index.json": {
+      "bytes": 459,
+      "sha256": "0ea9588ae1d626b5249fe65f1ce1a363e3923281e8dbce4b90154c7f5e0f116e"
+    },
+    "peer.json": {
+      "bytes": 83,
+      "sha256": "96ccc43e682603fe67768db48b81737640712c6006a27bcd3680b6d4b72f6846"
+    },
+    "RUN-STATEMENT.md": {
+      "bytes": 3098,
+      "sha256": "46b0066204ae23157ad6f08ac52e02e5f70c09dc72950d37f506b697ec309ffc"
+    },
+    "self-advertise.json": {
+      "bytes": 374,
+      "sha256": "62135e4885828bb97cac8e976861fc3ce73d87675e96d720030bd9a6a1757e62"
+    },
+    "wake.json": {
+      "bytes": 585,
+      "sha256": "b4e6baecbe54e00f0ae1150e15a9ccf4c9050481f341c9b7c824ebee7d960302"
+    }
+  },
+  "note": "临时 SELFTEST 节点已停止；未导出 node_salt / rpc_secret；不触碰 BETA-P01~P05 与 221/P02。"
+}

@@ -1,0 +1,36 @@
+{
+  "api": {
+    "rpc_secret": "REDACTED",
+    "web_ui": false,
+    "websocket": false
+  },
+  "role": "holder",
+  "bind": "0.0.0.0",
+  "nodes": {
+    "SELFTEST": {
+      "host": "192.168.1.222",
+      "http_port": 18910,
+      "wake_udp_port": 18911,
+      "bt_port": 18912
+    }
+  },
+  "sample_path": "/opt/cr-k08-selftest/sample.bin",
+  "golden_req": "/opt/cr-k08-P03/req.json",
+  "golden_ack": "/opt/cr-k08-P03/ack.json",
+  "downloader": "",
+  "workdir": "/opt/cr-k08-selftest/node",
+  "challenge_window_sec": 300,
+  "nat": {
+    "enabled": true,
+    "stun_servers": [],
+    "relay": ""
+  },
+  "beta_telemetry": {
+    "consent": true,
+    "events_file": "/opt/cr-k08-selftest/events.jsonl",
+    "period_secs": 60,
+    "node_salt": "REDACTED",
+    "environment": "selftest",
+    "window_days": 3
+  }
+}

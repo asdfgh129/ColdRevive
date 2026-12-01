@@ -121,26 +121,47 @@ def main():
     min_distinct_publish_targets = int(mpt.group(1)) if mpt else None
     mvp = re.search(r"^min_distinct_verified_pool_nodes\s*=\s*(\d+)", criteria_text, re.M)
     min_distinct_verified_pool_nodes = int(mvp.group(1)) if mvp else None
+    # v8：语料模式与升级规则必须由判据显式给出，工具不得内置默认值。
+    mcm = re.search(r'^mode\s*=\s*"([^"]+)"', assign_section, re.M)
+    corpus_mode = mcm.group(1) if mcm else None
+    buckets_section = toml_section(criteria_text, "buckets")
+    mwarn = re.search(r"^warning_threshold_ratio\s*=\s*([0-9.]+)", buckets_section, re.M)
+    warning_threshold_ratio = float(mwarn.group(1)) if mwarn else None
+    mesamp = re.search(r"^min_effective_samples\s*=\s*(\d+)", buckets_section, re.M)
+    min_effective_samples = int(mesamp.group(1)) if mesamp else None
+    mescalate = re.search(r"^escalation_on_warning\s*=\s*(true|false)", buckets_section, re.M)
+    escalation_on_warning = mescalate.group(1) == "true" if mescalate else None
+    mescverdict = re.search(r'^escalation_verdict\s*=\s*"([^"]+)"', buckets_section, re.M)
+    escalation_verdict = mescverdict.group(1) if mescverdict else None
+    v8_mode = bool(corpus_mode and corpus_mode.startswith("random_unrelated"))
+    assigned_ok = len(assigned_peers) >= 1 or (v8_mode and len(assigned_peers) == 0)
+    v8_fields_ok = (not v8_mode) or (
+        warning_threshold_ratio is not None and min_effective_samples is not None
+        and escalation_on_warning is True and escalation_verdict == "escalate_r02")
     step("criteria_params_parsed",
          wall_cap is not None and key_count is not None and criteria_version is not None
          and max_protocol_ratio is not None and min_success_samples is not None
          and len(control_peers) >= 1 and len(control_thresholds) == 3
-         and len(assigned_peers) >= 1 and min_operational_ack_hit_keys is not None
+         and assigned_ok and min_operational_ack_hit_keys is not None
          and min_distinct_publish_targets is not None
-         and min_distinct_verified_pool_nodes is not None,
+         and min_distinct_verified_pool_nodes is not None and v8_fields_ok,
          {"wall_clock_cap_s": wall_cap, "key_count": key_count, "version": criteria_version,
           "max_protocol_ratio": max_protocol_ratio, "min_success_samples": min_success_samples,
           "control_peers": control_peers, "control_thresholds": control_thresholds,
-          "assigned_peers": assigned_peers,
+          "assigned_peers": assigned_peers, "corpus_mode": corpus_mode,
           "min_operational_ack_hit_keys": min_operational_ack_hit_keys,
           "min_distinct_publish_targets": min_distinct_publish_targets,
-          "min_distinct_verified_pool_nodes": min_distinct_verified_pool_nodes})
+          "min_distinct_verified_pool_nodes": min_distinct_verified_pool_nodes,
+          "warning_threshold_ratio": warning_threshold_ratio,
+          "min_effective_samples": min_effective_samples,
+          "escalation_on_warning": escalation_on_warning,
+          "escalation_verdict": escalation_verdict})
     if (wall_cap is None or key_count is None or criteria_version is None
             or max_protocol_ratio is None or min_success_samples is None
             or len(control_peers) < 1 or len(control_thresholds) != 3
-            or len(assigned_peers) < 1 or min_operational_ack_hit_keys is None
+            or not assigned_ok or min_operational_ack_hit_keys is None
             or min_distinct_publish_targets is None
-            or min_distinct_verified_pool_nodes is None):
+            or min_distinct_verified_pool_nodes is None or not v8_fields_ok):
         return dump(result)
     age_h = (dt.datetime.now().timestamp() - os.path.getmtime(args.bootstrap)) / 3600.0
     step("bootstrap_freshness", age_h <= max_age_h, {"age_hours": round(age_h, 2), "max_hours": max_age_h})
@@ -168,6 +189,10 @@ def main():
             "--min-distinct-publish-targets", str(min_distinct_publish_targets),
             "--min-distinct-verified-pool-nodes", str(min_distinct_verified_pool_nodes),
             *[x for peer in assigned_peers for x in ("--assigned-peer", peer)],
+            "--corpus-mode", corpus_mode or "assigned-zone-v7",
+            "--warning-threshold-ratio", str(warning_threshold_ratio if warning_threshold_ratio is not None else 0.20),
+            "--min-effective-samples", str(min_effective_samples if min_effective_samples is not None else 10),
+            "--escalation-verdict", escalation_verdict or "no_rejection_warning",
             "--attest-i-am-the-experiment-operator"]
 
     # 3. gate check
@@ -257,6 +282,11 @@ def main():
                 "min_operational_ack_hit_keys": min_operational_ack_hit_keys,
                 "min_distinct_publish_targets": min_distinct_publish_targets,
                 "min_distinct_verified_pool_nodes": min_distinct_verified_pool_nodes,
+                "corpus_mode": corpus_mode,
+                "warning_threshold_ratio": warning_threshold_ratio,
+                "min_effective_samples": min_effective_samples,
+                "escalation_on_warning": escalation_on_warning,
+                "escalation_verdict": escalation_verdict,
                 "bootstrap_sha256": sha256(args.bootstrap),
                 "bootstrap_capture_time": bootstrap_capture,
                 "binary_sha256": sha256(MINI),

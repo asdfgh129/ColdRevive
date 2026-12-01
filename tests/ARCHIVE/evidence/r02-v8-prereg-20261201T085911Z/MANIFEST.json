@@ -1,0 +1,21 @@
+{
+  "suite": "R-02",
+  "schema": "coldrevive.r02-v8-prereg-manifest/v1",
+  "batch": "r02-v8-prereg-20261201T085911Z",
+  "criteria_sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
+  "verdict": "DRY_RUN_GATE_PASSED: criteria fixed before sampling; no public packets sent",
+  "files": {
+    "criteria.toml": {
+      "bytes": 15972,
+      "sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496"
+    },
+    "dry-run-gate.json": {
+      "bytes": 3143,
+      "sha256": "00cfa75e14cefa2ad1b295cebe16157420dd93289e8e40e4c89eac46837b0960"
+    },
+    "RUN-STATEMENT.md": {
+      "bytes": 2488,
+      "sha256": "1b54c350eca49b951aae7883e09cb599d4674f7146d8f3464d0ec777cb88b649"
+    }
+  }
+}

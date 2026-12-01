@@ -1,0 +1,1 @@
+{"node_id":"SELFTEST","private_ip":"192.168.1.222","wake_port":18911,"bt_port":18912,"endpoints":[{"kind":"private-lan","ip":"192.168.1.222","port":18911,"internal_port":18911,"evidence":"configured-private-host"}],"bt_external":null,"relay":null,"nat_type":"unknown","public_udp_egress_ok":false,"probed_at":1796115144,"s6_status":"not_run","evidence_valid_for_pass":false}

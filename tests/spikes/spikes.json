@@ -2762,7 +2762,7 @@
     "decision_basis": "DOC-35 decision 6 (authorize public KAD/DHT publish) + decision 7=C (override G0 cap, full dual-track) + DOC-39 decision 9=A (2026-11-29 21:27 owner signed: do not close R-02, v7 preregistered 2026-11-30 with split node metrics; R-02 remains open)",
     "owner": "项目所有者",
     "criteria_file": "tests/fixtures/r02-operational-rate.toml",
-    "criteria_sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
+    "criteria_sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
     "v4_registered_at": "2026-11-29T21:35:09+08:00",
     "public_gate_requested": true,
     "public_gate_config": {
@@ -2806,7 +2806,7 @@
       "不得写 R-02 已关闭",
       "不得报成功率/可达率"
     ],
-    "criteria_version": "r02-operational-rate-v7",
+    "criteria_version": "r02-operational-rate-v8",
     "criteria_chain": [
       {
         "version": "r02-operational-rate-v1",
@@ -2842,9 +2842,14 @@
         "version": "r02-operational-rate-v7",
         "sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
         "outcome": "preregistered 2026-11-30 15:30+08:00; not executed at registration; split node metrics; v7 salt; no pass implied"
+      },
+      {
+        "version": "r02-operational-rate-v8",
+        "sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
+        "outcome": "preregistered 2026-12-01 16:55:48+08:00; not executed at registration; random unrelated corpus + per-target live-id verification + verified-in-zone-only publish; second bucket >20% => escalate_r02; no pass implied"
       }
     ],
-    "previous_criteria_sha256": "5da53ea0d9fbe7e8f67aadd51c91d1fa1d9ac23094c388d046a78c60594adf93",
+    "previous_criteria_sha256": "754514485395e15d5640c1cc95f7949ea2c75a482352cf27ad63632e1a597f8c",
     "previous_run": {
       "evidence_dir": "tests/ARCHIVE/evidence/r02-operational-rate-v2-20261129T105243Z",
       "verdict": "inconclusive_wall_clock_cap",
@@ -3239,12 +3244,16 @@
       "signed_at": "2026-11-30T15:48:00+08:00",
       "owner_wording": "1决定选A",
       "scope": "语料与目标 KadID 无关 + 收敛后逐目标 live ID 校验 + 只向承接者发布 + 三桶口径不变",
-      "criteria_preregistered": false,
+      "criteria_preregistered": true,
       "executed": false,
       "escalation_rule": "若 v8 第二桶 > 20%，结论是升级 R-02，不是关闭；该规则须写进 v8 判据本身",
       "status_unchanged": "prepared",
-      "note": "授权不等于已采样；v8 必须先预注册新 sha 才可发公网包；旧版结论互不回写"
-    }
+      "note": "判据已按 DOC-40 决定 1=A 预注册并固定 sha；采样前须按新 sha 运行包装器，v2～v7 结论互不回写。",
+      "criteria_version": "r02-operational-rate-v8",
+      "criteria_sha256": "6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496",
+      "registered_at": "2026-12-01T16:55:48+08:00"
+    },
+    "v8_registered_at": "2026-12-01T16:55:48+08:00"
   },
   "g4_security_acceptance": {
     "recorded_at": "2026-11-30T21:40:00+08:00",

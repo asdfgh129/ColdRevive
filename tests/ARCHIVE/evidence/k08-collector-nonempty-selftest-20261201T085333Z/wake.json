@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "path": "private-lan",
+  "strategy": "none",
+  "rtt_ms": 1,
+  "attempts": [
+    {
+      "kind": "private-lan",
+      "addr": "192.168.1.222:18911",
+      "ok": true,
+      "detail": "punch_sent=1 punch_acked=true peer_punched=false",
+      "rtt_ms": 1
+    }
+  ],
+  "notes": [
+    "对端无外部映射证据：仅私网直连候选，跨 NAT 可达性未证明",
+    "强制候选路径：跳过可达性决策（仅验收量具用）"
+  ],
+  "reach_lookup": null,
+  "ack_status": "OK",
+  "s6_status": "not_run",
+  "evidence_valid_for_pass": false,
+  "error": null
+}

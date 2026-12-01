@@ -1,0 +1,20 @@
+{
+  "indexed": true,
+  "already_known": true,
+  "file_hash": "546e0151960a88d3dd093fa1c130d3a12210efbec39aecf4ffcf71955e748f6e",
+  "sha1": "26181741a1997a33647e6953a6ea0dc3b8e9bab0",
+  "ed2k_hash": "5c5baf4df237b2e4265e7e405c409ac2",
+  "size": 36,
+  "keywords": [
+    "sample"
+  ],
+  "keywords_source": "tokenized",
+  "language": "en",
+  "keywords_expanded": [
+    "sample"
+  ],
+  "synonym_added": 0,
+  "entries": 1,
+  "index_status": "fresh",
+  "error": ""
+}
