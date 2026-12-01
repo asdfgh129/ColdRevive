@@ -20,7 +20,7 @@
 ## 二、当前状态
 - G4 第一句：S-1～S-8 按判据 v2（sha `a1ad7c18…80065`）全部成立，S-6 五层双机补齐；
   第三句按上述决定结案；第二句公测 KPI 仍有 K-03 干净 72 h 未收口、K-08 无同意数据，
-  **G4 三句整体仍不可宣布通过**；K-05 已按 v1.1 重采且观测高于合格线，但不代签 pass。
+  **G4 三句整体仍不可宣布通过**；K-05 已按 v1.1 由所有者回填单项 pass。
 - DOC-43 v1.0 公测 KPI 已签冻结，sha `25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50`，
   **勿改文件**（其中状态是签署时点）。
   - K-01：T0 21/21 + T1 real 11/11 = 32/32、BLOCKED=0、`evidence_valid=true`；
@@ -40,12 +40,16 @@
     污染比例 2%、95% 合格线与分母规则不变；DOC-43 v1.0 未改。v1.0 的 50% 污染观测
     `0.516/0.513/0.4835` 只作诊断，证据 `kpi-k05-pollution-v2-20261201T024400Z/`。
     按 v1.1 在 222 重采 3×100 得 `0.981/0.978/0.978`、0 超时，证据
-    `kpi-k05-v11-20261201T032059Z/`；脚本不置 pass。生产 CLI 需 `--index-envelope plain`。
+    `kpi-k05-v11-20261201T032059Z/`；所有者 11:36 明示「K-05 判 pass」，
+    已人工回填单项 pass（脚本未自动置位）。生产 CLI 需 `--index-envelope plain`。
   - K-06：8 行均有真实互操作素材、6 条例外，机器 `g3_status=not_run`、人工
     `closed_with_exceptions`，不写 100%。
   - K-07：Windows/Linux x86_64 release 包分别 5.73/6.24 MB（SI 限 60 MB），
     尚未上传发布渠道；macOS/aarch64 `not_verified`。
-  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py` 已建，无 14 天同意数据 → `not_verified`。
+  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py` 已建；补查确认**消费端有、
+    采集端无**（客户端无 consent opt-in 与 node_hash/day/path 事件导出），
+    且无真实受邀节点 14 天同意数据 → `not_verified`。关闭需先实现同意开关与脱敏事件输出，
+    再由真实受邀节点跑满 14 天后导出描述性报告；不设数值合格率。
 - R-02 未关闭：v2 触帽、v3 误用 keyword-key、v4 判据
   `0ec153f8…6483`（24 key / 674.74 s）verdict `inconclusive_probe_capability`；
   后续重采必须新判据 + 新 sha，不能调阈值解释旧数据。
