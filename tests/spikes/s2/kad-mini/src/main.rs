@@ -516,9 +516,10 @@ impl Client {
         // Both 0xE4 plaintext and 0xE5 zlib-packed (and obfuscated) responses are
         // valid KAD replies. Misclassifying a packed frame as a protocol failure
         // would corrupt the RISK R-02 three-bucket observation semantics.
-        let (op, payload) = decode_wire_for(&data, Some(&self.id)).map_err(io::Error::other)?;
+        let (op, payload) = decode_wire_for(&data, Some(&self.id))
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
         if op != expected {
-            return Err(io::Error::other(format!(
+            return Err(io::Error::new(io::ErrorKind::Other, format!(
                 "expected opcode 0x{expected:02x} ({}), got 0x{op:02x} ({})",
                 opcode_name(expected),
                 opcode_name(op)
