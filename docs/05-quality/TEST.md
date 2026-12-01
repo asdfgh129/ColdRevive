@@ -2,10 +2,10 @@
 doc_id: DOC-12
 title: 测试计划（TEST）
 category: 质量
-version: 3.2
+version: 3.3
 status: 待评审
 owner: 测试组
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # 测试计划（TEST）
@@ -20,7 +20,8 @@ updated: 2026-11-27
 > **5 pass / 1 not_verified**；`not_verified` 指唤醒线程逐线程优先级没有取得证据，
 > **不是 fail，也不是 pass**，不得用握手功能或进程级读数替代。
 
-> 编号 DOC-12 · 版本 3.2 · 状态 待评审 · 责任人 测试组 · 更新 2026-11-27
+> 编号 DOC-12 · 版本 3.3 · 状态 待评审 · 责任人 测试组 · 更新 2026-12-01
+> **v3.3**：新增 §2.19，记录 v2.4.201～v2.4.202 的 eD2k 扩展能力本地验证与公网 BLOCKED 边界；不判 pass、不报成功率/可达率、不改门禁字段。
 > **v3.2**：新增 §2.17 NFR-02 macOS 真机运行时复核，明确 NFR-02 两个分句、
 > macOS 只验证第二分句、以及 `not_verified` 的准确含义；不改门禁口径，
 > `g2_claim` / 三个工具字段 / `runtime_verified` / `counts_toward_nfr02` 均未改。
@@ -696,6 +697,24 @@ Darwin `getpriority(PRIO_DARWIN_THREAD, 0)` 只能读**调用线程**；本包�
 BT-over-punched-TCP 公网双端 daemon 实测、NFR-04 公网 P95、LEDBAT（需新 ADR，EX-1 仍 FAIL）、
 FR-25 公网侧 R-02 复审。详见 `docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。
 不得写成「M3 全部完成」。
+
+### 2.19 eD2k 扩展能力本地验证与公网边界（2026-12-01 新增）
+
+v2.4.201～v2.4.202 按 209 上 eMule 0.60d 同版本源码 `irwir/eMule @ 033762b` 逐字节 pin 后补：
+
+| 能力 | 本地验证 | 证据 / 边界 |
+| :--- | :--- | :--- |
+| 裸 `ed2k://` 下载 + KAD 源字典 | `cr-ed2k` 单测与生产栈回环：fileID 最终 `ed2k_hash` 校验、0x51/0x52 hashset 对已收字节逐块对账、0x44/0x34 编解码与 HighID tag | `ed2k-link-source-kad-unit-20261201.json`；真实 aMule 源发布/查询 BLOCKED（221 在 K-03 干净 72 h soak，不能起压测） |
+| AICH | `0x9B/0x9C` SHA-1 树、恢复数据、master + 逐块校验；生产栈可回 0x9C | `ed2k-aich-sx-credit-server-unit-20261201.json`；真 eMule 0x60d 应答 BLOCKED（209 `D:\eMule\incoming` 为空） |
+| SX2 v4 源交换 | `0x83/0x84`、29 B v4 记录、hybrid ID 字节序、低 ID 过滤、500 条上限 | 同上；真 peer 0x84 未取得 |
+| 本地 credit | `GetScoreRatio` 三档取最小、TSV 账本、上传队列排序 | 同上；无 secure identification/RSA，不冒充 eMule 已验证积分 |
+| LoginServer | 假 server 闭环核对 `0x01 → 0x40 → 0x16 → 0x33` 字节格式；公网目标必须 `--public` | `ed2k-server-login-real-blocked-20261201.json`：从 210 与 209 对 4 台公网 server 均超时/拒绝，未取得 0x40/0x33 |
+
+**回归与判读**：`cargo test --workspace` **627 passed / 0 failed / 3 ignored**（`cr-ed2k` 70+4+8、
+`coldrevive-ed2k` 5、`coldrevived` 103）。报告位于 `tests/e2e/w25-daemon/reports/`，
+台账见 `tests/ARCHIVE/TEST-RUNS-2026-12-01.md`。本地闭环只证明线格式与实现自洽；
+**不判 pass、不报成功率/可达率、不外推公网可用**，门禁字段与 R-02 状态不变。
+证据文件：`tests/e2e/w25-daemon/reports/ed2k-{link-source-kad-unit,aich-sx-credit-server-unit,server-login-real-blocked,extended-features-real-blocked}-20261201.json`。
 
 ## 3. 兼容性矩阵（必须全绿）
 

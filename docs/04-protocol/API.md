@@ -2,15 +2,15 @@
 doc_id: DOC-10
 title: 接口规范（API）
 category: 协议
-version: 2.0
+version: 2.2
 status: 待评审
 owner: 内核组 / 前端组
-updated: 2026-11-09
+updated: 2026-12-01
 ---
 
 # 接口规范（API）
 
-> 编号 DOC-10 · 版本 2.0 · 状态 待评审 · 责任人 内核组 / 前端组 · 更新 2026-11-09
+> 编号 DOC-10 · 版本 2.2 · 状态 待评审 · 责任人 内核组 / 前端组 · 更新 2026-12-01
 > 单端口设计见 [ARCH §3.1](../02-architecture/ARCH.md)；私有唤醒报文见 [PROTO](PROTO.md)。
 
 ## 1. HTTP 路径总表
@@ -46,6 +46,24 @@ updated: 2026-11-09
 
 **兼容性目标**：AriaNg、Aria2 Explorer 等现成前端与浏览器插件可直接接入，零成本获得多端远程管理与下载捕获能力（[PRD C7](../01-product/PRD.md)）。
 
+> **v2.1 实现口径（2026-12-01）**：上表是目标接口面，不等于每项都已接线。当前 `coldrevived`
+> 实际实现 `aria2.addUri` / `tellStatus` / `tellActive` / `tellWaiting` / `tellStopped` /
+> `getGlobalStat` / `getVersion` / `pause` / `forcePause` / `pauseAll` / `resume` / `resumeAll` /
+> `remove` / `forceRemove` / `removeDownloadResult` 与 `coldrevive.ed2kStatus`。
+> `aria2.addUri` 只会真取回并解析 `http://` 的 `.torrent`；`https://` 不支持，magnet 仅登记为
+> waiting。`aria2.addTorrent`、`aria2.unpause`、`coldrevive.search/wake/shared.*`、
+> `/api/v1/search|shared|config` 尚未接线；内置 UI 的“继续”已改为调用 `aria2.resume`。
+> eD2k 的真实操作走 `/cli ed2k-link|ed2k-serve|ed2k-download|ed2k-status|ed2k-list` 与
+> `coldrevive-ed2k` 的 `search/link/download/serve/publish-source/search-source/source-codec`。
+>
+> **v2.2 补充（2026-12-01）**：`coldrevive-ed2k` 另有 `aich`（本地树/0x9C 恢复数据）、
+> `sources`（SX2 v4 0x83/0x84）、`credits`（本地账本）、`server-search`（eD2k server
+> 0x01 登录、0x40 IDCHANGE、0x16 关键词搜索、0x33 结果）。这些是独立 CLI 子命令，
+> 未接入 JSON-RPC；`server-search` 对非 RFC1918 server 必须显式 `--public`。
+> 守护进程另有 `/cli ed2k-download --link <ed2k://...> --out <path>`，与
+> `coldrevive-ed2k download --link` 共用生产栈的最终 hash 校验。
+> 真实 server/公网 eD2k 普遍可用性仍未取得证据，按 BLOCKED 记录，不判 pass。
+
 ## 3. WebSocket 状态推送
 
 - 事件类型：`task.*`（新增/进度/完成/错误）、`seed.*`（切入/切出/活跃池变化）、`node.*`（唤醒结果、节点在线）、`stat.*`（速度、内存、上行周期快照）。
@@ -67,7 +85,7 @@ updated: 2026-11-09
 
 | 接口 | 场景 |
 | :--- | :--- |
-| `coldrevive-cli` | M1 MVP 入口：`search` / `wake` / `add` / `status` / `shared list` |
+| `coldrevive-cli` | `/cli` 薄客户端：`find` / `wake` / `publish` / `index` / `inspect` / `metrics` / `seed` / `seed-tasks` / `ed2k*` / `nat` / `dht` / `security` 等；调用形式 `--json --node <A\|B> <command> [args]` |
 | REST `/api/v1/*` | 自动化脚本、NAS Web UI |
 | MCP（可选） | AI 智能体管理下载与共享目录，参考 FluxDown 生态思路 |
 | 浏览器插件 | 捕获下载链接推送到 `/jsonrpc`，复用 aria2 插件协议 |

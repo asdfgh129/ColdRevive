@@ -6,10 +6,14 @@
 //! intrusion is unchanged.
 //!
 //! Intentionally NOT implemented (documented as scope, not gaps to hide):
-//! compression (OP_COMPRESSEDPART), obfuscation, credit / secure identification,
+//! eD2k TCP obfuscation, credit / secure identification, client-to-client
 //! source exchange, AICH, >4 GiB I64 packets, server (eD2k network) connection,
 //! and NAT traversal. ADR-011 explicitly leaves credit out until M1 measures
 //! its cost. The upload queue here is minimal: N slots, FIFO ranking, no credit.
+//! `OP_COMPRESSEDPART` is supported on both sides (stock aMule uploaders).
+//! Downloading from a bare `ed2k://` link is supported via [`RemoteFile`]: the
+//! fileID is taken from the link, never invented, and final bytes must still
+//! satisfy `ed2k_hash(link.fileID)`.
 
 #![allow(dead_code)]
 
@@ -18,7 +22,10 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::aich::{self, AichHashSet};
+use crate::credit::CreditLedger;
 use crate::kad::{ed2k_hash, ed2k_part_hashes, ED2K_PART_SIZE};
+use crate::source_exchange::{self as sx, SourceRecord};
 use crate::wire::{self as w, Hash16, Hello};
 
 // ------------------------------------------------------------- shared file --
@@ -48,27 +55,155 @@ impl SharedFile {
         format!("ed2k://|file|{}|{}|{}|/", self.name, self.data.len(), crate::sha1::hex(&self.hash()))
     }
     pub fn blocks(&self) -> Vec<(u32, u32)> {
-        let len = self.data.len() as u32;
-        let mut out = Vec::new();
-        let mut start = 0u32;
-        while start < len {
-            let end = (start + w::BLOCKSIZE).min(len);
-            out.push((start, end));
-            start = end;
-        }
-        out
+        blocks_for_len(self.data.len())
     }
+}
+
+/// 固定的 eD2k 请求块切分。下载端与 `RemoteFile` 共用，避免两套粒度漂移。
+fn blocks_for_len(len: usize) -> Vec<(u32, u32)> {
+    let len = len as u32;
+    let mut out = Vec::new();
+    let mut start = 0u32;
+    while start < len {
+        let end = (start + w::BLOCKSIZE).min(len);
+        out.push((start, end));
+        start = end;
+    }
+    out
+}
+
+/// 一条下载任务的输入。本地有参考文件时由 [`SharedFile`] 实现；只有
+/// `ed2k://` 链接时用 [`RemoteFile`]，hash 从链接读取且必须被最终字节验证。
+pub trait DownloadTarget {
+    fn name(&self) -> &str;
+    fn size(&self) -> usize;
+    fn hash(&self) -> Hash16;
+    /// 已 pin 的分块 hash（本地参考文件可算；裸链接只能从对端 hashset 读取）。
+    fn expected_part_hashes(&self) -> Option<Vec<Hash16>>;
+    fn blocks(&self) -> Vec<(u32, u32)> {
+        blocks_for_len(self.size())
+    }
+    /// 有本地参考文件时用于逐字节对账；盲下载返回 `None`。
+    fn reference_data(&self) -> Option<&[u8]>;
+}
+
+impl DownloadTarget for SharedFile {
+    fn name(&self) -> &str { &self.name }
+    fn size(&self) -> usize { self.data.len() }
+    fn hash(&self) -> Hash16 { SharedFile::hash(self) }
+    fn expected_part_hashes(&self) -> Option<Vec<Hash16>> { Some(self.part_hashes()) }
+    fn blocks(&self) -> Vec<(u32, u32)> { SharedFile::blocks(self) }
+    fn reference_data(&self) -> Option<&[u8]> { Some(&self.data) }
+}
+
+/// 从标准 `ed2k://|file|name|size|hash|/` 链接构造的下载目标，不需要本地副本。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteFile {
+    pub name: String,
+    pub size: usize,
+    pub file_id: Hash16,
+}
+
+impl RemoteFile {
+    pub fn new(name: impl Into<String>, size: usize, file_id: Hash16) -> Self {
+        RemoteFile { name: name.into(), size, file_id }
+    }
+    pub fn link(&self) -> String {
+        format!("ed2k://|file|{}|{}|{}|/",
+                percent_encode_name(&self.name), self.size, crate::sha1::hex(&self.file_id))
+    }
+}
+
+impl DownloadTarget for RemoteFile {
+    fn name(&self) -> &str { &self.name }
+    fn size(&self) -> usize { self.size }
+    fn hash(&self) -> Hash16 { self.file_id }
+    fn expected_part_hashes(&self) -> Option<Vec<Hash16>> { None }
+    fn reference_data(&self) -> Option<&[u8]> { None }
+}
+
+/// eD2k 文件名的最小百分号解码：未转义的 `|` 是字段分隔符，必须拒绝；
+/// `%XX` 解码成 UTF-8，其他字节原样保留。
+fn percent_decode_name(raw: &str) -> Result<String, String> {
+    if raw.is_empty() || raw.contains('|') || raw.contains('/') {
+        return Err("ed2k 链接文件名非法（空或含未转义的 | /）".into());
+    }
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = bytes.get(i + 1).and_then(|b| (*b as char).to_digit(16))
+                .ok_or_else(|| format!("ed2k 链接文件名 % 转义非法: {}", &raw[i..]))?;
+            let lo = bytes.get(i + 2).and_then(|b| (*b as char).to_digit(16))
+                .ok_or_else(|| format!("ed2k 链接文件名 % 转义非法: {}", &raw[i..]))?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|e| format!("ed2k 链接文件名不是 UTF-8: {e}"))
+}
+
+fn percent_encode_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-' | b'~' => out.push(*b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// 解析 `ed2k://|file|...`。额外段（如 `h=` AICH root、`sources,...`）合法但
+/// 本栈不消费：它们不会冒充已实现的 AICH/源交换能力。
+pub fn parse_ed2k_file_link(link: &str) -> Result<RemoteFile, String> {
+    let rest = link.strip_prefix("ed2k://|file|")
+        .ok_or("只支持 ed2k://|file| 文件链接")?;
+    let fields: Vec<&str> = rest.split('|').collect();
+    if fields.len() < 4 {
+        return Err("ed2k 链接缺 name/size/fileID 字段".into());
+    }
+    let name = percent_decode_name(fields[0])?;
+    let size: usize = fields[1].parse().map_err(|_| format!("ed2k 链接 size 非法: {}", fields[1]))?;
+    if size == 0 {
+        return Err("ed2k 链接 size 不能为 0".into());
+    }
+    let file_id = cr_hash_unhex16(fields[2])
+        .ok_or_else(|| format!("ed2k 链接 fileID 非法: {}", fields[2]))?;
+    Ok(RemoteFile::new(name, size, file_id))
+}
+
+fn cr_hash_unhex16(s: &str) -> Option<Hash16> {
+    if s.len() != 32 { return None; }
+    let b = s.as_bytes();
+    let mut out = [0u8; 16];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = (b[2 * i] as char).to_digit(16)?;
+        let lo = (b[2 * i + 1] as char).to_digit(16)?;
+        *slot = ((hi << 4) | lo) as u8;
+    }
+    Some(out)
 }
 
 // ------------------------------------------------------------ upload queue --
 
-/// Minimal FIFO upload queue. `acquire` returns `None` when a slot was granted
-/// and `Some(rank)` (1-based) when the requester must wait. No credit system.
-#[derive(Debug)]
+/// Upload queue. `acquire` keeps the old FIFO/rank API; `acquire_with_credit`
+/// additionally sorts by eMule 0.60d `wait_secs × score_ratio`.
+#[derive(Clone, Copy, Debug)]
+struct WaitingPeer {
+    id: u64,
+    user_hash: Hash16,
+    since: Instant,
+}
+
 pub struct UploadQueue {
     pub max_slots: usize,
     active: HashSet<u64>,
-    waiting: Vec<u64>,
+    waiting: Vec<WaitingPeer>,
     next_id: u64,
 }
 
@@ -81,19 +216,46 @@ impl UploadQueue {
         self.next_id += 1;
         id
     }
+
+    /// 旧 FIFO 口径：没有 userhash/账本时 ratio=1，与 credit 未启用等价。
     pub fn acquire(&mut self, id: u64) -> Option<u16> {
+        self.acquire_with_credit(id, &[0u8; 16], None)
+    }
+
+    /// eMule 0.60d `GetScore` 的最小口径：等待秒数 × credit ratio（文件优先级按 normal）。
+    /// ratio 只影响排队顺序，不给任何 peer 免排队/插队特权。
+    pub fn acquire_with_credit(
+        &mut self,
+        id: u64,
+        user_hash: &Hash16,
+        credits: Option<&CreditLedger>,
+    ) -> Option<u16> {
         if self.active.len() < self.max_slots && !self.active.contains(&id) {
             self.active.insert(id);
-            self.waiting.retain(|x| *x != id);
-            None
-        } else {
-            if !self.waiting.contains(&id) {
-                self.waiting.push(id);
-            }
-            let pos = self.waiting.iter().position(|x| *x == id).unwrap_or(0);
-            Some((pos + 1) as u16)
+            self.waiting.retain(|p| p.id != id);
+            return None;
         }
+        if let Some(pos) = self.waiting.iter().position(|p| p.id == id) {
+            self.waiting[pos].user_hash = *user_hash;
+            self.waiting[pos].since = self.waiting[pos].since.min(Instant::now());
+        } else {
+            self.waiting.push(WaitingPeer { id, user_hash: *user_hash, since: Instant::now() });
+        }
+        let now = Instant::now();
+        let score = |p: &WaitingPeer| -> (f32, Instant) {
+            let waited = now.saturating_duration_since(p.since).as_secs_f32().max(1e-6);
+            let ratio = credits.map(|c| c.wait_score(&p.user_hash, waited) / waited)
+                .unwrap_or(1.0);
+            (waited * ratio, p.since)
+        };
+        // 高分在前；同分按更早进入队列者优先。
+        self.waiting.sort_by(|a, b| {
+            score(b).0.total_cmp(&score(a).0).then_with(|| score(a).1.cmp(&score(b).1))
+        });
+        let pos = self.waiting.iter().position(|p| p.id == id).unwrap_or(0);
+        Some((pos + 1) as u16)
     }
+
     pub fn release(&mut self, id: u64) {
         self.active.remove(&id);
     }
@@ -161,7 +323,13 @@ impl Link {
 pub struct DownloadResult {
     pub peer_hello: Option<Hello>,
     pub peer_filename: Option<String>,
+    /// 对端 0x51/0x52 分块 hashset 是否与本地已知/已收字节算出的 hashset 一致。
     pub hashset_verified: bool,
+    /// 对端确实回过 HASHSETANSWER（盲下载时还没有本地参照，不能等同 verified）。
+    pub peer_hashset_answered: bool,
+    pub peer_hashset: Option<Vec<Hash16>>,
+    /// 是否有本地参考文件可做逐字节对账；盲下载只看 ed2k_hash。
+    pub reference_available: bool,
     pub queue_rank_seen: Option<u32>,
     pub bytes_received: usize,
     pub blocks_received: usize,
@@ -190,7 +358,7 @@ fn land_part(
     in_flight: &mut Vec<(u32, u32)>,
     pending: &mut Vec<(u32, u32)>,
     out: &mut DownloadResult,
-    expected_data: &[u8],
+    reference: Option<&[u8]>,
 ) -> Result<(), String> {
     let s = start as usize;
     let e = end as usize;
@@ -206,9 +374,16 @@ fn land_part(
     in_flight.retain(|r| !done(r));
     pending.retain(|r| !done(r));
     if covered_by(received, 0, buffer.len() as u32) {
-        out.data = buffer.clone();
         out.hash_matches = ed2k_hash(buffer) == *hash;
-        out.content_matches = buffer.as_slice() == expected_data;
+        // 有本地参考时逐字节对账；盲下载没有参考字节，hash 一致就是内容一致。
+        out.content_matches = match reference {
+            Some(expected) => buffer.as_slice() == expected,
+            None => out.hash_matches,
+        };
+        if let Some(peer_parts) = out.peer_hashset.as_ref() {
+            out.hashset_verified = ed2k_part_hashes(buffer) == *peer_parts;
+        }
+        out.data = buffer.clone();
         link.send_frame(&w::end_of_download(hash))?;
         out.completed = out.hash_matches && out.content_matches;
         if !out.completed {
@@ -220,8 +395,23 @@ fn land_part(
     Ok(())
 }
 
-pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, timeout: Duration) -> DownloadResult {
+pub fn download<T: DownloadTarget + ?Sized>(
+    stream: TcpStream, target: &T, our_hello: &Hello, timeout: Duration,
+) -> DownloadResult {
+    download_with_credits(stream, target, our_hello, timeout, None)
+}
+
+/// 与 [`download`] 相同，但在完成后按 peer userhash 累计「我们下载到的字节」，
+/// 供本地 credit 账本评分。未提供账本时行为与旧版完全一致。
+pub fn download_with_credits<T: DownloadTarget + ?Sized>(
+    stream: TcpStream,
+    target: &T,
+    our_hello: &Hello,
+    timeout: Duration,
+    credits: Option<Arc<Mutex<CreditLedger>>>,
+) -> DownloadResult {
     let mut out = DownloadResult::default();
+    out.reference_available = target.reference_data().is_some();
     let deadline = Instant::now() + timeout;
     // 读超时只用于轮询上传队列；半帧由 Link.pending 保留，不会再错位。
     // 5s 足够宽松，避免对真实 aMule 的慢速应答发重复 REQUESTPARTS。
@@ -233,10 +423,12 @@ pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, tim
         }
     };
 
-    let hash = expected.hash();
-    let parts = expected.part_hashes();
-    let mut buffer = vec![0u8; expected.data.len()];
-    let mut pending = expected.blocks();
+    let hash = target.hash();
+    let expected_parts = target.expected_part_hashes();
+    let reference = target.reference_data();
+    let size = target.size();
+    let mut buffer = vec![0u8; size];
+    let mut pending = target.blocks();
     let mut in_flight: Vec<(u32, u32)> = Vec::new();
     // 已收到的字节区间（合并后）。真实客户端的回帧粒度与请求粒度不一致，
     // 只能用「请求区间是否已被已收区间完全覆盖」来判断进度。
@@ -281,7 +473,9 @@ pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, tim
                         return Err("REQFILENAMEANSWER carried a different fileID".into());
                     }
                     out.peer_filename = Some(name);
-                    if expected.needs_hashset() {
+                    // 裸链接没有本地参考 hashset，但同样向对端索取：收齐字节后
+                    // 用 ed2k_part_hashes 逐块对账，避免只信最后一条整文件 hash。
+                    if size >= ED2K_PART_SIZE {
                         link.send_frame(&w::hashset_request(&hash))?;
                     } else {
                         link.send_frame(&w::start_upload_req(&hash))?;
@@ -292,13 +486,17 @@ pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, tim
                     if h != hash {
                         return Err("HASHSETANSWER carried a different fileID".into());
                     }
-                    if got != parts {
-                        return Err(format!(
-                            "hashset mismatch: got {} parts, expected {} (exact-PARTSIZE Red rule)",
-                            got.len(), parts.len()
-                        ));
+                    if let Some(parts) = expected_parts.as_ref() {
+                        if got != *parts {
+                            return Err(format!(
+                                "hashset mismatch: got {} parts, expected {} (exact-PARTSIZE Red rule)",
+                                got.len(), parts.len()
+                            ));
+                        }
+                        out.hashset_verified = true;
                     }
-                    out.hashset_verified = true;
+                    out.peer_hashset_answered = true;
+                    out.peer_hashset = Some(got);
                     link.send_frame(&w::start_upload_req(&hash))?;
                 }
                 w::op::ACCEPTUPLOADREQ => {
@@ -323,7 +521,7 @@ pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, tim
                     last_progress = Instant::now();
                     land_part(&mut link, &hash, start, end, &data, &mut buffer,
                               &mut received, &mut in_flight, &mut pending, &mut out,
-                              &expected.data)?;
+                              reference)?;
                 }
                 w::op::COMPRESSEDPART => {
                     // stock aMule / 我们的 `--compressed-parts` 上传端：
@@ -349,7 +547,7 @@ pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, tim
                     land_part(&mut link, &hash, start as u32,
                               (start + data.len()) as u32, &data, &mut buffer,
                               &mut received, &mut in_flight, &mut pending, &mut out,
-                              &expected.data)?;
+                              reference)?;
                 }
                 w::op::FILEREQANSNOFIL => return Err("peer does not have the file (OP_FILEREQANSNOFIL)".into()),
                 w::op::CANCELTRANSFER => return Err("peer cancelled the transfer".into()),
@@ -372,6 +570,13 @@ pub fn download(stream: TcpStream, expected: &SharedFile, our_hello: &Hello, tim
 
     if let Err(e) = run {
         out.error = Some(e);
+    }
+    if let (Some(hello), Some(ledger)) = (out.peer_hello.as_ref(), credits.as_ref()) {
+        if out.bytes_received > 0 {
+            if let Ok(mut ledger) = ledger.lock() {
+                ledger.add_downloaded(hello.user_hash, out.bytes_received as u64);
+            }
+        }
     }
     out.log = link.log;
     out
@@ -440,6 +645,166 @@ fn send_next_batch(link: &mut Link, pending: &mut Vec<(u32, u32)>, in_flight: &m
     link.send_frame(&w::request_parts(hash, &batch))
 }
 
+/// 客户端主动索取 SX2 源列表（0.60d `SendBlockRequests` 的 OP_REQUESTSOURCES2）。
+#[derive(Default, Debug)]
+pub struct SourceExchangeResult {
+    pub peer_hello: bool,
+    pub request_sent: bool,
+    pub file_id: Option<Hash16>,
+    pub version: Option<u8>,
+    pub sources: Vec<SourceRecord>,
+    pub error: Option<String>,
+    pub log: Vec<LogEntry>,
+}
+
+pub fn request_sources(
+    stream: TcpStream,
+    file_id: &Hash16,
+    our_hello: &Hello,
+    timeout: Duration,
+) -> SourceExchangeResult {
+    let mut out = SourceExchangeResult::default();
+    let deadline = Instant::now() + timeout;
+    let mut link = match stream.set_read_timeout(Some(Duration::from_secs(5))) {
+        Ok(()) => Link::new(stream),
+        Err(e) => {
+            out.error = Some(format!("set read timeout: {e}"));
+            return out;
+        }
+    };
+    let run = (|| -> Result<(), String> {
+        link.send_frame(&w::hello_frame(our_hello))?;
+        while Instant::now() < deadline {
+            let packet = match link.recv() {
+                Ok(p) => p,
+                Err(e) if e.contains("read eD2k") && Instant::now() < deadline => continue,
+                Err(e) => return Err(e),
+            };
+            if packet.opcode != w::op::HELLOANSWER { continue; }
+            w::parse_hello(&packet.payload, false)?;
+            out.peer_hello = true;
+            break;
+        }
+        if !out.peer_hello {
+            return Err("SX2 request timed out before HELLOANSWER".into());
+        }
+        let payload = sx::request_payload(file_id, sx::VERSION, 0);
+        link.send(w::PROT_EMULE, w::op::REQUESTSOURCES2, &payload)?;
+        out.request_sent = true;
+        while Instant::now() < deadline {
+            let packet = match link.recv() {
+                Ok(p) => p,
+                Err(e) if e.contains("read eD2k") && Instant::now() < deadline => continue,
+                Err(e) => return Err(e),
+            };
+            if packet.opcode != w::op::ANSWERSOURCES2 { continue; }
+            let answer = sx::parse_answer(&packet.payload)?;
+            if answer.file_id != *file_id {
+                return Err("SX2 answer carried a different fileID".into());
+            }
+            out.file_id = Some(answer.file_id);
+            out.version = Some(answer.version);
+            out.sources = answer.sources;
+            return Ok(());
+        }
+        Err("SX2 request timed out before 0x84 answer".into())
+    })();
+    if let Err(e) = run {
+        out.error = Some(e);
+    }
+    out.log = link.log;
+    out
+}
+
+/// 客户端主动索取并校验一个 part 的 AICH 恢复数据（0.60d `SendAICHRequest`）。
+#[derive(Default, Debug)]
+pub struct AichRecoveryResult {
+    pub peer_hello: bool,
+    pub request_sent: bool,
+    pub answered: bool,
+    pub verification: Option<aich::AichVerification>,
+    pub error: Option<String>,
+    pub log: Vec<LogEntry>,
+}
+
+/// 对已选文件的一个 part 发 `OP_AICHREQUEST(0x9B)`，用 0x9C 应答恢复数据
+/// 校验 `master hash` 与逐块 SHA-1。`part_data` 必须是该 part 的完整字节。
+pub fn request_aich_recovery(
+    stream: TcpStream,
+    file_id: &Hash16,
+    file_size: u64,
+    part: u32,
+    master: &[u8; aich::HASH_SIZE],
+    part_data: &[u8],
+    our_hello: &Hello,
+    timeout: Duration,
+) -> AichRecoveryResult {
+    let mut out = AichRecoveryResult::default();
+    let deadline = Instant::now() + timeout;
+    let mut link = match stream.set_read_timeout(Some(Duration::from_secs(5))) {
+        Ok(()) => Link::new(stream),
+        Err(e) => {
+            out.error = Some(format!("set read timeout: {e}"));
+            return out;
+        }
+    };
+    let run = (|| -> Result<(), String> {
+        link.send_frame(&w::hello_frame(our_hello))?;
+        while Instant::now() < deadline {
+            let packet = match link.recv() {
+                Ok(p) => p,
+                Err(e) if e.contains("read eD2k") && Instant::now() < deadline => continue,
+                Err(e) => return Err(e),
+            };
+            if packet.opcode != w::op::HELLOANSWER {
+                continue;
+            }
+            w::parse_hello(&packet.payload, false)?;
+            out.peer_hello = true;
+            break;
+        }
+        if !out.peer_hello {
+            return Err("AICH request timed out before HELLOANSWER".into());
+        }
+        if part > u16::MAX as u32 {
+            return Err("AICH part number does not fit u16".into());
+        }
+        let payload = aich::aich_request_payload(file_id, part as u16, master);
+        link.send(w::PROT_EMULE, w::op::AICHREQUEST, &payload)?;
+        out.request_sent = true;
+        while Instant::now() < deadline {
+            let packet = match link.recv() {
+                Ok(p) => p,
+                Err(e) if e.contains("read eD2k") && Instant::now() < deadline => continue,
+                Err(e) => return Err(e),
+            };
+            if packet.opcode != w::op::AICHANSWER {
+                continue;
+            }
+            let answer = aich::parse_aich_answer(&packet.payload)?;
+            if answer.file_id != *file_id {
+                return Err("AICH answer carried a different fileID".into());
+            }
+            if answer.part.is_none() {
+                return Err("peer denied AICH request (16-byte fileID only)".into());
+            }
+            if answer.part != Some(part as u16) || answer.master != Some(*master) {
+                return Err("AICH answer part/master mismatch".into());
+            }
+            out.answered = true;
+            let set = AichHashSet::from_size(file_size);
+            out.verification = Some(set.verify_part_recovery(part, part_data, &answer.recovery, master)?);
+            return Ok(());
+        }
+        Err("AICH request timed out before 0x9C answer".into())
+    })();
+    if let Err(e) = run {
+        out.error = Some(e);
+    }
+    out.log = link.log;
+    out
+}
+
 // ----------------------------------------------------------------- upload --
 
 #[derive(Default, Debug)]
@@ -457,6 +822,13 @@ pub struct UploadResult {
     pub max_in_flight_bytes: usize,
     /// 会话结束时仍排队、尚未送出的请求字节数。对端停请求时该值 > 0 是预期行为。
     pub deferred_bytes: usize,
+    /// 收到的 0x9B AICH 恢复请求数（0.60d 线格式）。
+    pub aich_requests: usize,
+    /// 成功回送 0x9C 恢复数据的次数；拒绝请求不计入。
+    pub aich_answers_sent: usize,
+    /// 收到的 0x83 SX2 源请求 / 实际回送 0x84 的次数。
+    pub sx2_requests: usize,
+    pub sx2_answers_sent: usize,
     pub log: Vec<LogEntry>,
     pub error: Option<String>,
 }
@@ -491,6 +863,15 @@ pub struct ServeConfig {
     /// 的 0x46 分片上；该开关用于同一 A/B 验证帧形态是否是根因。
     /// 使用 std-only 的 stored-DEFLATE zlib 流，不宣称压缩率。
     pub compressed_parts: bool,
+
+    /// 客户端间 SX2 应答可分享的高 ID 源；空列表时对 0x83 不回源记录。
+    /// 这些候选必须来自已验证的连接，不把 KAD 源字典的未验证候选混进来。
+    pub source_records: Vec<SourceRecord>,
+    /// 应答的 SX 版本，上限 4（eMule 0.60d `SOURCEEXCHANGE2_VERSION`）。
+    pub source_exchange_version: u8,
+    /// credit 账本：拿到 peer userhash 后用于排队评分；会话结束时累计实际上行字节。
+    /// None = 旧 FIFO 行为。
+    pub credit_ledger: Option<Arc<Mutex<CreditLedger>>>,
 }
 
 impl Default for ServeConfig {
@@ -499,6 +880,9 @@ impl Default for ServeConfig {
             max_in_flight_bytes: Some(3 * w::BLOCKSIZE as usize),
             request_gated_pacing: false,
             compressed_parts: false,
+            source_records: Vec::new(),
+            source_exchange_version: sx::VERSION,
+            credit_ledger: None,
         }
     }
 }
@@ -658,6 +1042,7 @@ pub fn serve_with_config(
     let peer_id = queue.lock().map(|mut q| q.new_peer()).unwrap_or(0);
     let mut held_slot = false;
     let mut current_file: Option<SharedFile> = None;
+    let mut peer_hash: Option<Hash16> = None;
     // 注意（2026-11-24 反向 A/B 更正）：真 aMule 上传端发的是
     // OP_COMPRESSEDPART(0x40)/protocol 0xC5，约 1,070 B 的 zlib 帧对应
     // 184,320 B 块；不是 10,240 B 的 OP_SENDINGPART(0x46)。当前实现仍用
@@ -726,7 +1111,9 @@ pub fn serve_with_config(
                 };
             match packet.opcode {
                 w::op::HELLO => {
-                    out.peer_hello = Some(w::parse_hello(&packet.payload, true)?);
+                    let h = w::parse_hello(&packet.payload, true)?;
+                    peer_hash = Some(h.user_hash);
+                    out.peer_hello = Some(h);
                     link.send_frame(&w::hello_answer_frame(our_hello))?;
                 }
                 w::op::REQUESTFILENAME => {
@@ -770,9 +1157,55 @@ pub fn serve_with_config(
                         link.send_frame(&w::hashset_answer(&h, &f.part_hashes()))?;
                     }
                 }
+                w::op::AICHREQUEST => {
+                    // eMule 0.60d DownloadClient.cpp::ProcessAICHRequest。
+                    // 只有 shared file 的 master hash 与请求一致、且该 part 有
+                    // 足够字节时才回恢复数据；其余情况按 stock 行为只回 fileID。
+                    out.aich_requests += 1;
+                    let req = aich::parse_aich_request(&packet.payload)?;
+                    let deny = aich::aich_deny_payload(&req.file_id);
+                    let answer = files.iter().find(|f| f.hash() == req.file_id).and_then(|f| {
+                        if f.data.len() <= (aich::EMBLOCK_SIZE as usize) * (req.part as usize) + aich::EMBLOCK_SIZE as usize {
+                            return None;
+                        }
+                        let set = AichHashSet::new(&f.data).ok()?;
+                        let master = set.master_hash().ok()?;
+                        if master != req.master || u32::from(req.part) >= set.part_count() {
+                            return None;
+                        }
+                        let recovery = set.part_recovery_data(u32::from(req.part)).ok()?;
+                        Some(aich::aich_answer_payload(&req.file_id, req.part, &master, &recovery))
+                    });
+                    match answer {
+                        Some(payload) => {
+                            link.send(w::PROT_EMULE, w::op::AICHANSWER, &payload)?;
+                            out.aich_answers_sent += 1;
+                        }
+                        None => link.send(w::PROT_EMULE, w::op::AICHANSWER, &deny)?,
+                    }
+                }
+                w::op::REQUESTSOURCES2 => {
+                    // eMule 0.60d ListenSocket.cpp::OP_REQUESTSOURCES2：只对已知
+                    // 文件、且有可分享高 ID 源时回 0x84；否则静默（stock 行为）。
+                    out.sx2_requests += 1;
+                    let req = sx::parse_request(&packet.payload)?;
+                    let known = files.iter().any(|f| f.hash() == req.file_id);
+                    if known && !config.source_records.is_empty() {
+                        let version = req.version.min(config.source_exchange_version);
+                        let payload = sx::answer_payload(&req.file_id, &config.source_records, version)?;
+                        link.send(w::PROT_EMULE, w::op::ANSWERSOURCES2, &payload)?;
+                        out.sx2_answers_sent += 1;
+                    }
+                }
                 w::op::STARTUPLOADREQ => {
                     let mut q = queue.lock().map_err(|_| "upload queue poisoned".to_string())?;
-                    match q.acquire(peer_id) {
+                    let ledger = config.credit_ledger.as_ref().and_then(|m| m.lock().ok());
+                    let rank = match (peer_hash.as_ref(), ledger.as_deref()) {
+                        (Some(hash), Some(ledger)) => q.acquire_with_credit(peer_id, hash, Some(ledger)),
+                        _ => q.acquire(peer_id),
+                    };
+                    drop(ledger);
+                    match rank {
                         None => {
                             out.queue_granted = true;
                             held_slot = true;
@@ -820,6 +1253,13 @@ pub fn serve_with_config(
 
     if let Err(e) = run {
         out.error = Some(e);
+    }
+    if let (Some(hash), Some(ledger)) = (peer_hash.as_ref(), config.credit_ledger.as_ref()) {
+        if out.bytes_sent > 0 {
+            if let Ok(mut ledger) = ledger.lock() {
+                ledger.add_uploaded(*hash, out.bytes_sent as u64);
+            }
+        }
     }
     if held_slot {
         if let Ok(mut q) = queue.lock() {
@@ -869,6 +1309,39 @@ mod tests {
         q.release(a);
         assert_eq!(q.acquire(b), None); // FIFO: b, not c
         assert_eq!(q.acquire(c), Some(1));
+    }
+
+    #[test]
+    fn upload_queue_credit_ratio_beats_fifo() {
+        use crate::credit::CreditLedger;
+        let ledger = Arc::new(Mutex::new(CreditLedger::new()));
+        let high = [0x11u8; 16];
+        let low = [0x22u8; 16];
+        {
+            let mut l = ledger.lock().unwrap();
+            l.add_downloaded(high, 20 * 1_048_576);
+            l.add_uploaded(high, 2 * 1_048_576);
+            l.add_downloaded(low, 1_048_576);
+            l.add_uploaded(low, 8 * 1_048_576);
+        }
+        let (high_ratio, low_ratio) = {
+            let l = ledger.lock().unwrap();
+            (l.score_ratio(&high), l.score_ratio(&low))
+        };
+        assert!(high_ratio > low_ratio);
+
+        let mut q = UploadQueue::new(1);
+        let holder = q.new_peer();
+        let low_peer = q.new_peer();
+        let high_peer = q.new_peer();
+        assert_eq!(q.acquire(holder), None);
+        let _first_low_rank = q.acquire_with_credit(low_peer, &low, Some(&ledger.lock().unwrap()));
+        let _first_high_rank = q.acquire_with_credit(high_peer, &high, Some(&ledger.lock().unwrap()));
+        // eMule 的分数含等待时间；让两者等待时间足够接近，再比较 credit 倍率。
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let high_rank = q.acquire_with_credit(high_peer, &high, Some(&ledger.lock().unwrap()));
+        let low_rank = q.acquire_with_credit(low_peer, &low, Some(&ledger.lock().unwrap()));
+        assert!(high_rank < low_rank, "credit ratio 高的 peer 应排前面");
     }
 
     #[test]

@@ -1,0 +1,41 @@
+{
+  "schema": "coldrevive.fr25.ed2k-aich-sx-credit-server-unit/v1",
+  "recorded_at": "2026-12-01T22:05:00+08:00",
+  "head": "037261d",
+  "source_baseline": {
+    "repository": "https://github.com/irwir/eMule.git",
+    "commit": "033762b",
+    "version": "0.60d",
+    "host_reference": "192.168.1.209 C:\\Program Files (x86)\\eMule\\emule.exe"
+  },
+  "scope": "production code + local fake-server/client loopback only; no public eD2k server accepted our login",
+  "commands": [
+    "cargo test -p cr-ed2k",
+    "cargo test -p cr-ed2k source_exchange",
+    "cargo test -p cr-ed2k credit",
+    "cargo test -p cr-ed2k server::",
+    "cargo test -p coldrevive-ed2k",
+    "cargo test --workspace"
+  ],
+  "results": {
+    "cr_ed2k_lib": {"passed": 70, "failed": 0},
+    "cr_ed2k_congestion": {"passed": 4, "failed": 0},
+    "cr_ed2k_loopback_transfer": {"passed": 8, "failed": 0},
+    "coldrevive_ed2k": {"passed": 5, "failed": 0},
+    "coldrevived": {"passed": 103, "failed": 0},
+    "full_workspace": {"passed": 627, "failed": 0, "ignored": 3}
+  },
+  "new_capabilities": [
+    "AICH hash tree with PARTSIZE=9728000 / EMBLOCKSIZE=184320, 0x9B request and 0x9C recovery verification in the production stack",
+    "SX2 v4 client-to-client source exchange (0x83/0x84) with hybrid-ID byte order and 500-record cap",
+    "local credit ledger using eMule 0.60d GetScoreRatio formula, wired into upload queue ranking and real byte accounting; no secure identification",
+    "eD2k LoginServer 0x01 login / 0x40 IDCHANGE / 0x16 keyword search / 0x33 search result parsing, byte-for-byte pinned against eMule 0.60d",
+    "coldrevive-ed2k server-search CLI with explicit --public guard for non-RFC1918 servers"
+  ],
+  "boundaries": [
+    "AICH/SX2/credit/server modules have local fake-peer or loopback evidence only; no public eD2k server accepted a login in this run",
+    "server-search result client_id/port are server-claimed candidates, not verified downloadable sources",
+    "no TCP obfuscation, secure identification/RSA, or eD2k server file-source discovery",
+    "no A/B/public eD2k generality claim; R-02 unchanged; gate fields unchanged"
+  ]
+}

@@ -3,8 +3,9 @@
 //!
 //! 边界照写：
 //! - 三条命令都调用生产 `cr_ed2k::stack`，不复制第二份状态机。
-//! - `download` 的 fileID 仍必须由本地参考文件的真实 `ed2k_hash` 导出；
-//!   从 ed2k:// 链接抄 hash、无参考文件的“盲下载”没有实现，也不谎称实现。
+//! - `download` 支持两种输入：本地参考文件（fileID 由内容导出、逐字节对账）
+//!   与 `--link ed2k://...`（fileID 来自链接，无本地参考；最终字节仍须通过
+//!   同一个 ed2k_hash 校验，`content_matches` 这时只等价 hash 校验）。
 //! - 任务状态来自 `stack::{download, serve}` 的真实返回值；没有连接/超时就是
 //!   `error` 并带真实错误，不会凭空写 `complete`。
 //! - 不做 server login / source exchange / credit / AICH（ADR-011 L2 排除项）。
@@ -12,7 +13,10 @@
 use crate::Json;
 use cr_core::unix_ts;
 use cr_ed2k::kad::{Tag as KadTag, TagValue as KadTagValue};
-use cr_ed2k::stack::{download, serve_with_config, ServeConfig, SharedFile, UploadQueue};
+use cr_ed2k::stack::{
+    download, parse_ed2k_file_link, serve_with_config, DownloadTarget, RemoteFile, ServeConfig,
+    SharedFile, UploadQueue,
+};
 use cr_ed2k::wire::{ct, Hello};
 use cr_hash::{hex, md4};
 use std::fs;
@@ -21,6 +25,46 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// 一次 daemon 下载的输入：本地参考文件，或只有标准 `ed2k://` 链接。
+#[derive(Clone)]
+enum DownloadSpec {
+    Reference(SharedFile),
+    Link(RemoteFile),
+}
+
+impl DownloadTarget for DownloadSpec {
+    fn name(&self) -> &str {
+        match self {
+            DownloadSpec::Reference(f) => &f.name,
+            DownloadSpec::Link(f) => &f.name,
+        }
+    }
+    fn size(&self) -> usize {
+        match self {
+            DownloadSpec::Reference(f) => f.data.len(),
+            DownloadSpec::Link(f) => f.size,
+        }
+    }
+    fn hash(&self) -> cr_ed2k::wire::Hash16 {
+        match self {
+            DownloadSpec::Reference(f) => f.hash(),
+            DownloadSpec::Link(f) => f.file_id,
+        }
+    }
+    fn expected_part_hashes(&self) -> Option<Vec<cr_ed2k::wire::Hash16>> {
+        match self {
+            DownloadSpec::Reference(f) => Some(f.part_hashes()),
+            DownloadSpec::Link(_) => None,
+        }
+    }
+    fn reference_data(&self) -> Option<&[u8]> {
+        match self {
+            DownloadSpec::Reference(f) => Some(&f.data),
+            DownloadSpec::Link(_) => None,
+        }
+    }
+}
 
 /// 一条 daemon eD2k 任务。`result` 只在栈真正返回后写入，否则保留 None。
 #[derive(Clone)]
@@ -325,14 +369,12 @@ pub fn serve_cmd(tasks: &SharedEd2kTasks, args: &[String]) -> Json {
     ])
 }
 
-/// `ed2k-download <参考文件> --host ip:port [--timeout-ms 60000] [--name NAME]`
+/// `ed2k-download (--link <ed2k://...> | --file <参考文件>) --host ip:port
+/// [--timeout-ms 60000] [--name NAME] [--out 路径]`
 ///
-/// fileID / hashset 都来自本地参考文件的真实内容；缺参考文件就明确报错。
+/// 参考文件输入保持旧口径；链接输入不需要本地副本，靠链接 fileID + 最终字节
+/// hash 校验，失败同样不落盘。
 pub fn download_cmd(tasks: &SharedEd2kTasks, args: &[String]) -> Json {
-    let path = match opt(args, "--file").or_else(|| args.first().cloned()) {
-        Some(p) if !p.is_empty() => p,
-        _ => return Json::obj(vec![("error", Json::s("用法: ed2k-download <参考文件> --host ip:port"))]),
-    };
     let host = match opt(args, "--host") {
         Some(h) => h,
         None => return Json::obj(vec![("error", Json::s("ed2k-download 缺 --host ip:port"))]),
@@ -344,31 +386,51 @@ pub fn download_cmd(tasks: &SharedEd2kTasks, args: &[String]) -> Json {
     let timeout_ms: u64 = opt(args, "--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(60_000);
     // 公网 A/B 的判据是对端落地 md5；默认不写盘保持旧行为，显式 --out 才落盘。
     let out_path = opt(args, "--out").filter(|p| !p.is_empty());
-    let data = match fs::read(&path) {
-        Ok(b) => b,
-        Err(e) => return Json::obj(vec![("error", Json::s(format!("读取 {path}: {e}")))]),
+    let spec = match (opt(args, "--link"), opt(args, "--file").or_else(|| args.first().cloned())) {
+        (Some(link), None) => match parse_ed2k_file_link(&link) {
+            Ok(target) => DownloadSpec::Link(target),
+            Err(e) => return Json::obj(vec![("error", Json::s(e))]),
+        },
+        (None, Some(path)) if !path.is_empty() => {
+            let data = match fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => return Json::obj(vec![("error", Json::s(format!("读取 {path}: {e}")))]),
+            };
+            DownloadSpec::Reference(SharedFile::new(name_from(&path, opt(args, "--name")), data))
+        }
+        _ => return Json::obj(vec![("error", Json::s(
+            "用法: ed2k-download (--link <ed2k://...> | --file <参考文件>) --host ip:port"))]),
     };
-    let expected = SharedFile::new(name_from(&path, opt(args, "--name")), data);
+    let name = DownloadTarget::name(&spec).to_string();
+    let size = DownloadTarget::size(&spec);
+    let file_id = hex(&DownloadTarget::hash(&spec));
+    let link = match &spec {
+        DownloadSpec::Reference(f) => f.link(),
+        DownloadSpec::Link(f) => f.link(),
+    };
+    let blind = matches!(spec, DownloadSpec::Link(_));
+    let reference_available = DownloadTarget::reference_data(&spec).is_some();
+    let display = match &spec {
+        DownloadSpec::Reference(f) => f.name.clone(),
+        DownloadSpec::Link(f) => f.link(),
+    };
     let id = next_id(tasks, "download");
     let task = Ed2kTask {
         id: id.clone(), kind: "download", status: "running".into(),
-        created_unix: unix_ts(), file: path.clone(), host: addr.to_string(), port: addr.port(),
+        created_unix: unix_ts(), file: display.clone(), host: addr.to_string(), port: addr.port(),
         result: None, error: String::new(),
     };
     push_task(tasks, task);
     let tasks2 = tasks.clone();
     let id2 = id.clone();
-    let file_id = hex(&expected.hash());
-    let link = expected.link();
-    let size = expected.data.len();
     let out_path2 = out_path.clone();
     thread::spawn(move || {
         let outcome: Result<(Json, String), String> = (|| {
             let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(8))
                 .map_err(|e| format!("连接 {addr}: {e}"))?;
-            let out = download(stream, &expected, &hello(4662), Duration::from_millis(timeout_ms));
+            let out = download(stream, &spec, &hello(4662), Duration::from_millis(timeout_ms));
             let err = out.error.clone().unwrap_or_default();
-            // 只有 ed2k_hash 与参考字节都一致才落盘；失败时绝不留一个看似完成的假文件。
+            // 只有 ed2k_hash 与（有参考时的）逐字节对账都通过才落盘。
             let landed = if out.completed {
                 match &out_path2 {
                     Some(p) => {
@@ -386,13 +448,16 @@ pub fn download_cmd(tasks: &SharedEd2kTasks, args: &[String]) -> Json {
             };
             let mut fields = vec![
                 ("host", Json::s(addr.to_string())),
-                ("file_name", Json::s(&expected.name)),
+                ("file_name", Json::s(&name)),
                 ("file_size", Json::n(size as f64)),
                 ("file_id", Json::s(&file_id)),
                 ("ed2k_link", Json::s(&link)),
+                ("blind_download", Json::b(blind)),
+                ("reference_available", Json::b(reference_available)),
                 ("peer_hello", Json::b(out.peer_hello.is_some())),
                 ("peer_filename", match out.peer_filename { Some(s) => Json::s(s), None => Json::s("") }),
                 ("hashset_verified", Json::b(out.hashset_verified)),
+                ("peer_hashset_answered", Json::b(out.peer_hashset_answered)),
                 ("queue_rank_seen", match out.queue_rank_seen { Some(r) => Json::n(r as f64), None => Json::s("") }),
                 ("bytes_received", Json::n(out.bytes_received as f64)),
                 ("blocks_received", Json::n(out.blocks_received as f64)),
@@ -417,7 +482,7 @@ pub fn download_cmd(tasks: &SharedEd2kTasks, args: &[String]) -> Json {
     Json::obj(vec![
         ("schema", Json::s("coldrevive.fr25.daemon-task-started/v1")),
         ("id", Json::s(&id)), ("kind", Json::s("download")),
-        ("file", Json::s(&path)), ("host", Json::s(&addr.to_string())),
+        ("file", Json::s(&display)), ("host", Json::s(&addr.to_string())),
     ])
 }
 

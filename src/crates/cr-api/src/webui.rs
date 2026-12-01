@@ -163,7 +163,7 @@ q('tasks').addEventListener('click', async e => {
   // 变成任意 aria2 方法调用；也让「有哪些任务操作」在代码里可审计。
   const methods = {
     pause: 'aria2.pause',
-    unpause: 'aria2.unpause',
+    unpause: 'aria2.resume',
     remove: 'aria2.removeDownloadResult',
   };
   const method = methods[act];
@@ -267,7 +267,7 @@ mod tests {
         assert!(APP_JS.contains("rpc-secret"), "必须提示 token 输入位置");
         for method in [
             "aria2.tellActive", "aria2.tellWaiting", "aria2.tellStopped",
-            "aria2.addUri", "aria2.pause", "aria2.unpause",
+            "aria2.addUri", "aria2.pause", "aria2.resume",
             "aria2.removeDownloadResult",
         ] {
             assert!(APP_JS.contains(method), "缺少任务操作 {method}");

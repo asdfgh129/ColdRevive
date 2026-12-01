@@ -2,10 +2,10 @@
 doc_id: DOC-36
 title: M3 剩余工程项与卡点清单（2026-11-27）
 category: 计划
-version: 1.6
+version: 1.7
 status: 持续维护
 owner: 架构组
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # M3 剩余工程项与卡点清单（2026-11-27）
@@ -199,11 +199,26 @@ W6.6 现口径 = `coldrevive-agent` 看护内核 + 浏览器页面（纯 Web UI�
    W4.2 / W7.2 / W8.2 的安全验收判据**已于 2026-11-30 预注册并采样**，不必重复：
    判据 `tests/fixtures/security-acceptance.toml` v2（sha `a1ad7c18…80065`）冻结后，
    S-1～S-8 已三轮采样，S-6 五层随后由 221/222 双机补齐；见
-   [SECURITY-ACCEPTANCE-2026-11-30](../../05-quality/SECURITY-ACCEPTANCE-2026-11-30.md)、
-   [结果单](../../05-quality/SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md) 与
+[SECURITY-ACCEPTANCE-2026-11-30](../05-quality/SECURITY-ACCEPTANCE-2026-11-30.md)、
+[结果单](../05-quality/SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md) 与
    `tests/ARCHIVE/evidence/g4-security-20261130T081919Z/`、
    `tests/ARCHIVE/evidence/g4-s6-lan-20261130T110243Z/`。
    重复预注册只会制造第二个 sha 和第二套证据，不增加判定力，本轮只做文档收口。
    M4 范围已按 [DOC-35](OWNER-DECISIONS-2026-11-28.md) 决定 5 = A 锁定为 G4 核心，
    托盘 / 浏览器捕获 / UPnP 续租不纳入交付。详见
    [DOC-38 M4 范围与 R-02 复审启动](M4-SCOPE-2026-11-28.md)。
+
+## 4. 2026-12-01 补记：eD2k 扩展能力已补实现，公网证据仍缺
+
+- **从「无」变「有实现」**：裸 `ed2k://` 下载、KAD 源字典 `0x44/0x34` 生产接线、
+  AICH `0x9B/0x9C`、SX2 v4 `0x83/0x84`、本地 credit 账本/队列排序与
+  LoginServer `0x01/0x40/0x16/0x33` 均已进入生产 crate 与 CLI；依据为
+  209 上 eMule 0.60d 同版本源码 `irwir/eMule @ 033762b` 的逐字节 pin。
+- **本地证据**：单测 + 生产栈回环 + 假 server 闭环；全仓 `cargo test --workspace`
+  627 passed / 0 failed / 3 ignored。见 [TEST §2.19](../05-quality/TEST.md) 与
+  `tests/e2e/w25-daemon/reports/ed2k-*-20261201.json`。
+- **仍缺什么才能关闭公网侧**：① 真实 eD2k server 的 `0x40` IDCHANGE 与 `0x33` 搜索结果
+  （210/209 对 4 台公网 server 均超时/拒绝）；② 真 eMule/aMule peer 的 `0x9C` AICH 与
+  `0x84` SX2 应答（209 无已建立上传关系的共享文件，221 在 K-03 干净 soak 中不能起压测）。
+- **口径不变**：不写「公网 eD2k 普遍可用」，不报成功率/可达率；不实现 TCP 混淆、
+  secure identification/RSA、server 文件源发现；G4 三句、R-02 与六个门禁字段原值不变。

@@ -5,16 +5,27 @@
 //!   与 cr-kad 私有 B 轨不互换。
 //! - `link`：由文件内容导出真实 `ed2k_hash` 与链接（不许从别处抄 hash）。
 //! - `download` / `serve`（FR-25）：生产 `cr-ed2k::stack` 的下载/上传方向，
-//!   用来对真实 eMule/aMule 客户端互通。
+//!   用来对真实 eMule/aMule 客户端互通；`download --link` 支持裸 ed2k 链接。
+//! - `publish-source` / `search-source`：把 PROTO §2.2.1 已 pin 的 KAD 源字典
+//!   0x44 / 0x34 真正发到线上并收 0x4B / 0x3B（不是只做 codec 自检）。
+//! - `aich` / `sources` / `credits`：AICH 恢复数据、SX2 v4 客户端源交换、本地 credit 账本。
+//! - `server-search`：按 eMule 0.60d 发 `0x01` 登录、收 `0x40`，再 `0x16` 搜索并收 `0x33`。
 //!
-//! 边界：不实现 credit/AICH/source exchange/eD2k server；必须显式给 `--bootstrap`，
-//! 避免任何后台进程悄悄向公共 KAD 发包；非 RFC1918 目标还要求 `--public`。
+//! 边界：不实现 TCP 混淆、secure identification/RSA；KAD 目标必须显式给 `--bootstrap`，
+//! 非 RFC1918 的 KAD / server 目标还要求 `--public`，避免任何后台进程悄悄向公网发包。
 
 use cr_core::Json;
+use cr_ed2k::aich::{self, AichHashSet};
+use cr_ed2k::credit::CreditLedger;
 use cr_ed2k::kad::{Tag as KadTag, TagValue as KadTagValue};
-use cr_ed2k::stack::{download, serve_with_config, ServeConfig, SharedFile, UploadQueue};
+use cr_ed2k::server::{self, ServerHello};
+use cr_ed2k::source_exchange::SourceRecord;
+use cr_ed2k::stack::{
+    download_with_credits, parse_ed2k_file_link, request_aich_recovery, request_sources,
+    serve_with_config, ServeConfig, SharedFile, UploadQueue,
+};
 use cr_ed2k::wire::{ct, Hello};
-use cr_hash::{hex, md4};
+use cr_hash::{hex, md4, unhex16};
 use cr_kad::kad_ed2k::{
     ed2k_keyword_key, find_node_req, hello_req, hello_res_ack, in_tolerance_zone,
     parse_bootstrap_res, parse_find_node_res, parse_hello_res, parse_publish_res,
@@ -512,6 +523,11 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     let port: u16 = opt("--port").and_then(|s| s.parse().ok()).unwrap_or(4663);
     let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(120_000);
     let mut serve_config = ServeConfig::default();
+    let ledger_path = opt("--ledger");
+    let ledger = Arc::new(Mutex::new(load_ledger(ledger_path.as_ref())?));
+    if ledger_path.is_some() {
+        serve_config.credit_ledger = Some(ledger.clone());
+    }
     if let Some(n) = opt("--max-in-flight-bytes").and_then(|s| s.parse::<usize>().ok()) {
         serve_config.max_in_flight_bytes = Some(n);
     }
@@ -522,6 +538,24 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     serve_config.request_gated_pacing = args.iter().any(|a| a == "--request-gated-pacing");
     // stock aMule 同构的 OP_COMPRESSEDPART 每块一帧（std-only stored-DEFLATE）。
     serve_config.compressed_parts = args.iter().any(|a| a == "--compressed-parts");
+    // 客户端间 SX2：把显式列出、已验证可达的高 ID 源写入 0x84 应答。
+    for (i, a) in args.iter().enumerate() {
+        if a != "--source" { continue; }
+        let raw = args.get(i + 1).ok_or("--source 缺 ip:port")?;
+        let addr: SocketAddr = raw.parse()
+            .or_else(|_| -> Result<SocketAddr, String> {
+                let ip: Ipv4Addr = raw.parse().map_err(|_| format!("非法 --source {raw}"))?;
+                Ok(SocketAddr::V4(SocketAddrV4::new(ip, 4662)))
+            })?;
+        let (ip, port) = match addr {
+            SocketAddr::V4(v4) => (*v4.ip(), v4.port()),
+            SocketAddr::V6(_) => return Err("SX2 源只支持 IPv4".into()),
+        };
+        let user_hash = md4(format!("coldrevive-sx2-source-{ip}-{port}").as_bytes());
+        serve_config.source_records.push(
+            SourceRecord::from_ip(ip.octets(), port, None, 0, user_hash, 0),
+        );
+    }
     let data = std::fs::read(&path).map_err(|e| format!("读取共享文件 {path}: {e}"))?;
     let name = opt("--name").unwrap_or_else(|| {
         std::path::Path::new(&path).file_name()
@@ -548,6 +582,9 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     let queue = Arc::new(Mutex::new(UploadQueue::new(2)));
     let request_gated_pacing = serve_config.request_gated_pacing;
     let out = serve_with_config(stream, &[shared], &our_hello, &queue, Duration::from_millis(timeout_ms), serve_config);
+    if let Ok(ledger) = ledger.lock() {
+        save_ledger(ledger_path.as_ref(), &ledger)?;
+    }
     Ok(Json::obj(vec![
         ("schema", Json::s("coldrevive.fr25.live-upload/v1")),
         ("peer", Json::s(&peer.to_string())),
@@ -559,6 +596,10 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
         ("idle_resends", Json::n(out.idle_resends as f64)),
         ("max_in_flight_bytes", Json::n(out.max_in_flight_bytes as f64)),
         ("deferred_bytes", Json::n(out.deferred_bytes as f64)),
+        ("sx2_requests", Json::n(out.sx2_requests as f64)),
+        ("sx2_answers_sent", Json::n(out.sx2_answers_sent as f64)),
+        ("aich_requests", Json::n(out.aich_requests as f64)),
+        ("aich_answers_sent", Json::n(out.aich_answers_sent as f64)),
         ("request_gated_pacing", Json::b(request_gated_pacing)),
         ("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }),
         ("log_tail", Json::arr(out.log.iter().rev().take(12).map(|e| Json::s(&format!("{:?}", e))).collect())),
@@ -566,21 +607,19 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
 }
 
 /// FR-25：用生产 `cr-ed2k::stack::download` 对真实 eMule/aMule 上传端取片。
-/// `expected` 的 fileID 必须由本地参考文件的真实 `ed2k_hash` 导出，不能从链接抄。
+/// 两种输入：
+/// - `--file <参考文件>`：fileID 由本地内容导出，逐字节对账（旧口径不变）；
+/// - `--link ed2k://|file|...`：fileID 来自链接，无本地参考；最终字节必须
+///   再次通过 ed2k_hash，`content_matches` 这时等价于 hash 校验，不冒充逐字节对账。
 fn run_download(args: &[String]) -> Result<Json, String> {
     let opt = |key: &str| -> Option<String> {
         args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
     };
-    let path = opt("--file").ok_or("用法: coldrevive-ed2k download --file <参考文件> --host ip:port")?;
     let host = opt("--host").ok_or("download 缺 --host ip:port")?;
-    let name = opt("--name").unwrap_or_else(|| {
-        std::path::Path::new(&path).file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "sample.bin".into())
-    });
     let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(60_000);
-    let data = std::fs::read(&path).map_err(|e| format!("读取参考文件 {path}: {e}"))?;
-    let expected = SharedFile::new(name, data);
+    let ledger_path = opt("--ledger");
+    let ledger = Arc::new(Mutex::new(load_ledger(ledger_path.as_ref())?));
+    let credits = if ledger_path.is_some() { Some(ledger.clone()) } else { None };
     let our_hello = Hello {
         user_hash: md4(b"coldrevive-fr25-live-probe"),
         client_id: 0,
@@ -595,17 +634,49 @@ fn run_download(args: &[String]) -> Result<Json, String> {
     let addr: SocketAddr = host.parse().map_err(|_| format!("非法 --host {host}"))?;
     let stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(8))
         .map_err(|e| format!("连接 {addr}: {e}"))?;
-    let out = download(stream, &expected, &our_hello, Duration::from_millis(timeout_ms));
+
+    let (out, file_name, file_size, file_id, ed2k_link, blind, reference_available) =
+        match (opt("--link"), opt("--file")) {
+            (Some(link), None) => {
+                let target = parse_ed2k_file_link(&link)?;
+                let out = download_with_credits(stream, &target, &our_hello, Duration::from_millis(timeout_ms), credits.clone());
+                (out, target.name.clone(), target.size, hex(&target.file_id), target.link(), true, false)
+            }
+            (None, Some(path)) => {
+                let name = opt("--name").unwrap_or_else(|| {
+                    std::path::Path::new(&path).file_name()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "sample.bin".into())
+                });
+                let data = std::fs::read(&path).map_err(|e| format!("读取参考文件 {path}: {e}"))?;
+                let target = SharedFile::new(name, data);
+                let out = download_with_credits(stream, &target, &our_hello, Duration::from_millis(timeout_ms), credits.clone());
+                (out, target.name.clone(), target.data.len(), hex(&target.hash()), target.link(), false, true)
+            }
+            _ => return Err("用法: coldrevive-ed2k download (--link <ed2k://...> | --file <参考文件>) --host ip:port [--out <路径>]".into()),
+        };
+    if let Ok(ledger) = ledger.lock() {
+        save_ledger(ledger_path.as_ref(), &ledger)?;
+    }
+    if out.completed {
+        if let Some(path) = opt("--out").filter(|p| !p.is_empty()) {
+            std::fs::write(&path, &out.data)
+                .map_err(|e| format!("写入 {path}: {e}"))?;
+        }
+    }
     Ok(Json::obj(vec![
         ("schema", Json::s("coldrevive.fr25.live-download/v1")),
         ("host", Json::s(&addr.to_string())),
-        ("file_name", Json::s(&expected.name)),
-        ("file_size", Json::n(expected.data.len() as f64)),
-        ("file_id", Json::s(&hex(&expected.hash()))),
-        ("ed2k_link", Json::s(&expected.link())),
+        ("file_name", Json::s(&file_name)),
+        ("file_size", Json::n(file_size as f64)),
+        ("file_id", Json::s(&file_id)),
+        ("ed2k_link", Json::s(&ed2k_link)),
+        ("blind_download", Json::b(blind)),
+        ("reference_available", Json::b(reference_available)),
         ("peer_hello", Json::b(out.peer_hello.is_some())),
         ("peer_filename", match out.peer_filename { Some(s) => Json::s(&s), None => Json::s("") }),
         ("hashset_verified", Json::b(out.hashset_verified)),
+        ("peer_hashset_answered", Json::b(out.peer_hashset_answered)),
         ("queue_rank_seen", match out.queue_rank_seen { Some(r) => Json::n(r as f64), None => Json::s("") }),
         ("bytes_received", Json::n(out.bytes_received as f64)),
         ("blocks_received", Json::n(out.blocks_received as f64)),
@@ -620,6 +691,183 @@ fn run_download(args: &[String]) -> Result<Json, String> {
 /// FR-25 源字典编解码自检：用真实文件内容导出 fileID，按 PROTO §2.2.1 的
 /// 0x44 格式编解码并验证 aMule 接纳条件（TAG_SOURCETYPE / TCP+UDP 端口非零）。
 /// 只证明**线格式正确**，不发包、不宣称 KAD 已接受源条目。
+fn load_ledger(path: Option<&String>) -> Result<CreditLedger, String> {
+    match path {
+        Some(p) if Path::new(p).exists() => {
+            let text = fs::read_to_string(p).map_err(|e| format!("读取账本 {p}: {e}"))?;
+            CreditLedger::from_lines(&text)
+        }
+        _ => Ok(CreditLedger::new()),
+    }
+}
+
+fn save_ledger(path: Option<&String>, ledger: &CreditLedger) -> Result<(), String> {
+    if let Some(p) = path {
+        let mut text = ledger.to_lines().join("\n");
+        if !text.is_empty() { text.push('\n'); }
+        fs::write(p, text).map_err(|e| format!("写入账本 {p}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// 查看/更新 credit 账本。不实现 secure identification，只做本地评分与累计。
+fn run_credits(args: &[String]) -> Result<Json, String> {
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let ledger_path = opt("--ledger");
+    let mut ledger = load_ledger(ledger_path.as_ref())?;
+    if let Some(hash_hex) = opt("--user-hash") {
+        let hash = unhex16(&hash_hex).ok_or("非法 --user-hash（需 32 HEX）")?;
+        if let Some(v) = opt("--uploaded") {
+            ledger.add_uploaded(hash, v.parse().map_err(|_| "非法 --uploaded")?);
+        }
+        if let Some(v) = opt("--downloaded") {
+            ledger.add_downloaded(hash, v.parse().map_err(|_| "非法 --downloaded")?);
+        }
+    }
+    save_ledger(ledger_path.as_ref(), &ledger)?;
+    let entries: Vec<Json> = ledger.entries().map(|e| Json::obj(vec![
+        ("user_hash", Json::s(&hex(&e.user_hash))),
+        ("uploaded", Json::n(e.uploaded as f64)),
+        ("downloaded", Json::n(e.downloaded as f64)),
+        ("ident", Json::s(&format!("{:?}", e.ident))),
+        ("score_ratio", Json::n(e.score_ratio() as f64)),
+    ])).collect();
+    Ok(Json::obj(vec![
+        ("schema", Json::s("coldrevive.credit-ledger/v1")),
+        ("ledger", match &ledger_path { Some(p) => Json::s(p), None => Json::s("") }),
+        ("entry_count", Json::n(ledger.len() as f64)),
+        ("entries", Json::arr(entries)),
+        ("note", Json::s("不含 secure identification；ratio 仅用于本地队列排序，不代表 eMule 已认可积分。")),
+    ]))
+}
+
+/// 客户端间 SX2：对真实 eMule/aMule 发 0x83，解析 0x84 的高 ID 源候选。
+/// `candidate_host` 只是对端声称的源，不是已验证可下载源。
+fn run_sources(args: &[String]) -> Result<Json, String> {
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let path = opt("--file").ok_or("sources 缺 --file <本地参考文件>")?;
+    let host = opt("--host").ok_or("sources 缺 --host ip:port")?;
+    let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(30_000);
+    let data = fs::read(&path).map_err(|e| format!("读取 {path}: {e}"))?;
+    let file_id = cr_ed2k::kad::ed2k_hash(&data);
+    let addr: SocketAddr = host.parse().map_err(|_| format!("非法 --host {host}"))?;
+    let stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(8))
+        .map_err(|e| format!("连接 {addr}: {e}"))?;
+    let our_hello = Hello {
+        user_hash: md4(b"coldrevive-sx2-live-probe"),
+        client_id: 0,
+        tcp_port: 4662,
+        tags: vec![
+            KadTag { name: vec![ct::NAME], value: KadTagValue::Str("coldrevive-sx2".into()) },
+            KadTag { name: vec![ct::VERSION], value: KadTagValue::U32(0x3c) },
+        ],
+        server_ip: 0,
+        server_port: 0,
+    };
+    let out = request_sources(stream, &file_id, &our_hello, Duration::from_millis(timeout_ms));
+    let candidates: Vec<Json> = out.sources.iter().map(|s| {
+        let ip = s.ip_bytes().map(Ipv4Addr::from)
+            .map(|v| v.to_string()).unwrap_or_else(|| "low-id".into());
+        Json::obj(vec![
+            ("candidate_host", Json::s(&format!("{ip}:{}", s.port))),
+            ("ip", Json::s(&ip)),
+            ("port", Json::n(s.port as f64)),
+            ("server_ip", Json::s(&Ipv4Addr::from(s.server_ip_bytes()).to_string())),
+            ("server_port", Json::n(s.server_port as f64)),
+            ("user_hash", Json::s(&hex(&s.user_hash))),
+            ("crypt_options", Json::n(s.crypt_options as f64)),
+        ])
+    }).collect();
+    Ok(Json::obj(vec![
+        ("schema", Json::s("coldrevive.sx2.v1")),
+        ("host", Json::s(&addr.to_string())),
+        ("file", Json::s(&path)),
+        ("file_id", Json::s(&hex(&file_id))),
+        ("peer_hello", Json::b(out.peer_hello)),
+        ("request_sent", Json::b(out.request_sent)),
+        ("version", match out.version { Some(v) => Json::n(v as f64), None => Json::s("") }),
+        ("source_count", Json::n(out.sources.len() as f64)),
+        ("candidates", Json::arr(candidates)),
+        ("note", Json::s("candidate_host 是对端声称的源，不是已验证可下载源。")),
+        ("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }),
+        ("log_tail", Json::arr(out.log.iter().rev().take(12)
+            .map(|e| Json::s(&format!("{e:?}"))).collect())),
+    ]))
+}
+
+/// AICH：本地算 master / part hash / 0x9C 恢复数据；给 `--host` 时按 eMule 0.60d
+/// 线格式发 0x9B 并逐块 SHA-1 校验应答，不把「对端回帧」当成「数据正确」。
+fn run_aich(args: &[String]) -> Result<Json, String> {
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let path = opt("--file").ok_or("aich 缺 --file <本地文件>")?;
+    let part: u32 = opt("--part").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(30_000);
+    let data = fs::read(&path).map_err(|e| format!("读取 {path}: {e}"))?;
+    let set = AichHashSet::new(&data)?;
+    let master = set.master_hash()?;
+    let part_size = set.part_size(part)? as usize;
+    let offset = part as usize * aich::PART_SIZE as usize;
+    let part_data = &data[offset..offset + part_size];
+    let recovery = set.part_recovery_data(part)?;
+    let file_id = ed2k_hash_from_bytes(&data);
+    let mut fields = vec![
+        ("schema", Json::s("coldrevive.aich.v1")),
+        ("file", Json::s(&path)),
+        ("file_size", Json::n(data.len() as f64)),
+        ("part", Json::n(part as f64)),
+        ("part_size", Json::n(part_size as f64)),
+        ("file_id", Json::s(&hex(&file_id))),
+        ("master_hash", Json::s(&hex(&master))),
+        ("part_hashes", Json::arr(set.part_hashes()?.iter().map(|h| Json::s(&hex(h))).collect())),
+        ("recovery_len", Json::n(recovery.len() as f64)),
+        ("recovery_hex", Json::s(&hex(&recovery))),
+    ];
+    if let Some(host) = opt("--host") {
+        let addr: SocketAddr = host.parse().map_err(|_| format!("非法 --host {host}"))?;
+        let stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(8))
+            .map_err(|e| format!("连接 {addr}: {e}"))?;
+        let our_hello = Hello {
+            user_hash: md4(b"coldrevive-aich-live-probe"),
+            client_id: 0,
+            tcp_port: 4662,
+            tags: vec![
+                KadTag { name: vec![ct::NAME], value: KadTagValue::Str("coldrevive-aich".into()) },
+                KadTag { name: vec![ct::VERSION], value: KadTagValue::U32(0x3c) },
+            ],
+            server_ip: 0,
+            server_port: 0,
+        };
+        let out = request_aich_recovery(
+            stream, &file_id, data.len() as u64, part, &master, part_data,
+            &our_hello, Duration::from_millis(timeout_ms),
+        );
+        fields.push(("host", Json::s(&addr.to_string())));
+        fields.push(("peer_hello", Json::b(out.peer_hello)));
+        fields.push(("request_sent", Json::b(out.request_sent)));
+        fields.push(("answered", Json::b(out.answered)));
+        let (verified, leaves) = match out.verification {
+            Some(v) => (v.leaves_verified > 0, v.leaves_verified),
+            None => (false, 0),
+        };
+        fields.push(("verified", Json::b(verified)));
+        fields.push(("leaves_verified", Json::n(leaves as f64)));
+        fields.push(("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }));
+        fields.push(("log_tail", Json::arr(out.log.iter().rev().take(12)
+            .map(|e| Json::s(&format!("{e:?}"))).collect())));
+    }
+    Ok(Json::obj(fields))
+}
+
+fn ed2k_hash_from_bytes(data: &[u8]) -> [u8; 16] {
+    cr_ed2k::kad::ed2k_hash(data)
+}
+
 fn run_source_codec(args: &[String]) -> Result<Json, String> {
     let opt = |key: &str| -> Option<String> {
         args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
@@ -675,22 +923,428 @@ fn run_source_codec(args: &[String]) -> Result<Json, String> {
         ("note", Json::s(concat!(
             "只验证 PROTO §2.2.1 线格式与 aMule 接纳前置条件；",
             "未发包、未取得 0x4B ACK，不等于源字典已发布或公网可下载。"))),
-        ("server_login", Json::s(cr_ed2k::codecs::feature_status(
-            &cr_ed2k::codecs::SERVER_LOGIN).to_string())),
-        ("credit", Json::s(cr_ed2k::codecs::feature_status(
-            &cr_ed2k::codecs::CREDIT).to_string())),
-        ("aich", Json::s(cr_ed2k::codecs::feature_status(
-            &cr_ed2k::codecs::AICH).to_string())),
+        ("implemented", Json::obj(vec![
+            ("server_login", Json::s("cr_ed2k::server: 0x01/0x40/0x16/0x33, eMule 0.60d")),
+            ("source_exchange", Json::s("cr_ed2k::source_exchange: SX2 v4 0x83/0x84")),
+            ("credit", Json::s("cr_ed2k::credit: local ledger, no secure identification")),
+            ("aich", Json::s("cr_ed2k::aich: 0x9B/0x9C recovery tree")),
+        ])),
+        ("secure_identification", Json::s(cr_ed2k::codecs::feature_status(
+            &cr_ed2k::codecs::SECURE_IDENTIFICATION).to_string())),
+    ]))
+}
+
+/// KAD 源字典的生产接线：把已有的 0x44 发布 / 0x34 查询 codec 真正发到线上，
+/// 收 0x4B / 0x3B 应答。仍只按 PROTO §2.2.1 已 pin 的字节格式，不发明新帧；
+/// ACK/命中只写到 JSON，不自动判 pass。
+fn run_kad_source(args: &[String], publish: bool) -> Result<Json, String> {
+    use cr_ed2k::codecs::source_exchange as sx;
+
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let mut contacts = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a != "--bootstrap" { continue; }
+        let raw = args.get(i + 1).ok_or("--bootstrap 缺地址")?;
+        let addr: SocketAddr = raw.parse()
+            .or_else(|_| {
+                let ip: Ipv4Addr = raw.parse().map_err(|_| format!("非法地址 {raw}"))?;
+                Ok(SocketAddr::V4(SocketAddrV4::new(ip, 4712)))
+            })
+            .map_err(|e: String| e)?;
+        contacts.push(addr);
+    }
+    if contacts.is_empty() { return Err("至少需要一个 --bootstrap ip:port".into()); }
+    let is_public_run = args.iter().any(|a| a == "--public");
+    if !is_public_run {
+        for c in &contacts {
+            if let SocketAddr::V4(v) = c {
+                if is_public(*v.ip()) {
+                    return Err(format!("{} 是公网地址；联系公共 KAD 必须显式加 --public", c));
+                }
+            }
+        }
+    }
+    let rate_pps: f64 = opt("--rate-limit-pps")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(if is_public_run { 0.2 } else { 0.0 });
+    if !rate_pps.is_finite() || rate_pps < 0.0 || rate_pps > 10.0 {
+        return Err("--rate-limit-pps 必须在 0..=10 之间（0=不限速）".into());
+    }
+    if publish && (!is_public_run || rate_pps <= 0.0) {
+        return Err("publish-source 只在 --public 且 --rate-limit-pps>0 时允许（G0 最小样本）".into());
+    }
+    let mut pacer = Pacer::new(rate_pps);
+    let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(1800);
+    let max_hops: usize = opt("--max-hops").and_then(|s| s.parse().ok()).unwrap_or(6);
+    let alpha: usize = opt("--alpha").and_then(|s| s.parse().ok()).unwrap_or(3);
+    let no_lookup = args.iter().any(|a| a == "--no-lookup");
+    let do_hello = args.iter().any(|a| a == "--hello");
+    let hello_try2 = args.iter().any(|a| a == "--hello-try2");
+    let hello_plain = args.iter().any(|a| a == "--hello-plain");
+    let peer_udp_key: Option<u32> = opt("--peer-udp-key").and_then(|s| s.parse().ok());
+    let mut our_public_ip: Option<[u8; 4]> = opt("--our-public-ip")
+        .and_then(|s| s.parse::<Ipv4Addr>().ok()).map(|ip| ip.octets());
+    let mut our_public_port: Option<u16> = opt("--our-public-port").and_then(|s| s.parse().ok());
+    let stun_server: Option<SocketAddr> = opt("--stun").and_then(|s| s.parse().ok());
+    let index_envelope = opt("--index-envelope").unwrap_or_else(|| "auto".into());
+    if !matches!(index_envelope.as_str(), "auto" | "try2" | "try0" | "plain") {
+        return Err(format!("--index-envelope 只能是 auto/try2/try0/plain: {index_envelope}"));
+    }
+    let bind_port: Option<u16> = opt("--bind-port").and_then(|s| s.parse().ok());
+    let tcp_port: u16 = opt("--tcp-port").and_then(|s| s.parse().ok()).unwrap_or(4662);
+    if tcp_port == 0 { return Err("--tcp-port 必须非零（aMule AddSources 会拒绝）".into()); }
+
+    // fileID 只从本地内容或已解析的 ed2k 链接取，不接受任意 --key-hex 伪造。
+    let (file_id, file_size, file_source) = if publish {
+        let path = opt("--file").ok_or("publish-source 缺 --file <共享文件>")?;
+        let data = fs::read(&path).map_err(|e| format!("读取 {path}: {e}"))?;
+        (SharedFile::new(
+            Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "sample".into()), data.clone()).hash(),
+         data.len() as u64, format!("file:{path}"))
+    } else {
+        match (opt("--link"), opt("--file")) {
+            (Some(link), None) => {
+                let t = parse_ed2k_file_link(&link)?;
+                (t.file_id, t.size as u64, format!("link:{link}"))
+            }
+            (None, Some(path)) => {
+                let data = fs::read(&path).map_err(|e| format!("读取 {path}: {e}"))?;
+                (SharedFile::new("sample", data.clone()).hash(), data.len() as u64, format!("file:{path}"))
+            }
+            _ => return Err("search-source 需要 (--link <ed2k://...> | --file <参考文件>)".into()),
+        }
+    };
+
+    let sock = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], bind_port.unwrap_or(0))))
+        .map_err(|e| format!("bind UDP: {e}"))?;
+    let local_udp_port = sock.local_addr().map(|a| a.port()).unwrap_or(0);
+    if let Some(server) = stun_server {
+        let (ip, port) = stun_on_kad_socket(&sock, server, Duration::from_millis(timeout_ms))?;
+        our_public_ip = Some(ip);
+        our_public_port = Some(port);
+    }
+    let advertised_udp_port = our_public_port.unwrap_or(local_udp_port);
+
+    let mut seeds = Vec::new();
+    let mut boot_self_ids = HashMap::new();
+    let mut boot_results = Vec::new();
+    for dest in &contacts {
+        match bootstrap(&sock, *dest, Duration::from_millis(timeout_ms), &mut pacer) {
+            Ok((ms, self_id, found)) => {
+                boot_self_ids.insert(*dest, self_id);
+                boot_results.push((*dest, ms));
+                if let SocketAddr::V4(v) = dest {
+                    seeds.push(Contact { id: self_id, ip: v.ip().octets(), udp: v.port(), tcp: 0, version: 0 });
+                }
+                seeds.extend(found);
+            }
+            Err(_) => boot_results.push((*dest, 0)),
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Target { addr: SocketAddrV4, id: [u8; 16], kind: &'static str }
+    let mut targets: Vec<Target> = Vec::new();
+    let mut lookup_json = Json::obj(vec![("mode", Json::s("direct_bootstrap"))]);
+    if is_public_run && !no_lookup {
+        let l = lookup_nodes(&sock, seeds, &file_id, Duration::from_millis(timeout_ms),
+                             &mut pacer, max_hops, alpha, false);
+        let mut in_zone: Vec<Contact> = l.verified.iter().copied()
+            .filter(|c| in_tolerance_zone(&c.id, &file_id)).collect();
+        in_zone.sort_by_key(|c| xor_distance(&c.id, &file_id));
+        let chosen: Vec<Contact> = if in_zone.is_empty() {
+            let mut closest = l.verified.clone();
+            closest.sort_by_key(|c| xor_distance(&c.id, &file_id));
+            closest
+        } else { in_zone.clone() };
+        targets = chosen.iter().take(3)
+            .map(|c| Target { addr: c.addr(), id: c.id, kind: "verified_for_file_id" }).collect();
+        lookup_json = Json::obj(vec![
+            ("mode", Json::s("kad2_find_node_convergence")),
+            ("hops_used", Json::n(l.hops as f64)),
+            ("verified_contacts", Json::n(l.verified.len() as f64)),
+            ("in_zone_contacts", Json::n(l.in_zone as f64)),
+            ("target_count", Json::n(targets.len() as f64)),
+        ]);
+    }
+    if targets.is_empty() {
+        targets = boot_results.iter().filter_map(|(dest, _)| {
+            if let SocketAddr::V4(v) = dest {
+                Some(Target { addr: *v, id: boot_self_ids.get(dest).copied().unwrap_or([0u8; 16]), kind: "bootstrap" })
+            } else { None }
+        }).collect();
+    }
+    if targets.is_empty() { return Err("没有任何可应答的 bootstrap/已验证节点，未发包".into()); }
+
+    let mut envelopes: HashMap<String, KadEnvelope> = HashMap::new();
+    let mut handshakes = Vec::new();
+    for t in &targets {
+        let key = t.addr.to_string();
+        let receiver_key = match (peer_udp_key, our_public_ip) {
+            (Some(k), Some(ip)) => kad_obfuscate::udp_verify_key(k, ip),
+            _ => 0,
+        };
+        let env = if index_envelope == "plain" {
+            KadEnvelope::Plain
+        } else if receiver_key != 0 && index_envelope != "try0" {
+            KadEnvelope::Try2(receiver_key)
+        } else if t.id != [0u8; 16] {
+            KadEnvelope::Try0 { id: t.id, receiver_key }
+        } else {
+            KadEnvelope::Plain
+        };
+        envelopes.insert(key.clone(), env);
+        if do_hello && t.id != [0u8; 16] {
+            let rec = match kad_hello(&sock, t.addr.into(), &t.id, peer_udp_key, our_public_ip,
+                                      advertised_udp_port, hello_try2, hello_plain,
+                                      Duration::from_millis(timeout_ms), &mut pacer) {
+                Ok(h) => {
+                    let mut fields: Vec<(String, Json)> = vec![
+                        ("target".into(), Json::s(&key)), ("ok".into(), Json::b(true))];
+                    if let Json::Obj(items) = h { fields.extend(items); }
+                    Json::Obj(fields)
+                }
+                Err(e) => Json::obj(vec![("target", Json::s(&key)), ("ok", Json::b(false)), ("error", Json::s(&e))]),
+            };
+            handshakes.push(rec);
+        }
+    }
+
+    let payload = if publish {
+        let req = sx::PublishSourceRequest {
+            file_id,
+            source_id: md4(b"coldrevive-fr25-live-probe"),
+            tags: sx::highid_source_tags(tcp_port, advertised_udp_port, file_size),
+        };
+        sx::encode_publish_source(&req)
+    } else {
+        sx::encode_search_source(&sx::SearchSourceRequest {
+            file_id, raw_start_position: 0, file_size,
+        })
+    };
+    let opcode = if publish { sx::PUBLISH_SOURCE_REQ } else { sx::SEARCH_SOURCE_REQ };
+    let frame = cr_ed2k::wire::frame(cr_ed2k::wire::PROT_EDONKEY, opcode, &payload);
+    let expect = if publish { OP_PUBLISH_RES } else { OP_SEARCH_RES };
+
+    let mut attempts = Vec::new();
+    let mut sources = Vec::new();
+    for t in &targets {
+        let env = *envelopes.get(&t.addr.to_string()).unwrap_or(&KadEnvelope::Plain);
+        let mut rec = Json::obj(vec![
+            ("target", Json::s(&t.addr.to_string())),
+            ("target_kind", Json::s(t.kind)),
+            ("ack", Json::b(false)),
+            ("error", Json::s("")),
+        ]);
+        match kad_exchange(&sock, t.addr.into(), &frame, expect,
+                           Duration::from_millis(timeout_ms), &mut pacer, env) {
+            Ok((body, ms, obfuscated, _)) => {
+                if let Json::Obj(ref mut fields) = rec {
+                    fields.push(("rtt_ms".into(), Json::n(ms as f64)));
+                    fields.push(("obfuscated_response".into(), Json::b(obfuscated)));
+                }
+                if publish {
+                    match parse_publish_res(&body) {
+                        Ok((echo, load)) if echo == file_id => {
+                            if let Json::Obj(ref mut fields) = rec {
+                                fields[2] = ("ack".into(), Json::b(true));
+                                fields.push(("load".into(), Json::n(load as f64)));
+                            }
+                        }
+                        Ok(_) => {
+                            if let Json::Obj(ref mut fields) = rec {
+                                fields[3] = ("error".into(), Json::s("PUBLISH_RES fileID 回显不符"));
+                            }
+                        }
+                        Err(e) => {
+                            if let Json::Obj(ref mut fields) = rec {
+                                fields[3] = ("error".into(), Json::s(&e));
+                            }
+                        }
+                    }
+                } else {
+                    match sx::decode_search_result(&body) {
+                        Ok(result) => {
+                            if let Json::Obj(ref mut fields) = rec {
+                                fields[2] = ("ack".into(), Json::b(true));
+                                fields.push(("target_matches_file_id".into(), Json::b(result.target == file_id)));
+                                fields.push(("answers".into(), Json::n(result.answers.len() as f64)));
+                            }
+                            for a in result.answers {
+                                let numeric = |name: u8| -> Option<u64> {
+                                    a.tags.iter().find(|t| t.name.len() == 1 && t.name[0] == name)
+                                        .and_then(|t| match t.value {
+                                            KadTagValue::U8(v) => Some(v as u64),
+                                            KadTagValue::U16(v) => Some(v as u64),
+                                            KadTagValue::U32(v) => Some(v as u64),
+                                            KadTagValue::U64(v) => Some(v),
+                                            _ => None,
+                                        })
+                                };
+                                let tags: Vec<Json> = a.tags.iter().map(|t| {
+                                    let value = match &t.value {
+                                        KadTagValue::Str(s) => s.clone(),
+                                        KadTagValue::U8(v) => v.to_string(),
+                                        KadTagValue::U16(v) => v.to_string(),
+                                        KadTagValue::U32(v) => v.to_string(),
+                                        KadTagValue::U64(v) => v.to_string(),
+                                        KadTagValue::Hash16(h) => hex(h),
+                                        KadTagValue::Raw(_, v) => hex(v),
+                                    };
+                                    Json::obj(vec![
+                                        ("name", Json::s(&name_display(&t.name))),
+                                        ("value", Json::s(&value)),
+                                    ])
+                                }).collect();
+                                let tcp = numeric(sx::TAG_SOURCEPORT).unwrap_or(0);
+                                let host = if tcp == 0 { String::new() }
+                                    else { format!("{}:{}", t.addr.ip(), tcp) };
+                                sources.push(Json::obj(vec![
+                                    ("source_id", Json::s(&hex(&a.answer_id))),
+                                    ("observed_kad_node", Json::s(&t.addr.to_string())),
+                                    ("candidate_host", Json::s(&host)),
+                                    ("tags", Json::arr(tags)),
+                                ]));
+                            }
+                        }
+                        Err(e) => {
+                            if let Json::Obj(ref mut fields) = rec {
+                                fields[3] = ("error".into(), Json::s(e.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                if let Json::Obj(ref mut fields) = rec {
+                    fields[3] = ("error".into(), Json::s(&e));
+                }
+            }
+        }
+        attempts.push(rec);
+    }
+
+    Ok(Json::obj(vec![
+        ("schema", Json::s(if publish {
+            "coldrevive.kad.source-publish/v1"
+        } else {
+            "coldrevive.kad.source-search/v1"
+        })),
+        ("mode", Json::s(if publish { "publish_source" } else { "search_source" })),
+        ("file_source", Json::s(&file_source)),
+        ("file_id", Json::s(&hex(&file_id))),
+        ("file_size", Json::n(file_size as f64)),
+        ("tcp_port_advertised", Json::n(tcp_port as f64)),
+        ("udp_port_advertised", Json::n(advertised_udp_port as f64)),
+        ("lookup", lookup_json),
+        ("handshake", Json::obj(vec![
+            ("enabled", Json::b(do_hello)),
+            ("attempts", Json::arr(handshakes)),
+        ])),
+        ("attempts", Json::arr(attempts)),
+        ("sources", Json::arr(sources)),
+        ("evidence_valid_for_pass", Json::b(false)),
+        ("note", Json::s(concat!(
+            "只按 PROTO §2.2.1 已 pin 的 0x44/0x34 线格式发包并如实回写应答；",
+            "candidate_host 是应答节点来源 IP + TAG_SOURCEPORT 拼出的候选，不是已验证可下载源。"))),
+    ]))
+}
+
+/// eD2k LoginServer：按 eMule 0.60d 发 0x01 登录、收 0x40，再用 0x16 搜关键词并收 0x33。
+/// 结果里的 client_id/port 是服务器声称的候选源，不做可达性推断。
+fn run_server_search(args: &[String]) -> Result<Json, String> {
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let host = opt("--host").ok_or("用法: coldrevive-ed2k server-search --host ip:port --term <词> [--public]")?;
+    let addr: SocketAddr = host.parse().map_err(|e| format!("非法 --host {host}: {e}"))?;
+    if let SocketAddr::V4(v) = addr {
+        if is_public(*v.ip()) && !args.iter().any(|a| a == "--public") {
+            return Err(format!("{addr} 是公网 server；请联系时显式加 --public"));
+        }
+    }
+    let term = opt("--term").ok_or("server-search 缺 --term <关键词>")?;
+    let user_hash = match opt("--user-hash") {
+        Some(h) => unhex16(&h).ok_or("非法 --user-hash（需 32 HEX）")?,
+        None => md4(b"coldrevive-ed2k-server-login"),
+    };
+    let nick = opt("--nick").unwrap_or_else(|| "coldrevive".into());
+    let tcp_port: u16 = opt("--port").and_then(|s| s.parse().ok()).unwrap_or(4662);
+    let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(30_000);
+    let hello = ServerHello::new(user_hash, 0, tcp_port, &nick);
+    let out = server::login_and_search(addr, &hello, &term, Duration::from_millis(timeout_ms));
+
+    let tags: Vec<Json> = out.files.iter().flat_map(|f| f.tags.iter()).map(|t| Json::obj(vec![
+        ("id", match t.id { Some(id) => Json::n(id as f64), None => Json::s("") }),
+        ("name", match &t.name { Some(n) => Json::s(n), None => Json::s("") }),
+        ("type", Json::n(t.type_byte as f64)),
+        ("value", Json::s(&format!("{:?}", t.value))),
+    ])).collect();
+    let files: Vec<Json> = out.files.iter().map(|f| Json::obj(vec![
+        ("file_id", Json::s(&hex(&f.file_id))),
+        ("name", match f.name() { Some(n) => Json::s(n), None => Json::s("") }),
+        ("size", Json::n(f.size().unwrap_or(0) as f64)),
+        ("sources", Json::n(f.sources().unwrap_or(0) as f64)),
+        ("complete_sources", Json::n(f.complete_sources().unwrap_or(0) as f64)),
+        ("aich_hash", match f.aich_hash() { Some(h) => Json::s(h), None => Json::s("") }),
+        ("client_id", Json::n(f.client_id as f64)),
+        ("client_ip", Json::s(&Ipv4Addr::from(f.client_id.to_le_bytes()).to_string())),
+        ("port", Json::n(f.port as f64)),
+        ("high_id_candidate", Json::b(f.client_is_high_id())),
+        ("tag_count", Json::n(f.tags.len() as f64)),
+    ])).collect();
+    Ok(Json::obj(vec![
+        ("schema", Json::s("coldrevive.ed2k-server-search/v1")),
+        ("host", Json::s(&addr.to_string())),
+        ("term", Json::s(&term)),
+        ("public_server_contacted", Json::b(matches!(addr, SocketAddr::V4(v) if is_public(*v.ip())))),
+        ("connected", Json::b(out.connected)),
+        ("client_id", match out.client_id { Some(id) => Json::n(id as f64), None => Json::s("") }),
+        ("high_id", match out.high_id { Some(h) => Json::b(h), None => Json::s("") }),
+        ("server_flags", match out.server_flags { Some(f) => Json::n(f as f64), None => Json::s("") }),
+        ("client_ip", match out.client_ip { Some(ip) => Json::s(&Ipv4Addr::from(ip).to_string()), None => Json::s("") }),
+        ("search_frames", Json::n(out.search_frames as f64)),
+        ("result_count", Json::n(out.files.len() as f64)),
+        ("more", match out.more { Some(m) => Json::b(m), None => Json::s("") }),
+        ("files", Json::arr(files)),
+        ("all_tags", Json::arr(tags)),
+        ("log", Json::arr(out.log.iter().map(|s| Json::s(s)).collect())),
+        ("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }),
+        ("evidence_valid_for_pass", Json::b(false)),
+        ("note", Json::s(concat!(
+            "按 eMule 0.60d 的 0x01/0x40/0x16/0x33 线格式记录真实 server 应答；",
+            "client_id/port 只是 server 声称的源候选，未验证可达，不自动判 pass。"))),
     ]))
 }
 
 fn run() -> Result<Json, String> {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().map(|s| s.as_str()) == Some("publish-source") {
+        return run_kad_source(&args[1..], true);
+    }
+    if args.first().map(|s| s.as_str()) == Some("search-source") {
+        return run_kad_source(&args[1..], false);
+    }
     if args.first().map(|s| s.as_str()) == Some("source-codec") {
         return run_source_codec(&args[1..]);
     }
     if args.first().map(|s| s.as_str()) == Some("download") {
         return run_download(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("aich") {
+        return run_aich(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("sources") {
+        return run_sources(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("credits") {
+        return run_credits(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("server-search") {
+        return run_server_search(&args[1..]);
     }
     if args.first().map(|s| s.as_str()) == Some("serve") {
         return run_serve(&args[1..]);

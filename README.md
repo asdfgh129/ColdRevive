@@ -35,6 +35,21 @@
 | 看风险与待决问题 | [RISK 风险登记册](docs/05-quality/RISK.md) · [OPEN-QUESTIONS](docs/06-plan/OPEN-QUESTIONS.md) |
 | 查术语 / 讨论出处 | [GLOSSARY](docs/08-reference/GLOSSARY.md) · [DISCUSSION-MAP](docs/08-reference/DISCUSSION-MAP.md) |
 
+## eD2k 最新实现口径（2026-12-01，v2.4.201～v2.4.202）
+
+- 生产栈已补齐：裸 `ed2k://` 链接下载（最终 `ed2k_hash` + 0x51/0x52 hashset 校验）、
+  KAD 源字典 `0x44/0x34` 的 CLI 接线、AICH `0x9B/0x9C`、SX2 v4 客户端源交换 `0x83/0x84`、
+  本地 credit 账本/队列排序，以及 LoginServer `0x01/0x40/0x16/0x33`。
+- 可操作入口：`coldrevive-ed2k download --link <ed2k://...> --out <path>`、
+  `publish-source` / `search-source` / `aich` / `sources` / `credits` / `server-search`；
+  守护进程可用 `/cli ed2k-download --link <ed2k://...> --out <path>`。对公网目标必须显式 `--public`。
+- **边界**：本地单测、生产栈回环与假 server 闭环通过（全仓 `cargo test --workspace`
+  627 passed / 0 failed / 3 ignored）；真实公网 server 登录/搜索和真 eMule peer 的
+  AICH/SX2 应答均 **BLOCKED**，不写「公网 eD2k 普遍可用」，不报成功率/可达率。
+  仍不做 TCP 混淆、secure identification/RSA；credit 只影响本地队列，不冒充 eMule 已验证积分。
+- 详见 [PROTO §2.2.5](docs/04-protocol/PROTO.md)、[API §2](docs/04-protocol/API.md)、
+  [TEST §2.19](docs/05-quality/TEST.md) 与 [CHANGELOG v2.4.202](CHANGELOG.md)。
+
 ## 目录结构
 
 ```

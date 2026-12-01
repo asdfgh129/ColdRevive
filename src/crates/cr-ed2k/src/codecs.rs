@@ -74,8 +74,24 @@ pub mod source_exchange {
     pub const TAG_SOURCETYPE: u8 = 0xFF;
     pub const TAG_SOURCEPORT: u8 = 0xFD;
     pub const TAG_SOURCEUPORT: u8 = 0xFC;
+    /// aMule `Search.cpp` STOREFILE 非 firewalled 分支带的两个附加 tag。
+    pub const TAG_FILESIZE: u8 = 0x02;
+    pub const TAG_ENCRYPTION: u8 = 0xF3;
+    pub const SOURCETYPE_HIGHID: u8 = 1;
     /// PROTO.md §2: result processing caps a query at 200 entries.
     pub const MAX_SEARCH_ANSWERS: usize = 200;
+
+    /// Mirrors aMule `Search.cpp` case STOREFILE, `IsFirewalled() == false`.
+    /// 端口必须非零，否则 `CIndexed::AddSources` 会静默丢弃整条源记录。
+    pub fn highid_source_tags(tcp_port: u16, udp_port: u16, file_size: u64) -> Vec<Tag> {
+        vec![
+            Tag::int1(TAG_SOURCETYPE, SOURCETYPE_HIGHID),
+            Tag::int2(TAG_SOURCEPORT, tcp_port),
+            Tag::int2(TAG_SOURCEUPORT, udp_port),
+            Tag::int4(TAG_FILESIZE, file_size.min(u32::MAX as u64) as u32),
+            Tag::int1(TAG_ENCRYPTION, 0),
+        ]
+    }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct PublishSourceRequest {
@@ -247,9 +263,14 @@ pub mod source_exchange {
     }
 }
 
-// --------------------------------------------- features with no wire spec --
+// ---------------------- features still deliberately not implemented -------
 
 /// A named feature this crate deliberately does not pretend to implement.
+///
+/// Server login/search, AICH recovery and the local credit ledger now have
+/// real implementations in `cr_ed2k::server`, `cr_ed2k::aich` and
+/// `cr_ed2k::credit`. The only remaining wire identity feature is eMule's
+/// RSA-based secure identification, which is intentionally out of scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnsupportedFeature {
     pub name: &'static str,
@@ -257,70 +278,18 @@ pub struct UnsupportedFeature {
     pub reason: &'static str,
 }
 
-pub const SERVER_LOGIN: UnsupportedFeature = UnsupportedFeature {
-    name: "eD2k LoginServer TCP login",
-    reference: "docs/04-protocol/PROTO.md §2.2 (server connection excluded from L2)",
-    reason: "no verified packet layout in this repo; guessing one would be silent-drop bait",
+pub const SECURE_IDENTIFICATION: UnsupportedFeature = UnsupportedFeature {
+    name: "eMule secure identification / RSA credit identity",
+    reference: "ADR-011 L2 excludes secure identification; docs/04-protocol/PROTO.md",
+    reason: "no RSA identity is generated or verified; local credit scores must not be presented as eMule-verified credit",
 };
 
-pub const CREDIT: UnsupportedFeature = UnsupportedFeature {
-    name: "eMule credit / secure identification",
-    reference: "docs/04-protocol/PROTO.md §2.2.2 note; ADR-011 (credit is a non-goal)",
-    reason: "PROTO.md lists credit as unimplemented and pins no tag/opcode layout",
-};
-
-pub const AICH: UnsupportedFeature = UnsupportedFeature {
-    name: "AICH hash set / integrity exchange",
-    reference: "docs/04-protocol/PROTO.md §2.2.2 note; ADR-004 (AICH not implemented)",
-    reason: "no verified request/response opcode or payload layout in this repo",
-};
-
-pub fn all_unsupported_features() -> [UnsupportedFeature; 3] {
-    [SERVER_LOGIN, CREDIT, AICH]
+pub fn all_unsupported_features() -> [UnsupportedFeature; 1] {
+    [SECURE_IDENTIFICATION]
 }
 
 pub fn feature_status(f: &UnsupportedFeature) -> CodecError {
     unsupported(f.name, f.reason)
-}
-
-/// Local observation only. `None` means "unknown": no value is ever derived
-/// from bytes we cannot parse, so this cannot be read as a login success.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ServerLoginState {
-    pub observed_high_id: Option<bool>,
-}
-
-pub fn decode_server_login(_payload: &[u8]) -> CodecResult<ServerLoginState> {
-    Err(feature_status(&SERVER_LOGIN))
-}
-
-pub fn encode_server_login(_state: &ServerLoginState) -> CodecResult<Vec<u8>> {
-    Err(feature_status(&SERVER_LOGIN))
-}
-
-/// Local upload/download bookkeeping only; NOT a wire-decoded credit blob.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CreditState {
-    pub uploaded: u64,
-    pub downloaded: u64,
-}
-
-pub fn decode_credit(_payload: &[u8]) -> CodecResult<CreditState> {
-    Err(feature_status(&CREDIT))
-}
-
-pub fn encode_credit(_state: &CreditState) -> CodecResult<Vec<u8>> {
-    Err(feature_status(&CREDIT))
-}
-
-/// Capability flag rather than a fake hash-set codec.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct AichCapability {
-    pub available: bool,
-}
-
-pub fn decode_aich(_payload: &[u8]) -> CodecResult<Vec<u8>> {
-    Err(feature_status(&AICH))
 }
 
 // ------------------------------------------------------------------ tests --
@@ -426,19 +395,27 @@ mod tests {
     }
 
     #[test]
+    fn highid_source_tags_match_amule_storefile_shape() {
+        let tags = highid_source_tags(4662, 4672, 262_144);
+        assert_eq!(tags.len(), 5);
+        let req = PublishSourceRequest { file_id: hash(1), source_id: hash(2), tags };
+        assert!(req.is_indexable());
+        let back = decode_publish_source(&encode_publish_source(&req)).unwrap();
+        assert_eq!(back, req);
+        let named: Vec<u8> = back.tags.iter()
+            .filter(|t| t.name.len() == 1)
+            .map(|t| t.name[0]).collect();
+        assert_eq!(named, vec![TAG_SOURCETYPE, TAG_SOURCEPORT, TAG_SOURCEUPORT,
+                               TAG_FILESIZE, TAG_ENCRYPTION]);
+    }
+
+    #[test]
     fn unsupported_features_never_claim_success() {
         for f in all_unsupported_features() {
             let e = feature_status(&f);
             assert!(e.is_unsupported(), "{f:?} must be explicit Unsupported");
             assert!(format!("{e}").contains(f.name));
         }
-        assert!(decode_server_login(&[0u8; 32]).is_err());
-        assert!(encode_server_login(&ServerLoginState::default()).is_err());
-        assert!(decode_credit(&[0u8; 32]).is_err());
-        assert!(encode_credit(&CreditState::default()).is_err());
-        assert!(decode_aich(&[0u8; 32]).is_err());
-        // A default-constructed placeholder is not a wire-derived success.
-        assert_eq!(ServerLoginState::default().observed_high_id, None);
-        assert!(!AichCapability::default().available);
+        assert_eq!(all_unsupported_features().len(), 1);
     }
 }

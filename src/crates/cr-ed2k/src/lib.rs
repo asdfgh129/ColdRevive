@@ -6,9 +6,15 @@
 //! 构建时展开编译，属生产 crate 的一部分而非「跑 spike 脚本」。
 //!
 //! **边界（照写，不许放宽）**：
-//! - 不做 eD2k server(LoginServer) 连接、source exchange、压缩/混淆、credit 体系、
-//!   AICH、>4 GiB I64 包、NAT 穿透——ADR-011/ADR-004 明确排除。
-//! - 不承担 eD2k server 登录 / source exchange / credit / AICH——ADR-011 L2 明确排除。
+//! - 已按 eMule 0.60d 源码实现 AICH 恢复（0x9B/0x9C）、SX2 v4 客户端源交换、
+//!   本地 credit 计分/队列排序、LoginServer TCP 登录（0x01/0x40）与关键词搜索
+//!   （0x16/0x33）；实现依据是 209 上同版本 eMule 的源码基线，不是猜包。
+//! - 仍不做 TCP 混淆、secure identification / RSA 身份、>4 GiB I64 包、NAT 穿透。
+//!   server 搜索结果里的 client id/port 只是服务器声称的候选源，不是已验证可下载源。
+//! - KAD 源字典（0x44/0x34）已按 PROTO §2.2.1 的已 pin 字节格式接到
+//!   `coldrevive-ed2k publish-source/search-source`；它不是客户端间 source exchange。
+//! - `download --link` 支持裸 `ed2k://` 目标：fileID 来自链接，最终字节必须再过
+//!   `ed2k_hash`；0x51/0x52 hashset 与已收字节算出的逐块 hash 对账。
 //! - `fileID` 必须是真实内容导出的 `ed2k_hash`（MD4 over 9.28 MB 分块），不可伪造。
 //! - **口径更新（v2.4.112/124，取代旧「daemon 未接线」表述）**：daemon 路径已由
 //!   `coldrevived/src/ed2k_tasks.rs` 接上本 crate，公网 daemon A/B 与真实 aMule
@@ -37,6 +43,14 @@ pub mod inflate;
 /// this repo (server login / credit / AICH). The latter return `Unsupported`
 /// rather than emitting plausible-looking bytes.
 pub mod codecs;
+/// eMule 0.60d AICH 哈希树与 0x9B/0x9C 恢复数据（按源码 pin，非猜测）。
+pub mod aich;
+/// 客户端间 source exchange（SX2 v1-v4），按 eMule 0.60d pin。
+pub mod source_exchange;
+/// 最小 credit 账本与 eMule 0.60d 评分公式（不含 secure identification）。
+pub mod credit;
+/// eD2k LoginServer 登录（0x01/0x40）与关键词搜索（0x16/0x33），按 eMule 0.60d pin。
+pub mod server;
 
 pub use stack::{Link, ServeConfig, SharedFile, UploadQueue};
 pub use wire::{Hash16, Hello};

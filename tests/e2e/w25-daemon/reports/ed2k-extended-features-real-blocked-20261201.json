@@ -1,0 +1,20 @@
+{
+  "schema": "coldrevive.fr25.ed2k-extended-features-real/v1",
+  "recorded_at": "2026-12-01T22:20:00+08:00",
+  "head": "037261d",
+  "host_reference": "192.168.1.209 eMule 0.60d, TCP 31969 / KAD UDP 41296",
+  "criteria": "real eMule 0.60d accepting 0x9B AICH request, 0x83 SX2 request with a usable source answer, and remote credit identity exchange",
+  "observations": [
+    "D:\\eMule\\incoming and D:\\eMule\\temp contained no shared/partial file that could be used as a known AICH target",
+    "eMule 0.60d KnownFile.cpp::CreateSrcInfoPacket returns NULL unless m_ClientUploadList is non-empty for the requested file, so an arbitrary SX2 probe cannot produce a meaningful source answer",
+    "secure identification / RSA credit exchange remains intentionally out of scope; local credit ratio must not be presented as eMule-verified credit"
+  ],
+  "verdict": "BLOCKED",
+  "reason": "No real peer exchange fixture was available on 209 in this run. The implementation is byte-pinned to the same eMule 0.60d source baseline and covered by local production-loopback tests, but that is not external interoperability evidence.",
+  "next_step": "Create a controlled shared/downloading file pair on a real eMule peer, capture 0x9C/0x84 answers, then archive actual bytes.",
+  "boundaries": [
+    "no public eD2k generality claim",
+    "no gate field changed",
+    "R-02 unchanged"
+  ]
+}

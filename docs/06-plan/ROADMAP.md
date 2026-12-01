@@ -2,15 +2,15 @@
 doc_id: DOC-14
 title: 开发计划与里程碑（ROADMAP）
 category: 计划
-version: 2.18
+version: 2.19
 status: 持续维护
 owner: 项目组
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 
 # 开发计划与里程碑（ROADMAP）
 
-> 编号 DOC-14 · 版本 2.18 · 状态 **持续维护** · 责任人 项目组 · 更新 2026-11-28
+> 编号 DOC-14 · 版本 2.19 · 状态 **持续维护** · 责任人 项目组 · 更新 2026-12-01
 > 本文只管「什么时候做、做完怎么验收」。需求见 [SRS](../01-product/SRS.md)，风险见 [RISK](../05-quality/RISK.md)。
 
 ## 1. WBS 任务树
@@ -860,6 +860,20 @@ ColdRevive
   门禁红线不变：`g2_claim=true`（人为字段）、`s6_status=not_run`、
   `evidence_valid_for_pass=false`、`auto_pass=false`、`runtime_verified=false`、
   `counts_toward_nfr02=false`。
+
+### 2026-12-01 状态更新（v2.4.201～v2.4.202）：eD2k 扩展能力补齐，公网仍 BLOCKED
+
+- **已实现**：裸 `ed2k://` 下载与 KAD 源字典生产接线；按 eMule 0.60d 源码 pin 的
+  AICH `0x9B/0x9C`、SX2 v4 `0x83/0x84`、本地 credit 账本/队列排序与 LoginServer
+  `0x01/0x40/0x16/0x33`。入口见 [API §2](../04-protocol/API.md)，线格式见
+  [PROTO §2.2.5](../04-protocol/PROTO.md)。
+- **验证**：单测 + 生产栈回环 + 假 server 闭环通过；全仓 `cargo test --workspace`
+  **627 passed / 0 failed / 3 ignored**。见 [TEST §2.19](../05-quality/TEST.md) 与
+  `tests/ARCHIVE/TEST-RUNS-2026-12-01.md`。
+- **仍未关闭**：真实公网 server 登录/搜索、真 eMule peer 的 AICH/SX2 应答均
+  **BLOCKED**（210/209 对 4 台公网 server 超时或拒绝；209 eMule 无可用上传文件）；
+  R-02 与原六个门禁字段不变。**不写「公网 eD2k 普遍可用」，不报成功率/可达率**，
+  不做 TCP 混淆、secure identification/RSA 或 server 文件源发现。
 
 ## 相关文档
 

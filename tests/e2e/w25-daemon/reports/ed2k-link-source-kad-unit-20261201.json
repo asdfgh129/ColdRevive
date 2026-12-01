@@ -1,0 +1,32 @@
+{
+  "schema": "coldrevive.fr25.ed2k-link-source-kad-unit/v1",
+  "recorded_at": "2026-12-01T20:30:00+08:00",
+  "commit": "037261d",
+  "scope": "local unit + loopback only; no public KAD packet, no aMule peer",
+  "commands": [
+    "cargo test -p cr-ed2k",
+    "cargo test -p coldrevive-ed2k -p coldrevived",
+    "cargo test -p cr-ed2k --test loopback_transfer server_satisfies_amule_style_sliding_window -- --exact"
+  ],
+  "results": {
+    "cr_ed2k_lib": {"passed": 53, "failed": 0},
+    "cr_ed2k_congestion": {"passed": 4, "failed": 0},
+    "cr_ed2k_loopback_transfer": {"passed": 6, "failed": 0, "flaky_isolated_rerun": "server_satisfies_amule_style_sliding_window 1/1 pass after one os error 10060 failure in a parallel run"},
+    "coldrevive_ed2k": {"passed": 5, "failed": 0},
+    "coldrevived": {"passed": 103, "failed": 0},
+    "full_workspace": {"passed": 608, "failed": 0, "ignored": 3}
+  },
+  "new_capabilities": [
+    "ed2k:// file link parsing with percent-decoded filename and final ed2k_hash enforcement",
+    "blind download from link without a local reference file; 0x51/0x52 hashset compared with received bytes",
+    "production CLI publish-source/search-source over KAD 0x44/0x34 with 0x4B/0x3B response handling",
+    "daemon ed2k-download --link --out",
+    "Web UI resume RPC method aligned with daemon aria2.resume"
+  ],
+  "boundaries": [
+    "No real aMule/eMule source publish/search confirmation in this run",
+    "No public KAD generality claim; R-02 unchanged",
+    "No client-to-client source exchange, credit, AICH, or eD2k server login implemented",
+    "Gate fields unchanged"
+  ]
+}

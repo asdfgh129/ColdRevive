@@ -2,15 +2,15 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.7
+version: 2.9
 status: 待评审
 owner: 架构组 / 内核组
-updated: 2026-11-20
+updated: 2026-12-01
 ---
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.7 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-11-30
+> 编号 DOC-09 · 版本 2.9 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-01
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -27,6 +27,15 @@ updated: 2026-11-20
 > **v2.6 只追加实测行为备注（§2.2.2 末）**：`OP_REQUESTPARTS` 会被重复请求、搜索前必须先 bootstrap
 > （`0x01`→`0x09` 才能让 `0x33` 有应答）、`OP_HASHSETREQUEST` 仅在 ≥ `PARTSIZE` 时触发。
 > 协议帧与字段**一个字没改**，`PROTOCOL_VERSION = 1` 与 T0 golden 不变。
+> **v2.8 只记实现接线，不改外部协议字节**：§2.2.1 已 pin 的 `0x44` / `0x34` 从 codec 自检接到
+> `coldrevive-ed2k publish-source/search-source`；[§2.2.2](#222-ed2k-tcp-数据面) 补记
+> `OP_COMPRESSEDPART (0x40)` 双向支持、裸 `ed2k://` 下载与 0x51/0x52 hashset 对已收字节的校验。
+> 仍只动实现说明，`PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 不变。
+> **v2.9 只追加实现依据，不改外部协议字节**：以 209 上运行的 eMule 0.60d 对应源码
+> （`irwir/eMule` @ `033762b`）逐字节 pin 后，生产 crate 已补 AICH `0x9B/0x9C`、
+> SX2 v4 `0x83/0x84`、本地 credit 评分/队列排序，以及 LoginServer `0x01/0x40` 与
+> 关键词搜索 `0x16/0x33`（§2.2.5）。仍不实现 TCP 混淆与 secure identification，
+> `PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 不变。
 
 ## 1. 命名空间与常量
 
@@ -147,6 +156,12 @@ SEARCH_RES         (0x3B) = <senderID 16><target 16><count u16>[<answer 16><tagc
 | `CIndexed::AddSources` 还要 `TCPport != 0 && UDPport != 0 && tagcount != 0` | `Indexed.cpp::AddSources` | 静默拒绝 |
 | `0x34` 的 `startPosition` 按 `& 0x7FFF` 掩码 | `Process2SearchSourceRequest` | 高位被解释为分页 |
 
+> **v2.8 生产接线**：`coldrevive-ed2k publish-source --file … --tcp-port … --bootstrap ip:port --public`
+> 与 `coldrevive-ed2k search-source (--link … | --file …) --bootstrap … --public` 已真发 `0x44` / `0x34`
+> 并收 `0x4B` / `0x3B`；tag 集由 `cr_ed2k::codecs::source_exchange::highid_source_tags` 生成。
+> `candidate_host` 由**应答节点来源 IP + TAG_SOURCEPORT** 拼出，只是候选，不等于已验证可下载源；
+> 真实 aMule/eMule 闭环证据尚未取得，2026-12-01 已按 `BLOCKED` 归档。
+
 非防火墙（HighID）源的标准 tag 集（`Search.cpp` case `STOREFILE` 的 `!IsFirewalled()` 分支）：
 `TAG_SOURCETYPE=1`、`TAG_SOURCEPORT (0xFD)=TCP 端口`、
 `TAG_SOURCEUPORT (0xFC)=KAD UDP 端口`、`TAG_FILESIZE (0x02)`、`TAG_ENCRYPTION (0xF3)=0`。
@@ -167,20 +182,19 @@ SEARCH_RES         (0x3B) = <senderID 16><target 16><count u16>[<answer 16><tagc
 | 分片应答 | `OP_SENDINGPART (0x46)` = `<hash 16><start u32><end u32><data[end-start]>`（`UploadDiskIOThread.cpp::CreateNormalPackets`）；`BLOCKSIZE = 184320`、`PARTSIZE = 9728000`（`ed2k/Constants.h`） |
 | 收尾 | `OP_END_OF_DOWNLOAD (0x49)` / `OP_CANCELTRANSFER (0x56)` |
 
-> **实现口径**：v1 最小栈只做上述标准报文，不实现压缩 `0x40`、混淆、积分 / credit / 安全标识、
-> 源交换、AICH 与 >4 GiB 的 I64 分片（`0xA2` / `0xA3`）。最小上传队列属传输栈、必须实现；
-> 完整 eMule 信用体系仍属 [PRD 非目标](../01-product/PRD.md)，M1 实测排队代价后再定（ADR-011）。
+> **实现口径（v2.9 更新）**：生产栈做上述标准报文，并已双向支持压缩 `OP_COMPRESSEDPART (0x40)`。
+> 裸 `ed2k://` 链接下载由链接提供 fileID，最终字节须再次通过 `ed2k_hash`；0x51/0x52 hashset
+> 与已收字节算出的逐块 hash 对账。AICH、SX2 v4 客户端源交换与 credit 计分已按 eMule 0.60d
+> 源码实现（§2.2.5）；仍不实现 TCP 混淆、secure identification / RSA 与 >4 GiB I64 分片
+> （`0xA2` / `0xA3`）。§2.2.1 的 KAD 源字典已在 `coldrevive-ed2k publish-source/search-source`
+> 生产接线，它不是客户端间 source exchange；credit 只做本地账本与队列排序，不冒充 eMule 已验证积分。
 
-> **2026-11-24 对外线格式的核查结论（仍不实现，只固化"为什么不猜"）**：公开权威资料确实存在——
-> Kulbak/Bickson《The eMule Protocol Specification》§6.2 与 aMule Wiki `Ed2k_protocol` 都给出
-> `OP_LOGINREQUEST (0x01)` 的字段序列（`<0xE3><size u32 LE><0x01><userhash16><clientID u32>
-> <tcpport u16><tagcount u32><tags>`，随后服务端回 `OP_IDCHANGE (0x40)`）。但据此**仍不接线**，
-> 原因有三，逐条可复核：① aMule Wiki 自述 "created by a newbie and WILL have errors"，
-> 非本仓库验证过的抓包；② 各来源的 tag 细节互相冲突（port tag `0x0F` vs 压缩 tag `0x20`、
-> `0xFB` 标为 "???"），无唯一权威布局；③ ADR-004 明确排除 AICH、ADR-011 明确 credit 为非目标，
-> 登录/积分/AICH 均超出已接受的 v1 范围。`cr-ed2k::codecs` 的三个 `UnsupportedFeature`
-> 常量维持原状；若将来要补，必须先以真实 aMule/eMule 抓包逐字节定版线格式、更新本文件与 ADR，
-> 再实现——猜包会产生静默丢弃的诱饵帧，违背"只认真实证据"的门禁。
+> **2026-11-24 的"不猜包"结论已被 v2.9 的有源码依据实现取代（历史保留）**：当时公开资料
+> （Kulbak/Bickson §6.2、aMule Wiki `Ed2k_protocol`）只给 `OP_LOGINREQUEST (0x01)` 字段序列，
+> tag 细节互相冲突，故拒绝据二手资料接线。2026-12-01 取得 209 上 eMule 0.60d 的同版本源码
+> 基线 `irwir/eMule` @ `033762b`，逐条 pin `ServerConnect.cpp` / `Packets.cpp` /
+> `ServerSocket.cpp` / `SearchResultsWnd.cpp` / `SearchList.cpp` 后才实现；不是用旧公开资料的
+> 冲突字段猜包。`cr-ed2k::codecs` 现在只对 secure identification 明确报 Unsupported。
 
 > **2026-11-20 与真实 aMule 2.3.3 互通的实测补充**（不改协议，只记行为）：
 > ① `OP_REQUESTPARTS` **会重复** —— aMule 对已收区间会再发一次同样的 3 组 start/end，
@@ -225,6 +239,25 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 该字段位于**私有控制面**，而 ADR-011 的 eD2k 是**公共数据面**，二者本就不是同一能力。
 本轮保持 `PROTOCOL_VERSION = 1`、§3 与 T0 golden 一字不动，把「明确该字段语义为
 *私有唤醒面是否启用 eD2k*」登记为 [OPEN-QUESTIONS Q10](../06-plan/OPEN-QUESTIONS.md)，M1 定稿。
+
+#### 2.2.5 AICH / SX2 / credit / LoginServer（eMule 0.60d 源码 pin，2026-12-01）
+
+依据均为 209 上 eMule 0.60d 的同版本源码基线 `irwir/eMule` @ `033762b`，不是猜包：
+
+| 能力 | 线格式 / 规则 | 源码 |
+| :--- | :--- | :--- |
+| AICH | `PARTSIZE = 9_728_000`、`EMBLOCKSIZE = 184_320`；SHA-1 左/右哈希树；`OP_AICHREQUEST (0x9B)` → `OP_AICHANSWER (0x9C)`，恢复数据含 master hash 与逐块 hash；收端用 master + 逐块 SHA-1 校验 | `SHAHashSet.cpp`, `DownloadClient.cpp` |
+| SX2 v4 | `OP_REQUESTSOURCES2 (0x83)` = `<version u8><options u16><fileID 16>`；`OP_ANSWERSOURCES2 (0x84)` = `<version u8><fileID 16><count u16>[v4 记录 29 B]`；v3/v4 client ID 是 hybrid ID，写出字节序为点分 IP 反转；最多 500 条 | `DownloadClient.cpp`, `KnownFile.cpp`, `PartFile.cpp`, `Opcodes.h` |
+| credit | 本地账本按 `GetScoreRatio` 三档取最小；1 MiB 阈值、10× 上限、`sqrt(下载/阈值+2)`；只影响本地上传队列排序，不做 secure identification / RSA，不冒充 eMule 已验证积分 | `ClientCredits.cpp`, `UploadClient.cpp` |
+| LoginServer | TCP 帧 `<0xE3><payload_len+1 u32 LE><opcode u8><payload>`；`OP_LOGINREQUEST (0x01)` = `<userhash16><clientID u32><port u16><tagcount u32>` + 4 个旧式 tag：`CT_NAME(0x01)` 字符串、`CT_VERSION(0x11)=0x3C`、`CT_SERVER_FLAGS(0x20)`、`CT_EMULE_VERSION(0xFB)=0xF180`；`OP_IDCHANGE (0x40)` 至少 4 B clientID，扩展依次 server flags u32、aux port u32、client IP u32 | `ServerConnect.cpp`, `Packets.cpp`, `ServerSocket.cpp`, `Opcodes.h`, `Version.h` |
+| server 搜索 | `OP_SEARCHREQUEST (0x16)` 单关键词查询树 = `<0x01><u16 UTF-8 byte_len><term bytes>`，不带 NUL；`OP_SEARCHRESULT (0x33)` = `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)[count]`，末尾可跟 1 B `more`；旧式 tag 特殊 ID 写 `<u16 1><u8 id>`，字符串值写 `<u16 byte_len><bytes>` | `SearchResultsWnd.cpp`, `SearchList.cpp`, `SearchFile.cpp` |
+
+> **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的
+> `clientID/port` 是服务器声称的候选源，未验证可达，不能写成"已验证可下载源"。
+> 2026-12-01 从 210 与 209 对 5.45.85.226:6584、185.105.3.69:9191、91.208.184.143:4232、
+> 46.105.126.71:4661 的真实尝试均超时或被拒，未取得 `OP_IDCHANGE` / `OP_SEARCHRESULT`，
+> 已按 BLOCKED 归档；本地假 server 闭环只证明线格式实现，不构成公网可用证据。
+> 仍不实现 TCP 混淆、secure identification/RSA、server 文件源发现（0x19/0x42）。
 
 ## 3. 私有唤醒协议（PROTOCOL_VERSION = 1）
 

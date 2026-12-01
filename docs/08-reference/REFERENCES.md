@@ -70,6 +70,11 @@ v1 采用仓内可审计的自实现（`tests/spikes/s2/{kad-mini,ed2k-mini}`）
 [RISK R-12](../05-quality/RISK.md) 的缓解措施据此更新；AICH 维持「可不做」。
 实施与实测见 [PLAN §23](../../tests/spikes/s2/PLAN.md)，结论留痕见 [CHANGELOG 2.4.31](../../CHANGELOG.md)。
 
+> **2026-12-01 补记**：上述「AICH 维持可不做」只对应当时的 M0/v1 选型判断，不改变 V-04 结论。
+> 生产栈已按 209 上 eMule 0.60d 同版本源码 `irwir/eMule @ 033762b` 自实现补齐 AICH、
+> SX2 v4、本地 credit 与 LoginServer（[PROTO §2.2.5](../04-protocol/PROTO.md)），
+> 仍不引入停更上游依赖；真实公网 server/peer 证据仍 BLOCKED。
+
 ## 4. 核实状态流转
 
 ```

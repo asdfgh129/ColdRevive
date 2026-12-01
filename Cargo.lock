@@ -558,6 +558,9 @@ version = "0.1.0"
 [[package]]
 name = "cr-ed2k"
 version = "0.1.0"
+dependencies = [
+ "cr-hash",
+]
 
 [[package]]
 name = "cr-engine"

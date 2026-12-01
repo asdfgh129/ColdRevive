@@ -2,15 +2,15 @@
 doc_id: DOC-04
 title: 技术选型与 M0 Spike 清单
 category: 架构
-version: 2.6
+version: 2.7
 status: 待评审
 owner: 架构组 / 内核组
-updated: 2026-11-13
+updated: 2026-12-01
 ---
 
 # 技术选型与 M0 Spike 清单
 
-> 编号 DOC-04 · 版本 2.6 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-11-13
+> 编号 DOC-04 · 版本 2.7 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-01
 > 本文记录技术栈选择、备选方案、**必须由 M0 验证的假设**。选型变更须新增 [ADR](adr/README.md)。
 
 ## 1. 选型总表
@@ -29,6 +29,12 @@ updated: 2026-11-13
 | NAT | UPnP/NAT-PMP/PCP crate + 自研打洞 | 依赖引擎内置 | 需独立自检与 LowID 判定 |
 | UI | **Tauri 或纯 Web UI** | GPUI | 复用 Web 生态、开发效率高；UI 进程可独立关闭 |
 | 打包 | 单二进制 + 嵌入静态资源 | 容器镜像（NAS 场景） | 兼顾桌面与 Docker/NAS |
+
+> **2026-12-01 实现补记（不改选型）**：表中「AICH 可不做」是 M0/v1 的范围判断。
+> v2.4.202 已按 209 上 eMule 0.60d 同版本源码在仓内自实现补齐 AICH `0x9B/0x9C`、
+> SX2 v4 `0x83/0x84`、本地 credit 与 LoginServer `0x01/0x40/0x16/0x33`；
+> 仍不引入停更上游依赖，仍不做 TCP 混淆、secure identification/RSA。
+> 真实公网 server/peer 证据仍 **BLOCKED**，见 [PROTO §2.2.5](../04-protocol/PROTO.md)。
 
 ## 2. M0 必须验证的选型假设（Spike 清单）
 

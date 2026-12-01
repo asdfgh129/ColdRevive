@@ -1,0 +1,68 @@
+{
+  "schema": "coldrevive.fr25.ed2k-server-login-real/v1",
+  "recorded_at": "2026-12-01T22:10:00+08:00",
+  "head": "037261d",
+  "binary": "target/debug/coldrevive-ed2k.exe (same binary also uploaded to 192.168.1.209)",
+  "criteria": "receive a real OP_IDCHANGE (0x40) after OP_LOGINREQUEST (0x01), then a real OP_SEARCHRESULT (0x33) after OP_SEARCHREQUEST (0x16)",
+  "attempts": [
+    {
+      "from": "192.168.1.210",
+      "host": "5.45.85.226:6584",
+      "term": "coldrevive",
+      "public_flag": true,
+      "timeout_ms": 12000,
+      "result": "connect timeout",
+      "idchange_seen": false,
+      "search_result_seen": false
+    },
+    {
+      "from": "192.168.1.209",
+      "host": "5.45.85.226:6584",
+      "term": "coldrevive",
+      "public_flag": true,
+      "timeout_ms": 12000,
+      "result": "connect timeout",
+      "idchange_seen": false,
+      "search_result_seen": false
+    },
+    {
+      "from": "192.168.1.209",
+      "host": "185.105.3.69:9191",
+      "term": "coldrevive",
+      "public_flag": true,
+      "timeout_ms": 10000,
+      "result": "connect timeout",
+      "idchange_seen": false,
+      "search_result_seen": false
+    },
+    {
+      "from": "192.168.1.209",
+      "host": "91.208.184.143:4232",
+      "term": "coldrevive",
+      "public_flag": true,
+      "timeout_ms": 10000,
+      "result": "connection refused (os error 10061)",
+      "idchange_seen": false,
+      "search_result_seen": false
+    },
+    {
+      "from": "192.168.1.209",
+      "host": "46.105.126.71:4661",
+      "term": "coldrevive",
+      "public_flag": true,
+      "timeout_ms": 10000,
+      "result": "connect timeout",
+      "idchange_seen": false,
+      "search_result_seen": false
+    }
+  ],
+  "server_list_source": "C:\\Program Files (x86)\\eMule\\config\\server.met on 192.168.1.209 (17 entries parsed)",
+  "verdict": "BLOCKED",
+  "reason": "No reachable public eD2k server produced OP_IDCHANGE/OP_SEARCHRESULT. This is an environment/network blocker, not a pass and not evidence that the wire format is wrong.",
+  "next_step": "Retry when a reachable server is available; keep the same pinned 0.60d frames and archive the actual reply bytes.",
+  "boundaries": [
+    "no public eD2k generality claim",
+    "no gate field changed",
+    "R-02 unchanged"
+  ]
+}

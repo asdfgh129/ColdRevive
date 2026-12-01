@@ -49,6 +49,14 @@ pub mod op {
     pub const REQUESTFILENAME: u8 = 0x58;
     pub const REQFILENAMEANSWER: u8 = 0x59;
     pub const QUEUERANK: u8 = 0x5C; // legacy, prot 0xE3, uint32 rank
+    // eMule 0.60d AICH recovery + client-to-client source exchange (prot 0xC5).
+    // Pinned from srchybrid/Opcodes.h @ eMule_v0.60d-community / 033762b.
+    pub const AICHREQUEST: u8 = 0x9B;  // <HASH 16><part u16><AICH master 20>
+    pub const AICHANSWER: u8 = 0x9C;   // <HASH 16><part u16><AICH master 20><recovery> | <HASH 16>
+    pub const REQUESTSOURCES: u8 = 0x81;  // deprecated SX1 <HASH 16>
+    pub const ANSWERSOURCES: u8 = 0x82;   // deprecated SX1
+    pub const REQUESTSOURCES2: u8 = 0x83; // <version 1><options 2><HASH 16>
+    pub const ANSWERSOURCES2: u8 = 0x84;  // <version 1>[content]
     // Extended-protocol opcodes (prot 0xC5)
     pub const COMPRESSEDPART: u8 = 0x40;
     pub const QUEUERANKING: u8 = 0x60; // 12-byte payload, see SendRankingInfo
@@ -96,6 +104,12 @@ pub fn opcode_name(opcode: u8) -> &'static str {
         op::REQFILENAMEANSWER => "OP_REQFILENAMEANSWER",
         op::QUEUERANK => "OP_QUEUERANK",
         op::QUEUERANKING => "OP_QUEUERANKING",
+        op::AICHREQUEST => "OP_AICHREQUEST",
+        op::AICHANSWER => "OP_AICHANSWER",
+        op::REQUESTSOURCES => "OP_REQUESTSOURCES",
+        op::ANSWERSOURCES => "OP_ANSWERSOURCES",
+        op::REQUESTSOURCES2 => "OP_REQUESTSOURCES2",
+        op::ANSWERSOURCES2 => "OP_ANSWERSOURCES2",
         op::COMPRESSEDPART => "OP_COMPRESSEDPART",
         _ => "UNKNOWN",
     }

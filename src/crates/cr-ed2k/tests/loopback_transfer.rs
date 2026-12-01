@@ -3,7 +3,7 @@
 //! 这是把 S2 审计过的栈纳入生产 crate 后的**生产路径**证据（不是跑 spike 二进制）。
 //! 只连 127.0.0.1；不碰公网、不碰 server、不判 G2 pass。
 use cr_ed2k::kad::{self, ED2K_PART_SIZE};
-use cr_ed2k::stack::{self, SharedFile, UploadQueue};
+use cr_ed2k::stack::{self, parse_ed2k_file_link, RemoteFile, SharedFile, UploadQueue};
 use cr_ed2k::wire;
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -330,4 +330,128 @@ fn server_satisfies_amule_block_accounting() {
     link.send_frame(&wire::end_of_download(&hash)).unwrap();
     let up = server.join().unwrap();
     assert!(up.error.is_none(), "serve 报错: {:?}", up.error);
+}
+
+#[test]
+fn ed2k_file_link_roundtrip_and_rejects_forged_file_id() {
+    let file = deterministic_file(4096, 41);
+    let link = file.link();
+    let parsed = parse_ed2k_file_link(&link).unwrap();
+    assert_eq!(parsed.name, file.name);
+    assert_eq!(parsed.size, file.data.len());
+    assert_eq!(parsed.file_id, file.hash());
+    assert_eq!(parsed.link(), link);
+
+    let escaped = parse_ed2k_file_link(&format!(
+        "ed2k://|file|n%7Cme%2F.bin|3|{}|/",
+        cr_ed2k::sha1::hex(&cr_ed2k::kad::md4(b"abc"))
+    )).unwrap();
+    assert_eq!(escaped.name, "n|me/.bin");
+    assert_eq!(escaped.size, 3);
+    assert!(parse_ed2k_file_link("ed2k://|file|x|3|00|/").is_err());
+    assert!(parse_ed2k_file_link(&("ed2k://|file|bad|not-a-number|".to_owned() + &"0".repeat(32) + "|/")).is_err());
+}
+
+/// 裸链接下载：客户端手里没有参考文件，fileID 来自链接；落盘字节必须再次
+/// 通过 ed2k_hash 校验，0x51/0x52 hashset 也要与已收字节算出的逐块 hash 一致。
+/// 服务端仍是有文件的生产 `serve`，两端都跑生产栈，不复制第二份状态机。
+#[test]
+fn blind_download_from_ed2k_link_without_local_reference() {
+    let served = deterministic_file(ED2K_PART_SIZE + 8192, 42);
+    let link = served.link();
+    let target: RemoteFile = parse_ed2k_file_link(&link).unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let files = vec![served.clone()];
+    let queue = Arc::new(Mutex::new(UploadQueue::new(1)));
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stack::serve(stream, &files, &hello(addr.port()), &queue, Duration::from_secs(30))
+    });
+
+    let stream = std::net::TcpStream::connect(addr).unwrap();
+    let result = stack::download(stream, &target, &hello(0), Duration::from_secs(30));
+    let up = server.join().unwrap();
+
+    assert!(result.completed, "盲下载未完成: {:?}", result.error);
+    assert!(result.hash_matches, "fileID 校验失败");
+    assert!(!result.reference_available, "这条路径应当没有本地参考字节");
+    assert!(result.content_matches, "盲下载 content_matches 应等价于 hash 校验");
+    assert!(result.peer_hashset_answered, ">PARTSIZE 文件应拿到 0x52 hashset");
+    assert!(result.hashset_verified, "hashset 与已收字节逐块 hash 不一致");
+    assert_eq!(result.data, served.data.as_slice(), "落盘字节不一致");
+    assert_eq!(up.bytes_sent as usize, served.data.len(), "服务端上行字节不符");
+}
+
+/// AICH 0x9B/0x9C 生产栈闭环：服务端按 eMule 0.60d 恢复数据格式回答，
+/// 客户端用 master hash + 逐块 SHA-1 校验。不是只看「对端回了帧」。
+#[test]
+fn aich_recovery_request_roundtrip_against_production_server() {
+    use cr_ed2k::aich::{self, AichHashSet};
+
+    let file = deterministic_file(aich::EMBLOCK_SIZE as usize * 2 + 37, 42);
+    let set = AichHashSet::new(&file.data).unwrap();
+    let master = set.master_hash().unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let files = vec![file.clone()];
+    let queue = Arc::new(Mutex::new(UploadQueue::new(1)));
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stack::serve(stream, &files, &hello(addr.port()), &queue, Duration::from_secs(30))
+    });
+
+    let stream = std::net::TcpStream::connect(addr).unwrap();
+    let result = stack::request_aich_recovery(
+        stream, &file.hash(), file.data.len() as u64, 0, &master,
+        &file.data, &hello(0), Duration::from_secs(30),
+    );
+    let up = server.join().unwrap();
+
+    assert!(result.error.is_none(), "AICH 恢复请求失败: {:?}", result.error);
+    assert!(result.peer_hello && result.request_sent && result.answered);
+    let verified = result.verification.expect("AICH 校验结果缺失");
+    assert_eq!(verified.part, 0);
+    assert_eq!(verified.master, master);
+    assert_eq!(verified.leaves_verified, 3);
+    assert_eq!(up.aich_requests, 1);
+    assert_eq!(up.aich_answers_sent, 1);
+}
+
+/// SX2 v4 生产栈闭环：0x83 请求 19 B、0x84 应答 29 B/源，
+/// hybrid IP 字节序往返一致；不是 KAD 源字典的 codec 自检。
+#[test]
+fn sx2_source_exchange_roundtrip_against_production_server() {
+    use cr_ed2k::source_exchange::{self as sx, SourceRecord};
+
+    let file = deterministic_file(4096, 5);
+    let source = SourceRecord::from_ip(
+        [192, 168, 1, 209], 31969, Some([10, 0, 0, 1]), 4661, [0x77u8; 16], 0b11,
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let files = vec![file.clone()];
+    let queue = Arc::new(Mutex::new(UploadQueue::new(1)));
+    let config = stack::ServeConfig {
+        source_records: vec![source.clone()],
+        source_exchange_version: sx::VERSION,
+        ..Default::default()
+    };
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stack::serve_with_config(stream, &files, &hello(addr.port()), &queue, Duration::from_secs(30), config)
+    });
+
+    let stream = std::net::TcpStream::connect(addr).unwrap();
+    let result = stack::request_sources(stream, &file.hash(), &hello(0), Duration::from_secs(30));
+    let up = server.join().unwrap();
+
+    assert!(result.error.is_none(), "SX2 请求失败: {:?}", result.error);
+    assert!(result.peer_hello && result.request_sent);
+    assert_eq!(result.version, Some(sx::VERSION));
+    assert_eq!(result.sources, vec![source]);
+    assert_eq!(up.sx2_requests, 1);
+    assert_eq!(up.sx2_answers_sent, 1);
 }

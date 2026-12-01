@@ -1,3 +1,55 @@
+## [2.4.202] - 2026-12-01 — eD2k AICH / SX2 / credit / LoginServer 补齐
+
+> 以 209 上运行的 eMule 0.60d 同版本源码 `irwir/eMule` @ `033762b` 逐字节 pin，不用二手资料猜包；
+> 六个门禁机器字段零改动，不报成功率/可达率，不写公网 eD2k 普遍可用。
+
+- **AICH**：`cr_ed2k::aich` 实现 `PARTSIZE=9_728_000` / `EMBLOCKSIZE=184_320` 的 SHA-1 树、
+  hash identifier 与 0x9B/0x9C 恢复数据；生产上传栈可按 0.60d 回 0x9C，客户端用 master +
+  逐块 SHA-1 校验；`coldrevive-ed2k aich` 可本地计算或对真 peer 发请求。
+- **客户端 source exchange**：`cr_ed2k::source_exchange` 实现 SX2 v4 `0x83/0x84`，
+  v4 源记录 29 B，hybrid ID 与 server IP 两套字节序分开处理，低 ID 过滤、最多 500 条；
+  `coldrevive-ed2k sources` 已接线，`serve` 可配置交换源。
+- **credit**：`cr_ed2k::credit` 按 0.60d `GetScoreRatio` 公式记录 userhash 的上传/下载累计并
+  影响本地上传队列排序，`serve`/`download` 可读写 TSV 账本，`coldrevive-ed2k credits` 可查看 ratio；
+  不做 secure identification/RSA，不冒充 eMule 已验证积分。
+- **LoginServer**：`cr_ed2k::server` 实现 TCP 帧 `0xE3`、0x01 登录（4 个旧式 tag）、0x40 IDCHANGE、
+  0x16 单关键词查询树与 0x33 搜索结果解析；`coldrevive-ed2k server-search --host ip:port --term <词> --public`
+  已接线，公网 server 必须显式 `--public`；结果里的 clientID/port 只作候选源，不推断可达。
+- **一致性修正**：`codecs` 只把 secure identification 保留为 Unsupported；API doc v2.2、
+  PROTO doc v2.9 记录真实实现面；209 已可免密登录（密钥写入管理员专用
+  `administrators_authorized_keys`），凭据只存项目长期记忆。
+- **验证**：`cargo test --workspace` **627 passed / 0 failed / 3 ignored**；
+  `cr-ed2k`（70+4+8）、`coldrevive-ed2k`（5）、`coldrevived`（103）通过。
+  证据 `tests/e2e/w25-daemon/reports/ed2k-aich-sx-credit-server-unit-20261201.json`，台账已归档。
+- **边界**：真实 server 登录/搜索 **BLOCKED**——同一生产二进制从 210 与 209 对 5.45.85.226:6584、
+  185.105.3.69:9191、91.208.184.143:4232、46.105.126.71:4661 均超时或被拒，
+  未取得 0x40/0x33；证据 `tests/e2e/w25-daemon/reports/ed2k-server-login-real-blocked-20261201.json`。
+  AICH / SX2 真 eMule 应答同样 BLOCKED：209 的 `D:\eMule\incoming` 为空，eMule 只对已建立上传关系的
+  文件回 SX2；证据 `tests/e2e/w25-daemon/reports/ed2k-extended-features-real-blocked-20261201.json`。
+  本地假 server / 生产回环闭环不构成公网可用证据，R-02 与门禁字段不变。
+
+## [2.4.201] - 2026-12-01 — eD2k 裸链接下载与 KAD 源字典生产接线
+
+> 只补可验证的协议能力；六个门禁机器字段零改动，不报成功率/可达率。
+
+- **裸 `ed2k://` 下载**：`cr_ed2k::stack` 新增 `DownloadTarget` / `RemoteFile` / `parse_ed2k_file_link`；
+  fileID 来自链接，无本地参考时最终字节仍须过 `ed2k_hash`，0x51/0x52 hashset 与已收字节算出的
+  逐块 hash 对账。`coldrevive-ed2k download --link` 与 `coldrevived /cli ed2k-download --link --out`
+  已接线；有参考文件的旧口径不变。
+- **KAD 源字典生产发包**：`coldrevive-ed2k publish-source/search-source` 把 PROTO §2.2.1 已 pin 的
+  0x44/0x34 从 codec 自检接到真实 UDP 收发 0x4B/0x3B；HighID tag 集由
+  `source_exchange::highid_source_tags` 生成；`search-source` 的 `candidate_host` 明确只是候选源。
+- **一致性修正**：内置 Web UI“继续”改调生产已实现的 `aria2.resume`（原 `aria2.unpause` 无接线）；
+  API doc v2.1 与 PROTO doc v2.8 记录真实实现面。
+- **验证**：`cargo test --workspace` **608 passed / 0 failed / 3 ignored**；其中
+  `cr-ed2k`（53+4+6）、`coldrevive-ed2k`（5）、`coldrevived`（103）通过。
+  已知 flaky `server_satisfies_amule_style_sliding_window` 在一次并行子集中遇 os error 10060，
+  隔离单跑与全量工作区复跑均通过。
+  证据 `tests/e2e/w25-daemon/reports/ed2k-link-source-kad-unit-20261201.json`，台账已归档。
+- **边界**：真实 aMule/eMule 源发布/查询与裸链接下载确认 **BLOCKED**——221 的 amuled 与 tcpdump
+  可用但正在 K-03 干净 72 h soak（约 12-04 收口），222 无 aMule；不得此时起压测污染 soak。
+  AICH、客户端间 source exchange、credit、eD2k server login 仍无真实抓包 pin 字节格式，未实现、不伪造。
+
 ## [2.4.200] - 2026-12-01 — R-02 v8 真实公网采样（观测，不判 pass）
 
 > 按已固定 sha `6594a8724719539551d8f16ec80b2eb6151d886fde8b95518c465100934b5496`
