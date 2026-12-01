@@ -3,7 +3,7 @@ doc_id: DOC-44
 title: 邀请制公测运行数据聚合口径（K-08）
 category: 计划
 version: 1.0
-status: 已建口径与聚合量具；同意采集端未实现；无真实同意数据，未采
+status: 口径、聚合量具与同意采集端已实现；同意文案/节点待确认；无真实同意数据，未采
 owner: 项目所有者
 updated: 2026-11-30
 ---
@@ -38,18 +38,20 @@ updated: 2026-11-30
 
 ## 3. 量具与证据
 
-- 量具：`scripts/export_beta_metrics.py`，输入脱敏 JSONL，输出带 schema 的聚合报告。
+- 采集端：`src/bins/coldrevived/src/beta_telemetry.rs`（opt-in，默认关闭，字段与消费端契约一致）。
+- 消费端：`scripts/export_beta_metrics.py`，输入脱敏 JSONL，输出带 schema 的聚合报告。
 - 无输入数据时输出 `status=not_verified`，**不生成空聚合**，不把 0 条记成 0% 成功。
 - 本轮证据：`tests/ARCHIVE/evidence/kpi-k08-baseline-20261130T145800Z/`。
   量具与口径已就绪，但**没有同意采集的 14 天数据**，K-08 仍 `not_verified`。
 - 2026-12-01 复核确认：仓库与 221/222 上都不存在带 `consent=true` 的受邀节点事件；
   缺口是**外部没有受邀公测节点与同意记录**，不是导出量具缺失。不得用内部测试日志
   改标签冒充同意数据，也不得据此生成空聚合或成功率。
-- 2026-12-01 补查：目前只有 `scripts/export_beta_metrics.py` 这个**消费端**；
-  客户端侧没有 `consent` opt-in 开关，也没有 `node_hash` / `day` / `environment` /
-  `path` / `failure_reason` 事件导出实现，`config/coldrevive.example.toml` 里只有
-  `metrics_enabled`。因此 K-08 同时缺两块：①采集端同意开关与脱敏事件输出；
-  ②真实受邀节点跑满 14 天的数据。聚合端就绪不等于能采到数据。
+- 2026-12-01 补查（历史缺口）：原仓库只有 `scripts/export_beta_metrics.py` 这个**消费端**，
+  客户端侧没有 `consent` opt-in 与脱敏事件导出。该缺口已由
+  `src/bins/coldrevived/src/beta_telemetry.rs` 补齐：默认 `consent=false`，
+  明示同意且配置 `events_file` + `node_salt` 后才按周期写出 JSONL；
+  `path` 归一到 ADR-016 三类，`failure_reason` 去 IP/端口，14 天窗口外不再产出。
+  同意文案与拟邀节点草案见 [DOC-47](BETA-CONSENT-2026-12-01.md)，尚未取得任何同意。
 - 2026-12-01 量具修复：原导出脚本在「事件文件存在但没有任何 `consent=true` 有效节点」
   时会把 `status` 写成 `observed_descriptive`，等于生成空聚合。现已改为仍记
   `not_verified` 并写 `blocker`；用无同意 / 有同意两份合成事件做脚本自检（不进证据包）

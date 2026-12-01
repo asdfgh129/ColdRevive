@@ -12,6 +12,7 @@
 //! 红线：只监听 127.0.0.1；不向公共 KAD 发包；所有观测取自真实文件 / 真实网络 / 真实进程，
 //! 绝不返回「看起来像通过」的合成常量。
 
+mod beta_telemetry;
 mod bt;
 mod commands;
 mod data_plane;
@@ -199,6 +200,8 @@ fn main() {
     };
     // P1 opt-in 段与 cr_core::Config 读同一份文件，但独立解析；老配置缺省全关。
     let p1 = p1_config::P1Config::load(Path::new(&cfg_path));
+    // K-08：同意 opt-in 的脱敏事件采集端；consent=false 时后续 spawn 直接返回 None。
+    let beta_config = beta_telemetry::Config::from_p1(&p1);
     cfg.node_id = node_id.clone();
     if let Some(b) = opt("--bind") { cfg.bind = b; }
     // M3/W6.2：非回环绑定若没有 rpc_secret，mutating JSON-RPC 等于裸奔。
@@ -358,6 +361,9 @@ fn main() {
         kad_republish::spawn(shared.clone());
         // FR-15：真实资源采样（peers / 上行速率 / RSS）。没配阈值就不起线程。
         sysres::spawn(shared.clone());
+        // K-08：明示同意后才写出脱敏事件；缺省不建线程、不建文件。
+        let _beta_handle = beta_telemetry::spawn(
+            beta_config.clone(), node_id.clone(), shared.clone());
         // FR-16：采样引擎真实 `uploaded_bytes` 喂令牌桶；ratio=0 时不建线程。
         if shared.lock().unwrap().qos.enabled() {
             qos_seed::spawn(shared.clone());
@@ -380,6 +386,8 @@ fn main() {
         watch::spawn(shared.clone());
         kad_republish::spawn(shared.clone());
         sysres::spawn(shared.clone());
+        let _beta_handle = beta_telemetry::spawn(
+            beta_config.clone(), node_id.clone(), shared.clone());
         spawn_http(cfg.clone(), me.http_port, shared);
         loop { thread::sleep(Duration::from_secs(3600)); }
     }

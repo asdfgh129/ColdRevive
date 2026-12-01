@@ -34,6 +34,14 @@ pub struct P1Config {
     pub dht_announce_public: bool,
     pub dht_public_max_per_min: u64,
     pub dht_public_daily_cap: u64,
+    /// K-08 邀请制公测运行数据：默认关闭，明示同意才写出脱敏事件。
+    /// node_salt 只用于不可逆 node_hash 派生，绝不写入事件或 /health。
+    pub beta_telemetry_consent: bool,
+    pub beta_telemetry_file: Option<String>,
+    pub beta_telemetry_period_secs: u64,
+    pub beta_telemetry_node_salt: String,
+    pub beta_telemetry_environment: String,
+    pub beta_telemetry_window_days: u64,
 }
 
 impl Default for P1Config {
@@ -59,6 +67,12 @@ impl Default for P1Config {
             dht_announce_public: false,
             dht_public_max_per_min: 4,
             dht_public_daily_cap: 200,
+            beta_telemetry_consent: false,
+            beta_telemetry_file: None,
+            beta_telemetry_period_secs: 86_400,
+            beta_telemetry_node_salt: String::new(),
+            beta_telemetry_environment: "unspecified".to_string(),
+            beta_telemetry_window_days: 14,
         }
     }
 }
@@ -113,6 +127,7 @@ impl P1Config {
         let qos = section(j, "qos");
         let nat = section(j, "nat");
         let dht = section(j, "dht");
+        let beta = section(j, "beta_telemetry");
         let bootstrap = dht.and_then(|d| d.get("bootstrap")).and_then(Json::as_arr)
             .map(|a| a.iter().filter_map(|v| v.as_str())
                 .filter(|s| !s.is_empty()).map(str::to_string).collect())
@@ -144,6 +159,13 @@ impl P1Config {
             dht_announce_public: bool_in(dht, "announce_public", false),
             dht_public_max_per_min: positive_u64_in(dht, "public_max_per_min", 4),
             dht_public_daily_cap: u64_in(dht, "public_daily_cap", 200),
+            beta_telemetry_consent: bool_in(beta, "consent", false),
+            beta_telemetry_file: str_in(beta, "events_file"),
+            beta_telemetry_period_secs: positive_u64_in(beta, "period_secs", 86_400),
+            beta_telemetry_node_salt: str_in(beta, "node_salt").unwrap_or_default(),
+            beta_telemetry_environment: str_in(beta, "environment")
+                .unwrap_or_else(|| "unspecified".to_string()),
+            beta_telemetry_window_days: positive_u64_in(beta, "window_days", 14),
         }
     }
 
@@ -245,5 +267,34 @@ mod tests {
         assert!(!dump.contains("DO_NOT_LEAK"));
         assert_eq!(p.health_json().get("rpc_secret").and_then(|x| x.get("enabled"))
                     .and_then(Json::as_bool), Some(true));
+    }
+
+    #[test]
+    fn beta_telemetry_is_opt_in_by_default() {
+        let p = P1Config::from_json(&Json::Null);
+        assert!(!p.beta_telemetry_consent);
+        assert_eq!(p.beta_telemetry_file, None);
+        assert_eq!(p.beta_telemetry_window_days, 14);
+        assert!(p.beta_telemetry_node_salt.is_empty());
+    }
+
+    #[test]
+    fn beta_telemetry_explicit_consent_is_parsed() {
+        let j = Json::parse(r#"{"beta_telemetry":{
+            "consent":true,
+            "events_file":"/var/lib/coldrevive/beta-events.jsonl",
+            "period_secs":0,
+            "node_salt":"SALT_NOT_EXPORTED",
+            "environment":"home-cone",
+            "window_days":14
+        }}"#).unwrap();
+        let p = P1Config::from_json(&j);
+        assert!(p.beta_telemetry_consent);
+        assert_eq!(p.beta_telemetry_file.as_deref(),
+                   Some("/var/lib/coldrevive/beta-events.jsonl"));
+        assert_eq!(p.beta_telemetry_period_secs, 86_400, "0 回落缺省而不是高频写出");
+        assert_eq!(p.beta_telemetry_node_salt, "SALT_NOT_EXPORTED");
+        assert_eq!(p.beta_telemetry_environment, "home-cone");
+        assert_eq!(p.beta_telemetry_window_days, 14);
     }
 }

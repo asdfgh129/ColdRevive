@@ -703,6 +703,8 @@ fn finish(mut out: WakeOutcome, state: &Shared, req: &Json, reply: Json,
         st.last_file_hash = req.get("file_hash").and_then(Json::as_str).map(str::to_string);
     }
     drop(st);
+    // K-08：成功路径只作为观测记录；consent=false 时这是 no-op。
+    crate::beta_telemetry::record_success(path_label);
 
     // ADR-023 / ADR-024：opt-in 数据面。唤醒成功后把经中继的隧道登记进本地 SOCKS5 桥，
     // 键是引擎真正会拨打的对端 BT 地址。承载由 `nat.data_plane_carrier` 决定：

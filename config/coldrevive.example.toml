@@ -71,3 +71,16 @@ cors_allowlist = []
 log_level = "info"
 log_format = "json"
 metrics_enabled = true
+
+# K-08 邀请制公测运行数据（NFR-11 / ADR-012 / DOC-44）：默认关闭。
+# 真实守护进程读取的是 JSON 配置；本段只示意目标字段与语义，不是可直接加载的格式。
+# consent=true 仅在节点明确同意后使用；node_salt 必须填写且保密，不写进导出或 /health。
+# path 由真实唤醒结果归一到 punched-direct / direct-via-static-dnat / relay，
+# environment 必须由真实探测或运营记录填写，不猜。窗口外不再产生事件。
+[beta_telemetry]
+consent = false
+events_file = "/var/lib/coldrevive/beta-events.jsonl"
+period_secs = 86400
+node_salt = ""
+environment = "unspecified"
+window_days = 14

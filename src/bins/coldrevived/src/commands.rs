@@ -174,10 +174,14 @@ fn holder_http_cli(cfg: &Config) -> String { cfg.url("A", "/cli") }
 /// T0/T1 未配置 nat 段时此分支完全不进入，行为逐字节不变。
 fn send_wake(state: &Shared, cfg: &Config, req: &Json,
              timeout_ms: u64) -> Result<(Json, u64), String> {
-    if let Some(plan) = nat_path::active_plan(state) {
-        return nat_path::wake_with_plan(state, cfg, &plan, req, timeout_ms, None).result;
-    }
-    udp_roundtrip(&cfg.bind, peer_wake(cfg)?, req, timeout_ms)
+    let out = if let Some(plan) = nat_path::active_plan(state) {
+        nat_path::wake_with_plan(state, cfg, &plan, req, timeout_ms, None).result
+    } else {
+        udp_roundtrip(&cfg.bind, peer_wake(cfg)?, req, timeout_ms)
+    };
+    // K-08：失败原因只作描述性记录；consent=false 时这是 no-op。
+    if let Err(ref e) = out { crate::beta_telemetry::record_failure(e); }
+    out
 }
 
 /// 修改 Json 对象里的一个字段（保留其余字段与顺序）。

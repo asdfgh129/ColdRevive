@@ -46,10 +46,13 @@
     `closed_with_exceptions`，不写 100%。
   - K-07：Windows/Linux x86_64 release 包分别 5.73/6.24 MB（SI 限 60 MB），
     尚未上传发布渠道；macOS/aarch64 `not_verified`。
-  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py` 已建；补查确认**消费端有、
-    采集端无**（客户端无 consent opt-in 与 node_hash/day/path 事件导出），
-    且无真实受邀节点 14 天同意数据 → `not_verified`。关闭需先实现同意开关与脱敏事件输出，
-    再由真实受邀节点跑满 14 天后导出描述性报告；不设数值合格率。
+  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py`（消费端）已建；
+    2026-12-01 按决定 A 补齐采集端 `src/bins/coldrevived/src/beta_telemetry.rs`
+    （默认 consent=false，明示同意才写脱敏 JSONL，路径按 ADR-016 归一，
+    failure_reason 去 IP/端口，14 天窗口外停写），并有 DOC-47 同意文案与
+    BETA-P01～P05 占位节点草案（均未同意）。验证 103 tests passed，证据
+    `k08-collector-impl-20261201T040443Z/`。**仍 `not_verified`**：需所有者确认文案/节点、
+    各节点本地保管 salt，真实跑满 14 天后导出描述性报告；不设数值合格率。
 - R-02 未关闭：v2 触帽、v3 误用 keyword-key、v4 判据
   `0ec153f8…6483`（24 key / 674.74 s）verdict `inconclusive_probe_capability`；
   后续重采必须新判据 + 新 sha，不能调阈值解释旧数据。

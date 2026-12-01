@@ -1,3 +1,25 @@
+## [2.4.197] - 2026-12-01 — K-08 同意采集端落地，拟同意文案与节点（按决定 A）
+
+> 所有者 11:57 +08 明示「按 A 做，同意文案和受邀节点你先拟好」。
+> 本批只补齐**采集端与治理草案**，K-08 仍 `not_verified`：没有真实同意、没有 14 天数据。
+> 六个门禁机器字段零改动；不报成功率/可达率。
+
+- **采集端**：新增 `src/bins/coldrevived/src/beta_telemetry.rs`，`P1Config` 增
+  `beta_telemetry` 段（consent / events_file / period_secs / node_salt / environment /
+  window_days），缺省 `consent=false`，不建线程、不建文件。
+  明示同意且事件文件+salt 齐全才按周期写出 JSONL；`node_hash` 由 salt+node_id 派生，
+  `failure_reason` 去 IP/端口，`path` 归一到 ADR-016 三类，14 天窗口外停写。
+  `nat_path::finish` 记成功、`commands::send_wake` 记失败；失败原因仅作描述性记录。
+- **草案**：新增 [DOC-47](docs/06-plan/BETA-CONSENT-2026-12-01.md)：统一同意文案、
+  启用步骤、BETA-P01～P05 占位节点；所有节点 `consent=false`，**未取得同意**。
+  DOC-44 同步改为「采集端已实现，文案/节点待确认」。
+- **验证**：`cargo test --offline -p coldrevived` **103 passed / 0 failed**；
+  `cargo test --workspace --offline` 全部 result: ok、0 FAILED；
+  消费端导出契约用合成事件自检通过（不进证据结论）。证据
+  `tests/ARCHIVE/evidence/k08-collector-impl-20261201T040443Z/`，台账已追加。
+- **边界**：下一步需要所有者确认文案、指定受邀节点、各节点本地保管 salt，
+  真实跑满 14 天后用 `scripts/export_beta_metrics.py` 导出并人工回填；在此之前 K-08 不关闭。
+
 ## [2.4.196] - 2026-12-01 — 所有者回填 K-05 pass（仅单项）
 
 > 所有者 11:36 +08 明示「K-05 判 pass」。这是对 DOC-46 v1.1 证据的**人工结论**，

@@ -1,0 +1,13 @@
+{
+  "suite": "K-08",
+  "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md",
+  "recorded_at": "2026-12-01T04:04:43Z",
+  "note": "Consent-gated collector implemented and unit/self-check verified; K-08 remains not_verified without real consented 14-day data",
+  "gate_impact": "none: tool readiness only; no K-08 pass; six gate machine fields unchanged",
+  "files": {
+    "cargo-test.log": "3b7bb4c3236e366a51e3b69b7b5c74125041b337370725e249be3517eb88eb5d",
+    "cargo-test-workspace.log": "93c0285878f7da056daaa9c0e17efd33e61d6d9f805904dd8ba72f5754df0ae2",
+    "export-selfcheck.log": "8c04e284b5f7a2df2ee0669f7aed9405dd9444f2f1639d28f89c79ec32b85642",
+    "RUN-STATEMENT.md": "9db8f1bb6ec0e30863cfe49a27e773bcf32cfad028c5ef384b2f7e0b07b27990"
+  }
+}
