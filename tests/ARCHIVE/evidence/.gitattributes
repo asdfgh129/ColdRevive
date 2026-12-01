@@ -49,3 +49,6 @@ kpi-k05-pollution-20261201T012800Z/* -text
 # K-03 invalidated run + K-05 corrected harness (2026-12-01, criteria DOC-43 v1.0)
 kpi-k03-contaminated-20261201T024500Z/* -text
 kpi-k05-pollution-v2-20261201T024400Z/* -text
+
+# K-05 gate rerun (2026-12-01, criteria DOC-46 v1.1)
+kpi-k05-v11-20261201T032059Z/* -text

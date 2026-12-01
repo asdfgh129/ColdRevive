@@ -1,4 +1,4 @@
-# ColdRevive 长期记忆（2026-11-30，v2.4.191）
+# ColdRevive 长期记忆（2026-12-01，v2.4.195）
 
 > 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、`tests/ARCHIVE/`；
 > 逐日过程查 `.workbuddy/memory/YYYY-MM-DD.md`。本文件只留红线、现状与踩过的坑。
@@ -19,7 +19,8 @@
 
 ## 二、当前状态
 - G4 第一句：S-1～S-8 按判据 v2（sha `a1ad7c18…80065`）全部成立，S-6 五层双机补齐；
-  第三句按上述决定结案；第二句公测 KPI **采样未完成 → G4 三句整体仍不可宣布通过**。
+  第三句按上述决定结案；第二句公测 KPI 仍有 K-03 干净 72 h 未收口、K-08 无同意数据，
+  **G4 三句整体仍不可宣布通过**；K-05 已按 v1.1 重采且观测高于合格线，但不代签 pass。
 - DOC-43 v1.0 公测 KPI 已签冻结，sha `25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50`，
   **勿改文件**（其中状态是签署时点）。
   - K-01：T0 21/21 + T1 real 11/11 = 32/32、BLOCKED=0、`evidence_valid=true`；
@@ -33,11 +34,13 @@
     1 基准 + 3×10 min：劣化 0.18/0.69/1.99%，配置 QoS 上限 20 MB/s 逐点越限 0 次；
     `foreground_full_window=false` 与更严格代理的突发点如实保留，脚本不置 pass。
     证据 `kpi-k04-v2-uplink-20261201T020900Z/`；旧 `kpi-k04-uplink-*` 是混前台的观测。
-  - K-05：旧 0.65 是量具缺陷（claimed_id 去重、顺序固定、超时未进分母）；
-    修正为内容 hash 去重 + 每查询洗牌 + 超时计失败，在 222 重跑 3×100 得
-    0.516/0.513/0.4835，与 50% 污染一致，证据 `kpi-k05-pollution-v2-20261201T024400Z/`。
-    判据「50% 污染 + 95% 校验通过」结构性矛盾，需所有者定夺，不自改 sha。
-    生产 CLI 需 `--index-envelope plain`，否则 0x33 走 Try0 混淆看不到帧。
+  - K-05：2026-12-01 11:19 所有者指示「按合理情况修改判据」，签 B′：新建
+    `PUBLIC-BETA-KPI-2026-12-01.md` v1.1，sha
+    `160bce3bbaef62fccfdc41aea47d650e021effec3052810d5e62eaff6721adec`，**仅替换 K-05**，
+    污染比例 2%、95% 合格线与分母规则不变；DOC-43 v1.0 未改。v1.0 的 50% 污染观测
+    `0.516/0.513/0.4835` 只作诊断，证据 `kpi-k05-pollution-v2-20261201T024400Z/`。
+    按 v1.1 在 222 重采 3×100 得 `0.981/0.978/0.978`、0 超时，证据
+    `kpi-k05-v11-20261201T032059Z/`；脚本不置 pass。生产 CLI 需 `--index-envelope plain`。
   - K-06：8 行均有真实互操作素材、6 条例外，机器 `g3_status=not_run`、人工
     `closed_with_exceptions`，不写 100%。
   - K-07：Windows/Linux x86_64 release 包分别 5.73/6.24 MB（SI 限 60 MB），

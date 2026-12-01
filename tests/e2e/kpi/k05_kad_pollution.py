@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """K-05 受控污染检索量具（真实 KAD UDP 帧 + 真实文件内容哈希）。
 
-判据：DOC-43 v1.0 K-05 —— 3 轮 ×100 查询，候选池 50% 污染，
+判据：DOC-46 v1.1 K-05 —— 3 轮 ×100 查询，候选池 **2%** 污染，
 每次查询取前 20 条去重候选，校验通过 / 有效候选 ≥95%，超时计失败。
+DOC-43 v1.0 的 50% 污染轮次只作诊断；不拿旧观测充当 v1.1 结论。
 
 做法：
   * 在本地起一个最小 KAD2 应答节点（0x01 boot -> 0x09 res；0x33 search -> 0x3B res）；
     帧格式照 cr-kad::kad_ed2k 与 coldrevive-ed2k::parse_search_res，不伪造生产代码。
   * 候选是真实文件；真实 file_id 由生产 coldrevive-ed2k link --file 从文件内容导出。
-    其中一半答案故意给出错误 file_id（污染），文件名仍指向真实文件。
+    其中 2% 答案故意给出错误 file_id（污染），文件名仍指向真实文件。
   * 查询用生产 coldrevive-ed2k search 真发 UDP；返回的 ed2k 链接逐条解析，
     file_id 再与「同一文件重新跑 link」的结果比对，不信任应答端自报。
   * 去重按已签口径用**内容 hash**（真实文件由生产 link 导出的 file_id），
     不按应答端自报的 claimed_id；超时查询按 1 个失败候选计入分母。
+  * --pollution-ratio 可显式改回 0.5 做压力诊断，此时报告 gate_applicable=false。
   * 本脚本只输出观测；不判 pass，不写「有效率达标」，不改门禁字段。
 """
 
@@ -151,7 +153,8 @@ def main() -> int:
     ap.add_argument("--ed2k-cli", required=True)
     ap.add_argument("--candidate-dir", required=True)
     ap.add_argument("--candidates", type=int, default=100)
-    ap.add_argument("--pollution-ratio", type=float, default=0.5)
+    ap.add_argument("--pollution-ratio", type=float, default=0.02,
+                    help="DOC-46 v1.1 gate uses 0.02; other values are diagnostic only")
     ap.add_argument("--file-size", type=int, default=4096)
     ap.add_argument("--seed", type=int, default=20261130)
     ap.add_argument("--rounds", type=int, default=3)
@@ -248,15 +251,24 @@ def main() -> int:
     finally:
         responder.close()
 
+    actual_ratio = len(polluted) / len(rows)
     report = {
-        "suite": "K-05", "schema": "coldrevive.kpi.k05-pollution-observation/v1",
+        "suite": "K-05", "schema": "coldrevive.kpi.k05-pollution-observation/v2",
         "recorded_at": utc_now(),
-        "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md",
+        "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-12-01.md",
+        "criteria_version": "1.1",
+        "gate_criteria": {
+            "pollution_ratio": 0.02,
+            "pass_line": 0.95,
+            "metric": "content_hash_verified_candidates / effective_candidates",
+            "meaning_of_verified": "returned file_id equals file_id re-derived from the same real file by production CLI",
+        },
+        "gate_applicable": abs(actual_ratio - 0.02) < 1e-9,
         "environment": {"ed2k_cli": args.ed2k_cli, "term": term,
                         "bootstrap": f"127.0.0.1:{args.listen_port}",
                         "candidate_count": len(rows),
                         "polluted_count": len(polluted),
-                        "pollution_ratio": len(polluted) / len(rows),
+                        "pollution_ratio": actual_ratio,
                         "top_n": args.top_n},
         "responder_counts": responder.counts,
         "rounds": rounds,
@@ -264,7 +276,9 @@ def main() -> int:
         "note": "候选来自真实文件，file_id 由生产 CLI 从内容导出；污染为故意错配的"
                 "真实 file_id。去重按内容 hash，超时计 1 个失败候选；"
                 "应答端每次查询重新洗牌，避免前 20 条固定为同一批候选。"
-                "KAD 应答节点只回答本地受控查询，不外推公网搜索。",
+                "gate_applicable=false 表示本轮污染比例不是 v1.1 的 2%，只作诊断。"
+                "KAD 应答节点只回答本地受控查询，不外推公网搜索。"
+                "DOC-43 v1.0 的 50% 污染观测保留为诊断，不复用为 v1.1 结论。",
     }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",

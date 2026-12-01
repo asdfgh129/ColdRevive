@@ -1,0 +1,13 @@
+{
+  "suite": "k05",
+  "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-12-01.md",
+  "criteria_version": "1.1",
+  "criteria_sha256": "160bce3bbaef62fccfdc41aea47d650e021effec3052810d5e62eaff6721adec",
+  "recorded_at": "2026-12-01T03:20:59.940407+00:00",
+  "note": "K-05 v1.1 gate run: 2% injected pollution, ratios 0.981/0.978/0.978; v1.0 50% run retained as diagnostic only",
+  "gate_impact": "none: observation only; six gate machine fields unchanged; no pass assigned by tool",
+  "files": {
+    "k05-pollution-v11.json": "fd0ec5b7cfb0b102209bca1098af3df3789780ca2082853334b34cf738d5e0c6",
+    "RUN-STATEMENT.md": "535e5371d049c0476aed95502c8b8f49e936702d2337c737ff68054581817454"
+  }
+}
