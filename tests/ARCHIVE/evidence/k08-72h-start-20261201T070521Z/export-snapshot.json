@@ -1,0 +1,30 @@
+{
+  "suite": "K-08",
+  "schema": "coldrevive.kpi.k08-descriptive/v1",
+  "recorded_at": "2026-12-01T08:27:37.630819+00:00",
+  "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-12-01-v12.md",
+  "window_days": 3,
+  "observation": {
+    "consented_nodes": 4,
+    "excluded_no_consent": 0,
+    "excluded_invalid": 0,
+    "by_environment": {
+      "unspecified": {
+        "none-observed": 2
+      },
+      "home-symmetric": {
+        "none-observed": 1
+      },
+      "datacenter": {
+        "none-observed": 4
+      }
+    },
+    "paths_observed": {
+      "none-observed": 7
+    },
+    "failure_reasons": {},
+    "status": "observed_descriptive"
+  },
+  "verdict": "descriptive_only: no pass rate, no success rate, no reachability rate",
+  "note": "只记明确同意采集的受邀节点；观察周期 72 h（3 天，DOC-48 v1.2）；ADR-012 禁止数值目标。"
+}

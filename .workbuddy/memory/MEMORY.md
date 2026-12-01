@@ -1,4 +1,4 @@
-# ColdRevive 长期记忆（2026-12-01，v2.4.195）
+# ColdRevive 长期记忆（2026-12-01，v2.4.198）
 
 > 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、`tests/ARCHIVE/`；
 > 逐日过程查 `.workbuddy/memory/YYYY-MM-DD.md`。本文件只留红线、现状与踩过的坑。
@@ -19,7 +19,7 @@
 
 ## 二、当前状态
 - G4 第一句：S-1～S-8 按判据 v2（sha `a1ad7c18…80065`）全部成立，S-6 五层双机补齐；
-  第三句按上述决定结案；第二句公测 KPI 仍有 K-03 干净 72 h 未收口、K-08 无同意数据，
+  第三句按上述决定结案；第二句公测 KPI 仍有 K-03 干净 72 h 未收口、K-08 72 h 同意窗口采集进行中，
   **G4 三句整体仍不可宣布通过**；K-05 已按 v1.1 由所有者回填单项 pass。
 - DOC-43 v1.0 公测 KPI 已签冻结，sha `25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50`，
   **勿改文件**（其中状态是签署时点）。
@@ -46,13 +46,17 @@
     `closed_with_exceptions`，不写 100%。
   - K-07：Windows/Linux x86_64 release 包分别 5.73/6.24 MB（SI 限 60 MB），
     尚未上传发布渠道；macOS/aarch64 `not_verified`。
-  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py`（消费端）已建；
-    2026-12-01 按决定 A 补齐采集端 `src/bins/coldrevived/src/beta_telemetry.rs`
-    （默认 consent=false，明示同意才写脱敏 JSONL，路径按 ADR-016 归一，
-    failure_reason 去 IP/端口，14 天窗口外停写），并有 DOC-47 同意文案与
-    BETA-P01～P05 占位节点草案（均未同意）。验证 103 tests passed，证据
-    `k08-collector-impl-20261201T040443Z/`。**仍 `not_verified`**：需所有者确认文案/节点、
-    各节点本地保管 salt，真实跑满 14 天后导出描述性报告；不设数值合格率。
+  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py`（消费端）与采集端
+    `src/bins/coldrevived/src/beta_telemetry.rs` 均已建（默认 consent=false，明示同意才写脱敏 JSONL，
+    路径按 ADR-016 归一，failure_reason 去 IP/端口）。2026-12-01 14:37 所有者批准 DOC-47
+    文案与 BETA-P01～P05，并按 DOC-48 v1.2 把周期 14 天改为 **72 h**（新 sha `ba53d508…891a5`，
+    DOC-43 v1.0 / DOC-46 v1.1 未改）。`window_days=3`，节点 `period_secs=3600`，salt 各节点本地保管。
+    P01/P03/P04/P05 已起采并写出脱敏事件；P03 首启因 glibc 2.37 与 24.04 产物不兼容失败，
+    已在 222 按同一 commit 重编兼容二进制（sha `821f3707…39a06fe`）并于 08:26:17Z 启动成功。
+    P02/221 已预置同一兼容二进制与配置，等 K-03 soak 收口后由一次性任务启动（12-04 11:00 +08）。
+    证据 `k08-72h-start-20261201T070521Z/`（含节点快照与 7 条早期事件，仅描述性）；
+    **窗口未满仍 `not_verified`**，12-07 11:30 +08 自动导出描述性报告，是否判 pass 由所有者决定；
+    不设数值合格率。跨机分发 Linux 二进制必须按目标机最低 glibc 构建。
 - R-02 未关闭：v2 触帽、v3 误用 keyword-key、v4 判据
   `0ec153f8…6483`（24 key / 674.74 s）verdict `inconclusive_probe_capability`；
   后续重采必须新判据 + 新 sha，不能调阈值解释旧数据。
@@ -70,6 +74,9 @@
 - 221 部署当前代码用 `git bundle` 保留 commit（别用无 `.git` 的 tar）；离线构建需
   `CARGO_INCREMENTAL=0` 与 `PATH=/root/.cargo/bin:/usr/bin:/bin`。远端后台一律
   `systemd-run --collect`，不要 `nohup … &`。推食用 SSH，HTTPS 会 schannel 断。
+- Linux 二进制按**目标机最低 glibc**构建：24.04（glibc 2.39）产物在 221/222（2.37）会报
+  `GLIBC_2.38/2.39 not found`；跨机分发前先 `ldd --version`，必要时在 222 上按同一 commit 重编。
+  cargo 1.75 不能解析 lockfile v4；1.100 + 本机 sparse registry 缓存可离线/在线混用。
 - T1 双机 real：B 必须 `--setenv=HOSTNAME=ubuntu-221`，否则 `/health.machine_id=unknown`；
   非回环绑定必须 `api.rpc_secret`（harness 已按 `T1_RPC_SECRET` 注入）。
 - 1 万做种任务需把 `RLIMIT_NOFILE` 软上限抬到 200000，否则 `Too many open files`；

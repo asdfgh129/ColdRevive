@@ -34,12 +34,14 @@ def main() -> int:
     ap.add_argument("--events", help="consented de-identified JSONL; absent => not_verified")
     ap.add_argument("--out", required=True)
     ap.add_argument("--window-days", type=int, default=3, help="v1.2: 3 days = 72 h")
+    ap.add_argument("--criteria-doc", default="docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md",
+                    help="signed criteria doc to cite in the report")
     args = ap.parse_args()
 
     report: dict[str, Any] = {
         "suite": "K-08", "schema": "coldrevive.kpi.k08-descriptive/v1",
         "recorded_at": utc_now(),
-        "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md",
+        "criteria_doc": args.criteria_doc,
         "window_days": args.window_days,
         "observation": {
             "consented_nodes": 0, "excluded_no_consent": 0, "excluded_invalid": 0,

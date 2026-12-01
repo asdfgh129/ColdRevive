@@ -1,0 +1,71 @@
+{
+  "suite": "K-08",
+  "schema": "coldrevive.k08-72h-start/v1",
+  "batch": "k08-72h-start-20261201T070521Z",
+  "criteria": {
+    "doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-12-01-v12.md",
+    "sha256": "ba53d50857cac935b107c1aaaff347543b195280f9a5c9520e93d56b456891a5",
+    "window_hours": 72,
+    "window_days": 3
+  },
+  "commit": "eea8b0fc39ac2bf7ab5e0d43228f4483a11a8b11",
+  "binaries": {
+    "windows_x86_64": "8b3231021aecf806ea760b701741fb64726a8375da59e3a8083b49c0b7245a5e",
+    "linux_x86_64_glibc239": "e5082f142bf9229461c4bd545e6550b5d5fc968022da647c4d2e04e81468c4c1",
+    "linux_x86_64_glibc237": "821f37076a179bc5c05df710d5afd1f1427a837ae96b4e3ba656eccc439a06fe"
+  },
+  "snapshot_utc": "2026-12-01T08:26:57Z",
+  "note": "salt 与 rpc_secret 仅在各节点本地配置中生成和保管，不进入本证据集；node_hash 为脱敏标识。窗口尚未满 72h，本批证据只记录启动与早期脱敏事件，不判 K-08 pass。",
+  "nodes": [
+    {
+      "id": "BETA-P01",
+      "node_hash": "7d57cbc2529b041e",
+      "environment": "unspecified",
+      "role": "holder",
+      "start_utc": "2026-12-01T06:55:48Z",
+      "status": "active",
+      "events_at_snapshot": 2,
+      "service": "Windows background process + per-user scheduled task ColdRevive-K08-P01"
+    },
+    {
+      "id": "BETA-P02",
+      "node_hash": "6fbad3a4900a2f03",
+      "environment": "home-cone",
+      "role": "holder",
+      "start_utc": null,
+      "status": "deferred_until_k03_soak_closeout; compatible binary installed; one-time start scheduled 2026-12-04T03:00Z",
+      "events_at_snapshot": 0,
+      "service": "prepared, not started"
+    },
+    {
+      "id": "BETA-P03",
+      "node_hash": "31e40e4efd9a46a7",
+      "environment": "home-symmetric",
+      "role": "member",
+      "start_utc": "2026-12-01T08:26:17Z",
+      "status": "active after glibc-2.37-compatible rebuild; first launch failed on GLIBC_2.38/2.39 requirement",
+      "events_at_snapshot": 1,
+      "service": "systemd cr-k08-P03"
+    },
+    {
+      "id": "BETA-P04",
+      "node_hash": "64f440715c039522",
+      "environment": "datacenter",
+      "role": "member",
+      "start_utc": "2026-12-01T07:08:14Z",
+      "status": "active",
+      "events_at_snapshot": 2,
+      "service": "systemd cr-k08-P04"
+    },
+    {
+      "id": "BETA-P05",
+      "node_hash": "c69ac44634b57156",
+      "environment": "datacenter",
+      "role": "member",
+      "start_utc": "2026-12-01T07:08:15Z",
+      "status": "active",
+      "events_at_snapshot": 2,
+      "service": "systemd cr-k08-P05"
+    }
+  ]
+}

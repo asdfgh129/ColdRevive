@@ -1,0 +1,22 @@
+{
+  "suite": "K-08",
+  "schema": "coldrevive.k08-72h-start-manifest/v1",
+  "batch": "k08-72h-start-20261201T070521Z",
+  "criteria_sha256": "ba53d50857cac935b107c1aaaff347543b195280f9a5c9520e93d56b456891a5",
+  "commit": "eea8b0fc39ac2bf7ab5e0d43228f4483a11a8b11",
+  "snapshot_utc": "2026-12-01T08:26:57Z",
+  "verdict": "observation_only: 72h window not complete; K-08 remains not_verified",
+  "files": {
+    "CRITERIA.md": {"bytes": 1953, "sha256": "58994d1f537db4ddb48a44c04b0b020ff0c46191ac907dba7d31d3f0411d095d"},
+    "NODES.json": {"bytes": 2558, "sha256": "ae4d761e6d5392519d5078a69ca3a19c78318ffc04796f37d59ac67e381a15b8"},
+    "RUN-STATEMENT.md": {"bytes": 3122, "sha256": "81075bc1c8e4791836a1e4ec6e9c726d1e05746ebcb52ec2c0f6e98484b06bed"},
+    "export-snapshot.json": {"bytes": 894, "sha256": "7d6c584b0c56856ab07058ea09a6349cc3bacc834aac6c6cefb7dbdec650f352"},
+    "events/BETA-P01.jsonl": {"bytes": 254, "sha256": "0beb71a607269ea8a8dfd221608f7398c047d89ea72375c42eb0b5771ed39642"},
+    "events/BETA-P02.not-started": {"bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    "events/BETA-P03.jsonl": {"bytes": 130, "sha256": "714b499ec4a67a177e9b86a1982798e8b51f5c1b1e1792a60ac612450cf14fff"},
+    "events/BETA-P04.jsonl": {"bytes": 252, "sha256": "da02e51114ed747d6ba5618249dfade2627629a2c39176bda23c29348cb3d370"},
+    "events/BETA-P05.jsonl": {"bytes": 252, "sha256": "f319819fd63dc2e8b5fca87b5e79b4f716741bd1938959f7949550e8bcd20c8d"},
+    "events/merged-snapshot.jsonl": {"bytes": 888, "sha256": "2b74001718678dd9254838b51085b1a6236842f77679e78cf9b7c6a2db9f2d29"}
+  },
+  "note": "未记录任何 node_salt / rpc_secret。P02 未启动，不以空文件冒充同意数据。"
+}

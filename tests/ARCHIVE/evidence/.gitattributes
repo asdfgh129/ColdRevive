@@ -55,3 +55,7 @@ kpi-k05-v11-20261201T032059Z/* -text
 
 # K-08 consent-gated collector implementation checks (2026-12-01)
 k08-collector-impl-20261201T040443Z/* -text
+
+# K-08 72h consented window start (2026-12-01, criteria DOC-48 v1.2)
+k08-72h-start-20261201T070521Z/* -text
+k08-72h-start-20261201T070521Z/events/* -text
