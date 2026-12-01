@@ -196,7 +196,14 @@ W6.6 现口径 = `coldrevive-agent` 看护内核 + 浏览器页面（纯 Web UI�
    ① R-02 收口路线（做随机语料 + live ID 校验收敛的 v8，还是按受限范围关闭）；
    ② G4「法务评审通过」怎么落地（L1～L6 书面意见）；
    ③ 公测 KPI 的样本 / 周期 / 合格线先定义再采。
-   工程侧可并行推进的是 W4.2 / W7.2 / W8.2 的安全验收判据预注册。
+   W4.2 / W7.2 / W8.2 的安全验收判据**已于 2026-11-30 预注册并采样**，不必重复：
+   判据 `tests/fixtures/security-acceptance.toml` v2（sha `a1ad7c18…80065`）冻结后，
+   S-1～S-8 已三轮采样，S-6 五层随后由 221/222 双机补齐；见
+   [SECURITY-ACCEPTANCE-2026-11-30](../../05-quality/SECURITY-ACCEPTANCE-2026-11-30.md)、
+   [结果单](../../05-quality/SECURITY-ACCEPTANCE-RESULTS-2026-11-30.md) 与
+   `tests/ARCHIVE/evidence/g4-security-20261130T081919Z/`、
+   `tests/ARCHIVE/evidence/g4-s6-lan-20261130T110243Z/`。
+   重复预注册只会制造第二个 sha 和第二套证据，不增加判定力，本轮只做文档收口。
    M4 范围已按 [DOC-35](OWNER-DECISIONS-2026-11-28.md) 决定 5 = A 锁定为 G4 核心，
    托盘 / 浏览器捕获 / UPnP 续租不纳入交付。详见
    [DOC-38 M4 范围与 R-02 复审启动](M4-SCOPE-2026-11-28.md)。
