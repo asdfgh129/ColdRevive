@@ -41,6 +41,7 @@ pub struct P1Config {
     pub beta_telemetry_period_secs: u64,
     pub beta_telemetry_node_salt: String,
     pub beta_telemetry_environment: String,
+    /// DOC-48 v1.2：3 天 = 72 h；按节点实际启用时刻起算。
     pub beta_telemetry_window_days: u64,
 }
 
@@ -72,7 +73,7 @@ impl Default for P1Config {
             beta_telemetry_period_secs: 86_400,
             beta_telemetry_node_salt: String::new(),
             beta_telemetry_environment: "unspecified".to_string(),
-            beta_telemetry_window_days: 14,
+            beta_telemetry_window_days: 3,
         }
     }
 }
@@ -165,7 +166,7 @@ impl P1Config {
             beta_telemetry_node_salt: str_in(beta, "node_salt").unwrap_or_default(),
             beta_telemetry_environment: str_in(beta, "environment")
                 .unwrap_or_else(|| "unspecified".to_string()),
-            beta_telemetry_window_days: positive_u64_in(beta, "window_days", 14),
+            beta_telemetry_window_days: positive_u64_in(beta, "window_days", 3),
         }
     }
 
@@ -274,7 +275,7 @@ mod tests {
         let p = P1Config::from_json(&Json::Null);
         assert!(!p.beta_telemetry_consent);
         assert_eq!(p.beta_telemetry_file, None);
-        assert_eq!(p.beta_telemetry_window_days, 14);
+        assert_eq!(p.beta_telemetry_window_days, 3, "v1.2：3 天 = 72 h");
         assert!(p.beta_telemetry_node_salt.is_empty());
     }
 
@@ -286,7 +287,7 @@ mod tests {
             "period_secs":0,
             "node_salt":"SALT_NOT_EXPORTED",
             "environment":"home-cone",
-            "window_days":14
+            "window_days":3
         }}"#).unwrap();
         let p = P1Config::from_json(&j);
         assert!(p.beta_telemetry_consent);
@@ -295,6 +296,6 @@ mod tests {
         assert_eq!(p.beta_telemetry_period_secs, 86_400, "0 回落缺省而不是高频写出");
         assert_eq!(p.beta_telemetry_node_salt, "SALT_NOT_EXPORTED");
         assert_eq!(p.beta_telemetry_environment, "home-cone");
-        assert_eq!(p.beta_telemetry_window_days, 14);
+        assert_eq!(p.beta_telemetry_window_days, 3);
     }
 }

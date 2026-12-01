@@ -80,7 +80,7 @@ metrics_enabled = true
 [beta_telemetry]
 consent = false
 events_file = "/var/lib/coldrevive/beta-events.jsonl"
-period_secs = 86400
+period_secs = 3600
 node_salt = ""
 environment = "unspecified"
-window_days = 14
+window_days = 3   # DOC-48 v1.2：3 天 = 72 h

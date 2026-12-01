@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """K-08 邀请制公测运行数据：脱敏聚合导出（只描述，不设合格率）。
 
-判据：docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md v1.0 K-08 + ADR-012
+判据：docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md v1.0 K-08
+       + docs/06-plan/PUBLIC-BETA-KPI-2026-12-01-v12.md v1.2（仅替换周期为 72 h）+ ADR-012
   - 只纳入明确同意采集的节点；无同意不计入
-  - 观察周期 14 天；不设数值合格率
+  - 观察周期 72 h（3 天）；不设数值合格率
   - 不报成功率／可达率；ACK 不等于可发现；不外推公网
 
 输入 JSONL 每行是一条脱敏事件：
@@ -32,7 +33,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="K-08 de-identified beta metrics export")
     ap.add_argument("--events", help="consented de-identified JSONL; absent => not_verified")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--window-days", type=int, default=14)
+    ap.add_argument("--window-days", type=int, default=3, help="v1.2: 3 days = 72 h")
     args = ap.parse_args()
 
     report: dict[str, Any] = {
@@ -46,7 +47,7 @@ def main() -> int:
             "status": "not_verified",
         },
         "verdict": "descriptive_only: no pass rate, no success rate, no reachability rate",
-        "note": "只记明确同意采集的受邀节点；观察周期 14 天；ADR-012 禁止数值目标。",
+        "note": "只记明确同意采集的受邀节点；观察周期 72 h（3 天，DOC-48 v1.2）；ADR-012 禁止数值目标。",
     }
     if args.events and Path(args.events).is_file():
         nodes: set[str] = set()
@@ -95,7 +96,7 @@ def main() -> int:
                 "事件文件存在但无 consent=true 的有效受邀节点；不生成空聚合，K-08 记 not_verified。")
     else:
         report["observation"]["blocker"] = (
-            "无明确同意采集的 14 天运行数据；不生成空聚合、不报成功率，K-08 记 not_verified。")
+            "无明确同意采集的 72 h 运行数据；不生成空聚合、不报成功率，K-08 记 not_verified。")
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",

@@ -1,6 +1,6 @@
 //! K-08 邀请制公测运行数据：同意 opt-in 的脱敏事件导出（采集端）。
 //!
-//! 判据：DOC-43 v1.0 K-08 + DOC-44 + ADR-012。只描述，不设合格率。
+//! 判据：DOC-43 v1.0 K-08 + DOC-48 v1.2（72 h 窗口）+ DOC-44 + ADR-012。只描述，不设合格率。
 //! 缺省 consent=false：不建线程、不建文件、不改变任何既有行为。
 //! 只有节点明确同意且配置 node_salt 后才写出 JSONL；每行字段与
 //! `scripts/export_beta_metrics.py` 的输入契约逐一对应，不含 IP / 端口 / 文件名。
@@ -130,7 +130,7 @@ fn append_event(cfg: &Config, hash: &str, day: u64, path: &str, failure: &str) -
 fn emit_once(cfg: &Config, node_id: &str, hash: &str, start: u64, shared: &Shared) {
     let day = match day_index(start, cfg.window_days) {
         Some(d) => d,
-        None => return, // 14 天窗口外不再产生事件，不把窗口外数据伪装成窗口内。
+        None => return, // 72 h（3 天）窗口外不再产生事件，不把窗口外数据伪装成窗口内。
     };
     let path = {
         let st = match shared.lock() { Ok(v) => v, Err(_) => return };
@@ -186,7 +186,7 @@ mod tests {
     fn consent_defaults_are_off_in_config_shape() {
         let c = Config::from_p1(&crate::p1_config::P1Config::default());
         assert!(!c.consent);
-        assert_eq!(c.window_days, 14);
+        assert_eq!(c.window_days, 3, "v1.2：3 天 = 72 h");
     }
 
     #[test]
@@ -226,7 +226,7 @@ mod tests {
             period_secs: 60,
             node_salt: "s".to_string(),
             environment: "home-cone".to_string(),
-            window_days: 14,
+            window_days: 3,
         };
         let j = Json::obj(vec![
             ("consent", Json::b(true)),
@@ -248,8 +248,8 @@ mod tests {
     #[test]
     fn day_index_stops_at_window_end() {
         let now = unix_now();
-        assert_eq!(day_index(now, 14), Some(1));
-        assert_eq!(day_index(now.saturating_sub(13 * 86_400), 14), Some(14));
-        assert_eq!(day_index(now.saturating_sub(14 * 86_400), 14), None);
+        assert_eq!(day_index(now, 3), Some(1));
+        assert_eq!(day_index(now.saturating_sub(2 * 86_400), 3), Some(3));
+        assert_eq!(day_index(now.saturating_sub(3 * 86_400), 3), None);
     }
 }
