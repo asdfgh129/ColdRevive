@@ -1,0 +1,11 @@
+{
+  "suite": "k05",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-12-01T02:45:00Z",
+  "note": "K-05 corrected harness: dedup by content hash, per-query shuffle, timeout in denominator; ratios 0.516/0.513/0.4835",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "k05-pollution-corrected.json": "5bb1f3a794e4a009effb930339415f743e615a02d440b20a207ee5b96b7e6011",
+    "RUN-STATEMENT.md": "0c36864f1f3013d533ef17a6e4cd64f7ca17c8186e30fdd674c439d8422a389a"
+  }
+}

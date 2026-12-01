@@ -1,0 +1,12 @@
+{
+  "suite": "k03",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "recorded_at": "2026-12-01T02:45:00Z",
+  "note": "K-03 first run invalidated: 1Hz gaps up to 72s from co-located stress; do not judge",
+  "gate_impact": "none: observation only; six gate machine fields unchanged",
+  "files": {
+    "gap-analysis.json": "1d73937263201c8157e628ca8d5e197576c9bf35e650c2f76d3973aaf7a1a342",
+    "interim-samples.jsonl": "2a80b1619bd62c0d5c244490c753370cff791602d59645187f38d41b8975ccd2",
+    "RUN-STATEMENT.md": "0d2f43ed74bea8aaa3c768d9802e55ed3c252ac21bb0f6c9018d6296314ee8ae"
+  }
+}

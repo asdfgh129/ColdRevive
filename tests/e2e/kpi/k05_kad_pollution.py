@@ -11,6 +11,8 @@
     其中一半答案故意给出错误 file_id（污染），文件名仍指向真实文件。
   * 查询用生产 coldrevive-ed2k search 真发 UDP；返回的 ed2k 链接逐条解析，
     file_id 再与「同一文件重新跑 link」的结果比对，不信任应答端自报。
+  * 去重按已签口径用**内容 hash**（真实文件由生产 link 导出的 file_id），
+    不按应答端自报的 claimed_id；超时查询按 1 个失败候选计入分母。
   * 本脚本只输出观测；不判 pass，不写「有效率达标」，不改门禁字段。
 """
 
@@ -99,9 +101,12 @@ class KadResponder(threading.Thread):
             elif op == OP_SEARCH_KEY_REQ and len(payload) >= 16:
                 self.counts["search"] += 1
                 target = payload[:16]
+                # 每次查询重新洗牌：否则前 20 条永远是固定的同一批候选，
+                # 测出来的是这批候选的污染比例（0.65），不是候选池的 50% 污染。
+                shuffled = random.sample(self.answers, len(self.answers))
                 out = bytearray(self.self_id + target
-                                + struct.pack("<H", min(len(self.answers), 256)))
-                for a in self.answers:
+                                + struct.pack("<H", min(len(shuffled), 256)))
+                for a in shuffled:
                     out += bytes.fromhex(a["claimed_id"])
                     tags = bytearray([2])
                     name = a["name"].encode("utf-8")
@@ -204,8 +209,10 @@ def main() -> int:
                 got = search_once(args.ed2k_cli, term, f"127.0.0.1:{args.listen_port}",
                                   args.query_timeout)
                 if got["timed_out"]:
+                    # 已签口径：超时查询计入分母为失败。按 1 个失败候选计，不静默丢弃。
                     timed_out += 1
-                    per_query.append({"q": q, "timed_out": True, "effective": 0, "valid": 0})
+                    effective_total += 1
+                    per_query.append({"q": q, "timed_out": True, "effective": 1, "valid": 0})
                     continue
                 seen: set[str] = set()
                 effective = 0
@@ -214,14 +221,17 @@ def main() -> int:
                     claimed = (link.get("file_id") or "").lower()
                     name = (link.get("ed2k_link") or "").split("|file|")
                     fname = name[1].split("|")[0] if len(name) > 1 else ""
-                    if not claimed or claimed in seen:
-                        continue
-                    seen.add(claimed)
                     real = by_name.get(fname)
-                    if real is None:
-                        continue  # 不是本地真实文件，不能计入有效候选
+                    # 已签口径是「按内容 hash 去重」：真实文件用生产 CLI 从内容导出的
+                    # file_id 作 key，不能用应答端自报的 claimed_id（会把污染候选
+                    # 与真实候选误当成同一条）。映射不到本地真实文件时仍计入有效
+                    # 分母，但校验不通过，避免把未知候选剔出分母美化数字。
+                    key = real.lower() if real else (claimed or f"unknown:{fname}")
+                    if not key or key in seen:
+                        continue
+                    seen.add(key)
                     effective += 1
-                    if claimed == real.lower():
+                    if real is not None and claimed == real.lower():
                         valid += 1
                 effective_total += effective
                 valid_total += valid
@@ -252,7 +262,9 @@ def main() -> int:
         "rounds": rounds,
         "verdict": "observation_only: no pass/fail assigned by this tool",
         "note": "候选来自真实文件，file_id 由生产 CLI 从内容导出；污染为故意错配的"
-                "真实 file_id。KAD 应答节点只回答本地受控查询，不外推公网搜索。",
+                "真实 file_id。去重按内容 hash，超时计 1 个失败候选；"
+                "应答端每次查询重新洗牌，避免前 20 条固定为同一批候选。"
+                "KAD 应答节点只回答本地受控查询，不外推公网搜索。",
     }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",

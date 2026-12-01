@@ -1,0 +1,79 @@
+# ColdRevive 长期记忆（2026-11-30，v2.4.191）
+
+> 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、`tests/ARCHIVE/`；
+> 逐日过程查 `.workbuddy/memory/YYYY-MM-DD.md`。本文件只留红线、现状与踩过的坑。
+
+## 一、门禁红线（六字段一个都不许动）
+- `g2_claim=true`（人为声明）；`s6_status=not_run` / `evidence_valid_for_pass=false` /
+  `auto_pass=false` / `runtime_verified=false` / `counts_toward_nfr02=false` 是工具字段，
+  含义是「工具不替人下结论」。脚本只输出观测，不自动 pass；降判据 ≠ 降证据。
+- EX-1 公平性仍 **FAIL 78/80**，判据 sha `0671a173…` 未改；禁止写「公平性达标/带例外 PASS」。
+  v2 单机 netns 四判定臂 10/10 只作观测，不外推公网。
+- macOS NFR-02 仍 5 pass / 1 not_verified；**不得**写「三平台达标」。
+- 只认真实 CLI/HTTP/文件/STUN/tcpdump 证据；缺失即 BLOCKED/FAIL。**不报成功率/可达率**（ADR-012）。
+- 三种「直连」不得互冒（ADR-016）：`punched-direct` / `direct-via-static-dnat` / `relay`。
+- 法务：2026-11-30 22:01 所有者决定以 21:39 陈述「法务书面意见为同意」直接结案；
+  S8 `written_opinion_received=true` / `resolution=reviewed`、
+  `third_party_counsel_document=false`、风险自担，R-11 结案。
+  **不得写「已取得第三方书面法律意见」或「L1～L6 已获法律认可」**。
+
+## 二、当前状态
+- G4 第一句：S-1～S-8 按判据 v2（sha `a1ad7c18…80065`）全部成立，S-6 五层双机补齐；
+  第三句按上述决定结案；第二句公测 KPI **采样未完成 → G4 三句整体仍不可宣布通过**。
+- DOC-43 v1.0 公测 KPI 已签冻结，sha `25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50`，
+  **勿改文件**（其中状态是签署时点）。
+  - K-01：T0 21/21 + T1 real 11/11 = 32/32、BLOCKED=0、`evidence_valid=true`；
+    证据 `tests/ARCHIVE/evidence/kpi-k01-complete-20261130T141044Z/`；只记观测，不代签 G4。
+  - K-02 继承已关闭 NFR-04（221↔119 各 30 条，281/230 ms）。
+  - K-03：首轮因同宿主压测造成 123 个 >2 s 采样间隔（最大 72 s）已作废，证据
+    `kpi-k03-contaminated-20261201T024500Z/`；量具加 `gap_sec`/`read_ms`。
+    干净窗口在 221 `k03-soak-v2`（`/opt/cr-k03-72h-v2`），12-01T02:42Z 起、
+    约 12-04T10:42Z 结束；自动化改到 12-04 23:00 +08 收口，勿提前判定。
+  - K-04：已用只读 `seed-tasks` 逐任务计数隔离后台上行（守护进程新增命令），
+    1 基准 + 3×10 min：劣化 0.18/0.69/1.99%，配置 QoS 上限 20 MB/s 逐点越限 0 次；
+    `foreground_full_window=false` 与更严格代理的突发点如实保留，脚本不置 pass。
+    证据 `kpi-k04-v2-uplink-20261201T020900Z/`；旧 `kpi-k04-uplink-*` 是混前台的观测。
+  - K-05：旧 0.65 是量具缺陷（claimed_id 去重、顺序固定、超时未进分母）；
+    修正为内容 hash 去重 + 每查询洗牌 + 超时计失败，在 222 重跑 3×100 得
+    0.516/0.513/0.4835，与 50% 污染一致，证据 `kpi-k05-pollution-v2-20261201T024400Z/`。
+    判据「50% 污染 + 95% 校验通过」结构性矛盾，需所有者定夺，不自改 sha。
+    生产 CLI 需 `--index-envelope plain`，否则 0x33 走 Try0 混淆看不到帧。
+  - K-06：8 行均有真实互操作素材、6 条例外，机器 `g3_status=not_run`、人工
+    `closed_with_exceptions`，不写 100%。
+  - K-07：Windows/Linux x86_64 release 包分别 5.73/6.24 MB（SI 限 60 MB），
+    尚未上传发布渠道；macOS/aarch64 `not_verified`。
+  - K-08：DOC-44 聚合口径 + `scripts/export_beta_metrics.py` 已建，无 14 天同意数据 → `not_verified`。
+- R-02 未关闭：v2 触帽、v3 误用 keyword-key、v4 判据
+  `0ec153f8…6483`（24 key / 674.74 s）verdict `inconclusive_probe_capability`；
+  后续重采必须新判据 + 新 sha，不能调阈值解释旧数据。
+- 回归历史 587/0/3；`cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky
+  （os error 10060），隔离单跑必过，不隐藏也不宣称已修。
+- W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。
+- 剩余卡点权威：`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。
+
+## 三、环境与操作坑
+- 本机 `192.168.1.210`；221 `192.168.1.221`（家宽 EIM，出口 112.5.60.4）；
+  222 `192.168.1.222`（对称 NAT）；云 119.29.150.254 / 82.157.68.159（Ubuntu，轻量应用服务器，
+  规则在「实例→防火墙」且按协议分开）。SSH key 在 `$TEMP/crkeys/id_ed25519`。
+- 所有者 2026-12-01 指示：**后续压测用 222**（同一用户名/密码与 SSH key），221 只保留空闲 soak，
+  避免压测把 K-03 的 1 Hz `/proc` 采样拖出 >2 s 间隔。
+- 221 部署当前代码用 `git bundle` 保留 commit（别用无 `.git` 的 tar）；离线构建需
+  `CARGO_INCREMENTAL=0` 与 `PATH=/root/.cargo/bin:/usr/bin:/bin`。远端后台一律
+  `systemd-run --collect`，不要 `nohup … &`。推食用 SSH，HTTPS 会 schannel 断。
+- T1 双机 real：B 必须 `--setenv=HOSTNAME=ubuntu-221`，否则 `/health.machine_id=unknown`；
+  非回环绑定必须 `api.rpc_secret`（harness 已按 `T1_RPC_SECRET` 注入）。
+- 1 万做种任务需把 `RLIMIT_NOFILE` 软上限抬到 200000，否则 `Too many open files`；
+  `engine.max_active_seeds` 要显式设为任务数，否则活跃池只有 8，上行采样全 0。
+- 下载侧 `engine.dir` 必须为空（否则假 complete/全零）；每次跑前清空 downloads。
+  看板 `tunnels`/`sent`/`bytes_relayed` 不等于对端收到，看 `tunnels_alive` 与落地 md5。
+- 打洞入向必须握手唤醒；重打前重新发现映射；两侧同实现会锁相，退避加 jitter；
+  SSH 连接要在 barrier 之前建。1:1 EIP 是全端口端口保持 NAT，不是「没开」。
+- 证据归档：每次测试后跑 `scripts/archive_test_run.py`，FAIL/BLOCKED 也归档；
+  新证据目录要登记到 `tests/ARCHIVE/evidence/.gitattributes` 的 `-text`，否则 sha 不可复现。
+  台账入库前肉眼核对 command 行（脚本会给路径加本地仓库前缀）。
+
+## 四、沟通约定（硬要求）
+- 需要所有者拍板时禁止只写「待决定/口径未决」；必须五段式：①一句话问句 ②为什么卡在所有者
+  ③选项表每项利弊都写 ④我的建议+理由 ⑤不决定的后果。
+- 落点固定 `docs/06-plan/OWNER-DECISIONS-YYYY-MM-DD.md`；`OPEN-QUESTIONS` 只放技术待定项。
+- 聊天给结论与判断，细节放文档，每条不超过一屏。

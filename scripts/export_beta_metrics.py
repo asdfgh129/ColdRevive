@@ -84,8 +84,15 @@ def main() -> int:
             "paths_observed": dict(Counter(
                 p for c in by_env.values() for p, n in c.items() for _ in range(n))),
             "failure_reasons": dict(reasons),
-            "status": "observed_descriptive",
         })
+        if nodes:
+            report["observation"]["status"] = "observed_descriptive"
+        else:
+            # 有事件文件但没有一个 consent=true 的有效节点，仍是空聚合，
+            # 不能因为文件存在就写成已观测。
+            report["observation"]["status"] = "not_verified"
+            report["observation"]["blocker"] = (
+                "事件文件存在但无 consent=true 的有效受邀节点；不生成空聚合，K-08 记 not_verified。")
     else:
         report["observation"]["blocker"] = (
             "无明确同意采集的 14 天运行数据；不生成空聚合、不报成功率，K-08 记 not_verified。")

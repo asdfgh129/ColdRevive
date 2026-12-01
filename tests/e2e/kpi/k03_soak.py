@@ -170,6 +170,7 @@ def main() -> int:
     observations: list[dict[str, Any]] = []
     unavailable_rss = 0
     unavailable_fds = 0
+    prev_elapsed = 0.0
     try:
         with samples_path.open("a", encoding="utf-8") as out:
             idx = 0
@@ -179,13 +180,20 @@ def main() -> int:
                     crash = True
                     break
                 if now >= sample_started:
+                    t_read = time.monotonic()
                     rss, fds = read_rss_and_fds(proc.pid)
+                    read_ms = round((time.monotonic() - t_read) * 1000, 3)
                     if rss is None:
                         unavailable_rss += 1
                     if fds is None:
                         unavailable_fds += 1
-                    rec = {"t": utc_now(), "elapsed_sec": round(now - started, 3),
-                           "rss_bytes": rss, "open_fds": fds}
+                    elapsed = round(now - started, 3)
+                    # 同宿主压测会让 1 万句柄的 /proc 枚举变慢；逐点记 gap，不静默吞掉。
+                    gap_sec = round(elapsed - prev_elapsed, 3) if idx else 0.0
+                    prev_elapsed = elapsed
+                    rec = {"t": utc_now(), "elapsed_sec": elapsed,
+                           "rss_bytes": rss, "open_fds": fds,
+                           "read_ms": read_ms, "gap_sec": gap_sec}
                     out.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     if idx % args.health_every == 0:
                         out.flush()
@@ -209,6 +217,8 @@ def main() -> int:
               if o["elapsed_sec"] >= duration - 12 * 3600 and o["rss_bytes"] is not None]
     first_mean = mean_or_none(first12)
     last_mean = mean_or_none(last12)
+    gaps = [o["gap_sec"] for o in observations[1:] if o["gap_sec"] > 2.0]
+    read_ms_values = [o["read_ms"] for o in observations if o.get("read_ms") is not None]
     complete = not crash and time.monotonic() >= end
     report = {
         "suite": "K-03",
@@ -235,11 +245,16 @@ def main() -> int:
             "open_fds_last": next((o["open_fds"] for o in reversed(observations)
                                    if o["open_fds"] is not None), None),
             "crashes": 1 if crash else 0,
+            "gaps_gt_2s": len(gaps),
+            "max_gap_sec": max(gaps) if gaps else 0.0,
+            "read_ms_max": max(read_ms_values) if read_ms_values else None,
             "last_health": last_health,
             "window_complete": complete,
         },
         "verdict": "observation_only: no pass/fail assigned by this tool",
-        "note": "稳定空闲窗口排除前 warmup_sec；RSS/fd 读不到记 unavailable；短窗不作为 72h 判定。",
+        "note": "稳定空闲窗口排除前 warmup_sec；RSS/fd 读不到记 unavailable；"
+                "gap_sec/read_ms 逐点记录 /proc 枚举耗时，>2 s 的间隔在报告汇总，"
+                "不静默当成 1 Hz；短窗不作为 72h 判定。",
     }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
