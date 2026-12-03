@@ -75,8 +75,11 @@
   真 eMule credit 互认、R-02 与六门禁字段仍未关闭。2026-12-03 18:19 所有者决定解除 ADR-011 L2
   对 TCP 混淆、secure identification/RSA、>4 GiB I64、server 文件源发现的排除，并按 P0-P2 新增
   22 个源码 pin 模块（详见 `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`）。但 RSA/DH keygen
-  仍为外部注入、socket 集成与真机互认未闭合；credit 不得冒充 eMule 已验证积分。
-- 回归历史 856/0/3（2026-12-03，含新增 227 个源码 pin 单测；早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
+  仍为外部注入、credit 不得冒充 eMule 已验证积分。2026-12-03 20:15 补：P0-01 `get-sources` 与
+  P1-01 `shared-browse` 已接 CLI 并取得真实 server 0x42/0x44 与真 eMule 0x4B/0x5F/0x60/0x61
+  观测（209 的 SeeShare 临时改 0 后已按备份恢复并复测）；其余 20 个模块仍未接 socket，
+  这两条链路也不判 pass，候选/列表未验证可达。
+- 回归历史 859/0/3（2026-12-03 v2.4.205，含新增 227 个源码 pin 单测与 3 项 CLI 接线测试；早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
   `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
   隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。
