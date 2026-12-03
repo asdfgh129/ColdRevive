@@ -24,3 +24,12 @@ tests/fixtures/security-acceptance.toml -text
 
 # Real protocol stdout is hashed byte-for-byte; never normalize line endings.
 tests/e2e/w25-daemon/reports/*.stdout.json -text
+
+# 2026-12-03 source-pinned module real-machine evidence; sha256 recorded in reports.
+tests/e2e/w25-daemon/reports/shared-browse-*.json -text
+tests/e2e/w25-daemon/reports/ed2k-shared-browse-real-emule-20261203.json -text
+tests/e2e/w25-daemon/reports/ed2k-get-sources-real-server-20261203.json -text
+tests/e2e/w25-daemon/reports/get-sources-real-*.json -text
+tests/e2e/w25-daemon/reports/server-search-for-sources.json -text
+tests/e2e/w25-daemon/reports/preferences.ini.cr-browse-* -text
+tests/e2e/w25-daemon/reports/regression-full-20261203-v205.log -text

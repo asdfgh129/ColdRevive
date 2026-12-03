@@ -1,0 +1,83 @@
+{
+  "schema": "coldrevive.ed2k.shared-browse-real-emule-ab/v1",
+  "date": "2026-12-03",
+  "status": "INFO",
+  "title": "P1-01 shared-browse 真 eMule 0.60d 三臂观测（默认拒绝 / 临时允许 / 恢复拒绝）",
+  "target": {
+    "host": "192.168.1.209",
+    "tcp_port": 31969,
+    "peer": "eMule v0.60d (irwir/eMule @ 033762b，209 实机同版本)",
+    "scope": "单 LAN peer，非公网可达性证据"
+  },
+  "implementation": {
+    "cli": "coldrevive-ed2k shared-browse --host ip:port [--dirs | --dir <伪目录>]",
+    "codec_module": "src/crates/cr-ed2k/src/shared_browse.rs",
+    "wiring": "src/bins/coldrevive-ed2k/src/main.rs::run_shared_browse",
+    "handshake": "0x01 HELLO / 0x4C HELLOANSWER（cr_ed2k::wire::default_hello + Link::send_frame）",
+    "opcodes_observed": ["0x4A/0x4B", "0x5D/0x5F", "0x5E/0x60", "0x61 denied"]
+  },
+  "owner_action": {
+    "why": "209 eMule 原配置 SeeShare=2（vsfaNobody，Preferences.h:21-25 / PPgSecurity.cpp:103-105），0x4A 只会回 count=0、0x5D/0x5E 回 0x61；为验证非空解码临时切到 SeeShare=0（vsfaEverybody），测试后恢复为 2 并复测。",
+    "backup": "tests/e2e/w25-daemon/reports/preferences.ini.cr-browse-backup",
+    "backup_sha256": "8779ed88b65393acbc14c8b9217d5e383bc7bfbf865076787a18ce7d787eb0fd",
+    "temporary_config": "tests/e2e/w25-daemon/reports/preferences.ini.cr-browse-everybody",
+    "temporary_config_sha256": "30142941cce21c5b3c14866cf88d0d9a274c71daf3068347c1e7f2000653ca79",
+    "eMule_pids": {"original": 11012, "temporary": 6524, "restored": 8468},
+    "cleanup": "preferences.ini 已按备份原字节回写；findstr 复核 SeeShare=2；临时计划任务 cr-emule-restart 已删除；恢复后 0x4A 再测仍为 0x4B count=0。"
+  },
+  "arms": [
+    {
+      "id": "A-default-deny",
+      "see_share": 2,
+      "observations": [
+        {"mode": "files", "request_opcode": "0x4A", "answer_opcode": "0x4B", "payload_len": 4, "entries": 0, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-first-probe.json", "sha256": "c4becdf3193a3efc821e3024d85b6202761f907313bade2854bf1b357a6792f2"},
+        {"mode": "dirs", "request_opcode": "0x5D", "answer_opcode": "0x61", "payload_len": 0, "denied": true, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-restored-dirs.json", "sha256": "560568cc492a436fb95f958dbf48973f2ec8c2fed19d56d8f7cffa01f137b89f"},
+        {"mode": "files-dir", "directory": "!Other", "request_opcode": "0x5E", "answer_opcode": "0x61", "payload_len": 0, "denied": true, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-restored-dir.json", "sha256": "03aa410fb3b163ffb4587ed8f96bf45a38953b91e6c0035d63388692396d7d11"}
+      ]
+    },
+    {
+      "id": "B-temporary-everybody",
+      "see_share": 0,
+      "observations": [
+        {"mode": "files", "request_opcode": "0x4A", "answer_opcode": "0x4B", "payload_len": 153, "entries": 2, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-everybody-probe.json", "sha256": "62eea84a6e6dd2a7a5cf56699fd79f36391936714020b0383b37d26b59838ba0"},
+        {"mode": "dirs", "request_opcode": "0x5D", "answer_opcode": "0x5F", "payload_len": 33, "directories": ["incoming", "!Incomplete Files"], "evidence": "tests/e2e/w25-daemon/reports/shared-browse-dirs-everybody.json", "sha256": "cfbdc21352d97ab441b37543e9224fea9c7d15a49ba6e2dc05eb108a5e9330f6"},
+        {"mode": "files-dir", "directory": "incoming", "request_opcode": "0x5E", "answer_opcode": "0x60", "payload_len": 163, "entries": 2, "peer_client_id": 71042416, "peer_tcp_port": 31969, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-dir-incoming.json", "sha256": "122f9985cafebbbbc8107ab1960c0eef8bfbf65435d4bfb482e4926d549404be"},
+        {"mode": "files-dir", "directory": "!Incomplete Files", "request_opcode": "0x5E", "answer_opcode": "0x60", "payload_len": 23, "entries": 0, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-dir-_Incomplete_Files.json", "sha256": "75aeaf16c351a7fa7bb05c60cfae4ea7cbf7ed13cad192b8e5c6f09ae57a5307"}
+      ],
+      "decoded_file_ids": [
+        {"file_id": "5f09bb40d54a8b211d9787fae4fc0f54", "name": "cr-sx2-large.bin", "size": 120000000},
+        {"file_id": "91293ba78c8f6479bb1c90b3b57d2ed6", "name": "cr-sx2-test.png", "size": 2340027}
+      ]
+    },
+    {
+      "id": "A-restored-deny",
+      "see_share": 2,
+      "observations": [
+        {"mode": "files", "request_opcode": "0x4A", "answer_opcode": "0x4B", "payload_len": 4, "entries": 0, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-restored-probe.json", "sha256": "c4becdf3193a3efc821e3024d85b6202761f907313bade2854bf1b357a6792f2"},
+        {"mode": "dirs", "request_opcode": "0x5D", "answer_opcode": "0x61", "payload_len": 0, "denied": true, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-restored-dirs.json", "sha256": "560568cc492a436fb95f958dbf48973f2ec8c2fed19d56d8f7cffa01f137b89f"},
+        {"mode": "files-dir", "directory": "!Other", "request_opcode": "0x5E", "answer_opcode": "0x61", "payload_len": 0, "denied": true, "evidence": "tests/e2e/w25-daemon/reports/shared-browse-restored-dir.json", "sha256": "03aa410fb3b163ffb4587ed8f96bf45a38953b91e6c0035d63388692396d7d11"}
+      ]
+    }
+  ],
+  "cross_check": {
+    "independent_prior_evidence": [
+      "tests/e2e/w25-daemon/reports/ed2k-aich-real-emule-20261203.json",
+      "tests/e2e/w25-daemon/reports/ed2k-aich-multipart-real-emule-20261203.json",
+      "tests/e2e/w25-daemon/reports/ed2k-sx2-real-emule-20261203.json"
+    ],
+    "result": "两条 0x4B/0x60 条目的 file_id 与上述真 eMule AICH/SX2 报告中的同名文件哈希一致；client_id/port 为 peer 自报，未独立验证。",
+    "not_claimed": "未验证列表内文件可从其他源下载，未做公网检索，未形成真实 credit 互认。"
+  },
+  "gate_snapshot": {
+    "g2_claim": true,
+    "s6_status": "not_run",
+    "evidence_valid_for_pass": false,
+    "auto_pass": false,
+    "runtime_verified": false,
+    "counts_toward_nfr02": false,
+    "G4": "三句整体仍不可宣布通过",
+    "R-02": "未关闭"
+  },
+  "evidence_valid_for_pass": false,
+  "note": "这是源码 pin 模块首次接入生产 CLI 并在真实 eMule 0.60d 上完成握手与三种 opcode 的观测闭环；不自动判 pass，不外推公网 eD2k 普遍可用。"
+}

@@ -10,8 +10,11 @@
 //!   0x44 / 0x34 真正发到线上并收 0x4B / 0x3B（不是只做 codec 自检）。
 //! - `aich` / `sources` / `credits`：AICH 恢复数据、SX2 v4 客户端源交换、本地 credit 账本。
 //! - `server-search`：按 eMule 0.60d 发 `0x01` 登录、收 `0x40`，再 `0x16` 搜索并收 `0x33`。
+//! - `get-sources` / `shared-browse`：源码 pin 的 P0-01/P1-01 模块已接线真机；
+//!   `get-sources` 收 `0x42/0x44` 原始候选，`shared-browse` 在 0x4C 握手后收
+//!   `0x4B/0x5F/0x60/0x61`。两者都只记录观测，候选/列表未经可达性验证。
 //!
-//! 边界：不实现 TCP 混淆、secure identification/RSA；KAD 目标必须显式给 `--bootstrap`，
+//! 边界：TCP 混淆、secure identification/RSA 只有源码 pin 模块、未真机闭环；KAD 目标必须显式给 `--bootstrap`，
 //! 非 RFC1918 的 KAD / server 目标还要求 `--public`，避免任何后台进程悄悄向公网发包。
 
 use cr_core::Json;
@@ -19,12 +22,14 @@ use cr_ed2k::aich::{self, AichHashSet};
 use cr_ed2k::credit::CreditLedger;
 use cr_ed2k::kad::{Tag as KadTag, TagValue as KadTagValue};
 use cr_ed2k::server::{self, ServerHello};
+use cr_ed2k::server_sources::{self, ObfuscationSettings, RequestFileSize};
+use cr_ed2k::shared_browse;
 use cr_ed2k::source_exchange::SourceRecord;
 use cr_ed2k::stack::{
     download_with_credits, parse_ed2k_file_link, request_aich_recovery, request_sources,
-    serve_with_config, ServeConfig, SharedFile, UploadQueue,
+    serve_with_config, Link, ServeConfig, SharedFile, UploadQueue,
 };
-use cr_ed2k::wire::{ct, Hello};
+use cr_ed2k::wire::{self as w, ct, Hello};
 use cr_hash::{hex, md4, unhex16};
 use cr_kad::kad_ed2k::{
     ed2k_keyword_key, find_node_req, hello_req, hello_res_ack, in_tolerance_zone,
@@ -1341,6 +1346,346 @@ fn run_server_search(args: &[String]) -> Result<Json, String> {
     ]))
 }
 
+/// P0-01 真机接线：登录后用 `server_sources` 源码 pin 的 0x19/0x23 请求体
+/// 向真实 eD2k server 取源，并按 0x42/0x44 字节布局解码。候选只是 server
+/// 声称的 IP:port，未验证可达；`evidence_valid_for_pass` 恒为 false。
+fn run_get_sources(args: &[String]) -> Result<Json, String> {
+    use std::io::Write;
+
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let host = opt("--host").ok_or("用法: coldrevive-ed2k get-sources --host ip:port (--file-id 32HEX --size N | --link ed2k://...) [--obfu] [--public]")?;
+    let addr: SocketAddr = host.parse().map_err(|e| format!("非法 --host {host}: {e}"))?;
+    if let SocketAddr::V4(v) = addr {
+        if is_public(*v.ip()) && !args.iter().any(|a| a == "--public") {
+            return Err(format!("{addr} 是公网 server；请联系时显式加 --public"));
+        }
+    }
+    let (file_id, size) = if let Some(link) = opt("--link") {
+        let target = parse_ed2k_file_link(&link)?;
+        (target.file_id, target.size as u64)
+    } else {
+        let id = unhex16(&opt("--file-id").ok_or("缺 --file-id 或 --link")?)
+            .ok_or("--file-id 需 32 HEX")?;
+        let size = opt("--size").ok_or("缺 --size <字节>")?
+            .parse::<u64>().map_err(|e| format!("非法 --size: {e}"))?;
+        (id, size)
+    };
+    let obfu = args.iter().any(|a| a == "--obfu");
+    let req_size = if size > u32::MAX as u64 {
+        RequestFileSize::Large(size)
+    } else {
+        RequestFileSize::Small(size as u32)
+    };
+    let settings = ObfuscationSettings::default();
+    let payload = if obfu {
+        server_sources::get_sources_obfu_payload(&file_id, req_size, &settings)
+    } else {
+        server_sources::get_sources_payload(&file_id, req_size)
+    }.map_err(|e| e.to_string())?;
+    let request_opcode = if obfu {
+        server_sources::OP_GETSOURCES_OBFU
+    } else {
+        server_sources::OP_GETSOURCES
+    };
+    let timeout = Duration::from_millis(
+        opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(30_000),
+    );
+    let user_hash = match opt("--user-hash") {
+        Some(h) => unhex16(&h).ok_or("非法 --user-hash")?,
+        None => md4(b"coldrevive-get-sources-v1"),
+    };
+    let tcp_port: u16 = opt("--port").and_then(|s| s.parse().ok()).unwrap_or(4662);
+    let hello = ServerHello::new(user_hash, 0, tcp_port,
+        &opt("--nick").unwrap_or_else(|| "coldrevive".into()));
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| format!("connect {addr}: {e}"))?;
+    let _ = stream.set_nodelay(true);
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    let mut log: Vec<String> = Vec::new();
+    stream.write_all(&server::login_frame(&hello)?).map_err(|e| format!("发送 0x01: {e}"))?;
+    log.push("sent OP_LOGINREQUEST 0x01".into());
+    let mut client_id = None;
+    let mut high_id = None;
+    for _ in 0..32 {
+        match server::read_frame(&mut stream) {
+            Ok(f) if f.opcode == server::OP_IDCHANGE => {
+                let id = server::parse_id_change(&f.payload)?;
+                client_id = Some(id.client_id);
+                high_id = Some(id.is_high_id());
+                log.push(format!("recv 0x40 id={} high_id={}", id.client_id, id.is_high_id()));
+                break;
+            }
+            Ok(f) => log.push(format!("ignored server frame 0x{:02x} {}B", f.opcode, f.payload.len())),
+            Err(e) => return Ok(Json::obj(vec![
+                ("schema", Json::s("coldrevive.ed2k.get-sources/v1")),
+                ("host", Json::s(&addr.to_string())),
+                ("connected", Json::b(false)),
+                ("error", Json::s(&format!("等待 0x40: {e}"))),
+                ("log", Json::arr(log.iter().map(|s| Json::s(s)).collect())),
+                ("evidence_valid_for_pass", Json::b(false)),
+            ])),
+        }
+    }
+    if client_id.is_none() {
+        return Err("连续 32 帧未见 0x40 OP_IDCHANGE".into());
+    }
+    stream.write_all(&server::frame(request_opcode, &payload)?)
+        .map_err(|e| format!("发送 0x{:02x}: {e}", request_opcode))?;
+    log.push(format!("sent 0x{:02x} {}B", request_opcode, payload.len()));
+
+    let expected = if obfu { server_sources::OP_FOUNDSOURCES_OBFU } else { server_sources::OP_FOUNDSOURCES };
+    let mut answer_opcode = 0u8;
+    let mut source_count = 0usize;
+    let mut sources = Vec::new();
+    let mut error = String::new();
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        match server::read_frame(&mut stream) {
+            Ok(f) if f.opcode == expected => {
+                answer_opcode = f.opcode;
+                let found = if obfu {
+                    server_sources::parse_found_sources_obfu(&f.payload)
+                } else {
+                    server_sources::parse_found_sources(&f.payload)
+                };
+                match found {
+                    Ok(list) => {
+                        source_count = list.sources.len();
+                        for s in list.sources.iter().take(50) {
+                            let user_hash = s.user_hash.map(|h| hex(&h)).unwrap_or_default();
+                            sources.push(Json::obj(vec![
+                                ("client_id", Json::n(s.client_id as f64)),
+                                ("ip", Json::s(&Ipv4Addr::from(s.client_id.to_le_bytes()).to_string())),
+                                ("port", Json::n(s.port as f64)),
+                                ("crypt_options", Json::n(s.crypt_options as f64)),
+                                ("user_hash", Json::s(&user_hash)),
+                            ]));
+                        }
+                        log.push(format!("recv 0x{:02x} count={}", f.opcode, source_count));
+                    }
+                    Err(e) => error = format!("解析 0x{:02x}: {e}", f.opcode),
+                }
+                break;
+            }
+            Ok(f) => log.push(format!("ignored server frame 0x{:02x} {}B", f.opcode, f.payload.len())),
+            Err(e) => {
+                error = format!("等待 0x{:02x}: {e}", expected);
+                break;
+            }
+        }
+    }
+    Ok(Json::obj(vec![
+        ("schema", Json::s("coldrevive.ed2k.get-sources/v1")),
+        ("host", Json::s(&addr.to_string())),
+        ("public_server_contacted", Json::b(matches!(addr, SocketAddr::V4(v) if is_public(*v.ip())))),
+        ("file_id", Json::s(&hex(&file_id))),
+        ("file_size", Json::n(size as f64)),
+        ("request_opcode", Json::n(request_opcode as f64)),
+        ("obfuscated_response", Json::b(obfu)),
+        ("connected", Json::b(true)),
+        ("client_id", Json::n(client_id.unwrap_or(0) as f64)),
+        ("high_id", Json::b(high_id.unwrap_or(false))),
+        ("answer_opcode", Json::n(answer_opcode as f64)),
+        ("source_count", Json::n(source_count as f64)),
+        ("sources", Json::arr(sources)),
+        ("log", Json::arr(log.iter().map(|s| Json::s(s)).collect())),
+        ("error", Json::s(&error)),
+        ("evidence_valid_for_pass", Json::b(false)),
+        ("note", Json::s(concat!(
+            "按 eMule 0.60d DownloadQueue.cpp/PartFile.cpp 的 0x19/0x23 请求与 0x42/0x44 应答解码；",
+            "server 返回的 client_id/port 只是未验证的候选源，不自动判 pass。"))),
+    ]))
+}
+
+/// 三种共享浏览请求到 eMule 0.60d `ListenSocket.cpp:703-888` 的固定映射。
+/// 拆出来供 CLI 测试直接对拍 opcode 与 null/字符串载荷，不靠自解析自。
+fn shared_browse_request(want_dirs: bool, dir: Option<&str>)
+    -> Result<(u8, &'static [u8], Vec<u8>), String>
+{
+    if want_dirs && dir.is_some() {
+        return Err("--dirs 与 --dir 不能同时使用".into());
+    }
+    if want_dirs {
+        Ok((shared_browse::OP_ASKSHAREDDIRS,
+            &[shared_browse::OP_ASKSHAREDDIRSANS, shared_browse::OP_ASKSHAREDDENIEDANS][..],
+            shared_browse::ask_shared_dirs_request()))
+    } else if let Some(d) = dir {
+        Ok((shared_browse::OP_ASKSHAREDFILESDIR,
+            &[shared_browse::OP_ASKSHAREDFILESDIRANS, shared_browse::OP_ASKSHAREDDENIEDANS][..],
+            shared_browse::ask_shared_files_dir_request(d.as_bytes()).map_err(|e| e.to_string())?))
+    } else {
+        Ok((shared_browse::OP_ASKSHAREDFILES,
+            &[shared_browse::OP_ASKSHAREDFILESANSWER, shared_browse::OP_ASKSHAREDDENIEDANS][..],
+            shared_browse::ask_shared_files_request()))
+    }
+}
+
+/// P1-01 真机接线：对真实 eMule/aMule 发 0x01 HELLO，随后按 eMule 0.60d
+/// `ListenSocket.cpp:703-888` 的三种共享浏览请求取应答，并用
+/// `cr_ed2k::shared_browse` 的源码 pin 解码器解析。只记录观测，
+/// `evidence_valid_for_pass` 恒为 false；不把 server/peer 声称的文件当作已验证可下载源。
+fn run_shared_browse(args: &[String]) -> Result<Json, String> {
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let host = opt("--host").ok_or("用法: coldrevive-ed2k shared-browse --host ip:port [--dirs | --dir <伪目录>] [--timeout-ms 8000] [--public]")?;
+    let addr: SocketAddr = host.parse()
+        .or_else(|_| -> Result<SocketAddr, String> {
+            let ip: Ipv4Addr = host.parse().map_err(|_| format!("非法地址 {host}"))?;
+            Ok(SocketAddr::V4(SocketAddrV4::new(ip, 4662)))
+        })
+        .map_err(|e: String| e)?;
+    if let SocketAddr::V4(v) = addr {
+        if is_public(*v.ip()) && !args.iter().any(|a| a == "--public") {
+            return Err(format!("{} 是公网地址；共享浏览必须显式加 --public", v.ip()));
+        }
+    }
+    let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(8_000);
+    let want_dirs = args.iter().any(|a| a == "--dirs");
+    let dir = opt("--dir");
+    let (req_op, expected, payload) = shared_browse_request(want_dirs, dir.as_deref())?;
+    let timeout = Duration::from_millis(timeout_ms);
+    let stream = std::net::TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| format!("connect {addr}: {e}"))?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    let mut link = Link::new(stream);
+    let our_hello = w::default_hello(md4(b"coldrevive-shared-browse-v1"), 0, 0, 0, "coldrevive-browse");
+    link.send_frame(&w::hello_frame(&our_hello))?;
+
+    let deadline = Instant::now() + timeout;
+    let mut hello_seen = false;
+    let mut request_sent = false;
+    let mut answer: Option<w::Packet> = None;
+    let mut error: Option<String> = None;
+    while Instant::now() < deadline {
+        match link.recv() {
+            Ok(p) => {
+                if p.opcode == w::op::HELLOANSWER {
+                    hello_seen = true;
+                    if !request_sent {
+                        // shared_browse::wrap_packet 只给 opcode+payload（模块是纯 codec）；
+                        // 真机发送必须经 Link::send 补 eD2k 6 字节帧头。
+                        link.send(w::PROT_EDONKEY, req_op, &payload)?;
+                        request_sent = true;
+                    }
+                    continue;
+                }
+                if expected.contains(&p.opcode) {
+                    answer = Some(p);
+                    break;
+                }
+                // 对端可能先发其他帧；不把它们误判成应答，也不提前终止。
+            }
+            Err(e) => {
+                error = Some(format!("等待 0x{:02x}/0x61: {e}", expected[0]));
+                break;
+            }
+        }
+    }
+    if !hello_seen {
+        let note = "未收到 0x4C HELLOANSWER；按 eMule 握手顺序不发共享浏览请求";
+        if error.is_none() { error = Some(note.into()); }
+    }
+
+    let mut entries = Vec::new();
+    let mut directories = Vec::new();
+    let mut answer_opcode = 0u8;
+    let mut answer_payload_len = 0usize;
+    let mut answer_head = String::new();
+    let mut denied = false;
+    if let Some(p) = answer {
+        answer_opcode = p.opcode;
+        answer_payload_len = p.payload.len();
+        let head = &p.payload[..p.payload.len().min(512)];
+        answer_head = head.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join("");
+        if p.opcode == shared_browse::OP_ASKSHAREDDENIEDANS {
+            denied = true;
+            match shared_browse::parse_denied_answer(&p.payload) {
+                Ok(()) => {}
+                Err(e) => error = Some(format!("0x61 非空载荷: {e}")),
+            }
+        } else {
+            let parsed: Result<(), String> = match p.opcode {
+                shared_browse::OP_ASKSHAREDFILESANSWER => {
+                    match shared_browse::parse_shared_files_answer(&p.payload) {
+                        Ok(list) => {
+                            for e in list.iter().take(20) {
+                                entries.push(Json::obj(vec![
+                                    ("file_id", Json::s(&hex(&e.hash))),
+                                    ("name", Json::s(&String::from_utf8_lossy(e.file_name().unwrap_or(b"")).into_owned())),
+                                    ("size", Json::n(e.file_size().unwrap_or(0) as f64)),
+                                    ("client_id", Json::n(e.client_id as f64)),
+                                    ("port", Json::n(e.port as f64)),
+                                    ("tag_count", Json::n(e.tags.len() as f64)),
+                                ]));
+                            }
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("0x4B: {e}")),
+                    }
+                }
+                shared_browse::OP_ASKSHAREDDIRSANS => {
+                    match shared_browse::parse_shared_dirs_answer(&p.payload) {
+                        Ok(list) => {
+                            directories = list.iter().take(20)
+                                .map(|d| Json::s(&String::from_utf8_lossy(d).into_owned()))
+                                .collect();
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("0x5F: {e}")),
+                    }
+                }
+                shared_browse::OP_ASKSHAREDFILESDIRANS => {
+                    match shared_browse::parse_shared_files_dir_answer(&p.payload) {
+                        Ok(list) => {
+                            directories = vec![Json::s(&String::from_utf8_lossy(&list.directory).into_owned())];
+                            for e in list.entries.iter().take(20) {
+                                entries.push(Json::obj(vec![
+                                    ("file_id", Json::s(&hex(&e.hash))),
+                                    ("name", Json::s(&String::from_utf8_lossy(e.file_name().unwrap_or(b"")).into_owned())),
+                                    ("size", Json::n(e.file_size().unwrap_or(0) as f64)),
+                                    ("client_id", Json::n(e.client_id as f64)),
+                                    ("port", Json::n(e.port as f64)),
+                                    ("tag_count", Json::n(e.tags.len() as f64)),
+                                ]));
+                            }
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("0x60: {e}")),
+                    }
+                }
+                other => Err(format!("非预期 opcode 0x{other:02x}")),
+            };
+            if let Err(e) = parsed { error = Some(e); }
+        }
+    }
+
+    Ok(Json::obj(vec![
+        ("schema", Json::s("coldrevive.ed2k.shared-browse/v1")),
+        ("target", Json::s(&addr.to_string())),
+        ("mode", Json::s(if want_dirs { "dirs" } else if dir.is_some() { "files-dir" } else { "files" })),
+        ("request_opcode", Json::n(req_op as f64)),
+        ("hello_answer_seen", Json::b(hello_seen)),
+        ("request_sent", Json::b(request_sent)),
+        ("answer_opcode", Json::n(answer_opcode as f64)),
+        ("denied", Json::b(denied)),
+        ("answer_payload_len", Json::n(answer_payload_len as f64)),
+        ("answer_hex_head", Json::s(&answer_head)),
+        ("entries", Json::arr(entries)),
+        ("directories", Json::arr(directories)),
+        ("log", Json::arr(link.log.iter().rev().take(16).map(|e| Json::s(&format!("{:?}", e))).collect())),
+        ("error", Json::s(error.as_deref().unwrap_or(""))),
+        ("evidence_valid_for_pass", Json::b(false)),
+        ("note", Json::s(concat!(
+            "按 eMule 0.60d ListenSocket.cpp 的 0x4A/0x4B、0x5D/0x5F、0x5E/0x60 编解码；",
+            "条目是 peer 声称的共享列表，未验证可下载，不自动判 pass。"))),
+    ]))
+}
+
 fn run() -> Result<Json, String> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().map(|s| s.as_str()) == Some("publish-source") {
@@ -1366,6 +1711,12 @@ fn run() -> Result<Json, String> {
     }
     if args.first().map(|s| s.as_str()) == Some("server-search") {
         return run_server_search(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("shared-browse") {
+        return run_shared_browse(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("get-sources") {
+        return run_get_sources(&args[1..]);
     }
     if args.first().map(|s| s.as_str()) == Some("serve") {
         return run_serve(&args[1..]);
@@ -1860,5 +2211,62 @@ mod tests {
         p.extend_from_slice(&1u16.to_le_bytes());
         p.push(0x01);
         assert!(parse_search_res(&p).is_err());
+    }
+
+    #[test]
+    fn get_sources_cli_request_body_matches_downloadqueue_layout() {
+        // eMule 0.60d DownloadQueue.cpp:1376-1392: <hash16><size u32 LE>；
+        // 0x19 与 0x23 的请求体相同，只有 opcode 不同。
+        let small = server_sources::get_sources_payload(
+            &[0x11; 16], RequestFileSize::Small(451_668_914),
+        ).unwrap();
+        assert_eq!(small.len(), 20);
+        assert_eq!(&small[..16], &[0x11; 16]);
+        assert_eq!(&small[16..20], &451_668_914u32.to_le_bytes());
+        let big = 5_000_000_000u64;
+        let large = server_sources::get_sources_obfu_payload(
+            &[0x22; 16], RequestFileSize::Large(big), &ObfuscationSettings::default(),
+        ).unwrap();
+        assert_eq!(large.len(), 28);
+        assert_eq!(&large[16..20], &0u32.to_le_bytes());
+        assert_eq!(&large[20..28], &big.to_le_bytes());
+    }
+
+    #[test]
+    fn shared_browse_cli_request_mapping_matches_emule_listensocket() {
+        let (op, expected, payload) = shared_browse_request(false, None).unwrap();
+        assert_eq!(op, 0x4a);
+        assert!(payload.is_empty());
+        assert_eq!(expected, &[0x4b, 0x61]);
+
+        let (op, expected, payload) = shared_browse_request(true, None).unwrap();
+        assert_eq!(op, 0x5d);
+        assert!(payload.is_empty());
+        assert_eq!(expected, &[0x5f, 0x61]);
+
+        let (op, expected, payload) = shared_browse_request(false, Some("incoming")).unwrap();
+        assert_eq!(op, 0x5e);
+        assert_eq!(payload, b"\x08\x00incoming".to_vec());
+        assert_eq!(expected, &[0x60, 0x61]);
+
+        assert!(shared_browse_request(true, Some("incoming")).is_err());
+    }
+
+    #[test]
+    fn shared_browse_cli_decodes_captured_real_emule_answer() {
+        // 2026-12-03 209 eMule 0.60d 真实 0x4B 载荷（SeeShare=0），
+        // 原样取自 tests/e2e/w25-daemon/reports/shared-browse-everybody-probe.json。
+        let raw = "020000005f09bb40d54a8b211d9787fae4fc0f540000000000000400000002010001100063722d7378322d6c617267652e62696e03010002000e270702010003030050726f02010004030062696e91293ba78c8f6479bb1c90b3b57d2ed600000000000004000000020100010f0063722d7378322d746573742e706e6703010002bbb42300020100030500496d616765020100040300706e67";
+        let bytes: Vec<u8> = raw.as_bytes()
+            .chunks(2)
+            .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap())
+            .collect();
+        let entries = shared_browse::parse_shared_files_answer(&bytes).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(hex(&entries[0].hash), "5f09bb40d54a8b211d9787fae4fc0f54");
+        assert_eq!(entries[0].file_name(), Some(b"cr-sx2-large.bin".as_slice()));
+        assert_eq!(entries[0].file_size(), Some(120_000_000));
+        assert_eq!(hex(&entries[1].hash), "91293ba78c8f6479bb1c90b3b57d2ed6");
+        assert_eq!(entries[1].file_size(), Some(2_340_027));
     }
 }

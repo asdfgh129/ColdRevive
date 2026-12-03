@@ -1,3 +1,23 @@
+## [2.4.205] - 2026-12-03 — P0-01/P1-01 接入 CLI 并完成真机对拍
+
+> 源码 pin 模块第一次进入生产 CLI，不是功能判 pass：只记录真实 server / 真 eMule
+> 0.60d 的应答观测，候选与列表均未经可达性验证；G4、R-02、六字段门禁不变。
+
+- `coldrevive-ed2k` 新增 `get-sources`：复用 `server.rs` 的 0x01/0x40 登录，
+  调 `server_sources` 的 0x19/0x23 请求体与 0x42/0x44 解码器；0x44 的
+  `crypt_options=0x81` + userhash 按 `PartFile.cpp:2490-2492` 位定义解析。
+- `coldrevive-ed2k` 新增 `shared-browse`：0x4C 握手后发 0x4A/0x5D/0x5E，
+  调 `shared_browse` 解码 0x4B/0x5F/0x60/0x61；`--dirs` / `--dir <伪目录>` 两种模式。
+- 真机证据：公网 server `85.121.5.137:4232` 收到 0x42 与 0x44（0x44 的候选
+  IP:port 与 server-search 交叉一致）；209 真 eMule 0.60d 收到 0x4B（2 条真实
+  文件，fileID 与既有 AICH/SX2 证据一致）、0x5F、0x60 与 0x61。
+  209 的 `SeeShare` 临时由 2 改 0 后已按备份原字节恢复并复测；临时计划任务已删除。
+- 归档：`tests/e2e/w25-daemon/reports/ed2k-get-sources-real-server-20261203.json`、
+  `ed2k-shared-browse-real-emule-20261203.json` 与 `tests/ARCHIVE/TEST-RUNS-2026-12-03.md`；
+  `PROTO.md` 升 v2.12，清单 §0.1.1 记录两项新状态。
+- 验证：`cargo test -p coldrevive-ed2k` 8/8 通过（新增 3 项 CLI 接线测试）；
+  未接 socket 的其余 20 个模块仍停留在源码 pin 状态。
+
 ## [2.4.204] - 2026-12-03 — eMule 0.60d P0-P2 缺口逐项源码 pin 模块
 
 > 所有者 18:19 明示按 P0-P2 逐项 1:1 复刻并解除 ADR-011 L2 对 RSA、TCP 混淆、>4 GiB I64、

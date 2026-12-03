@@ -27,10 +27,21 @@ updated: 2026-12-03
 
 > 下表状态优先于后文各表的旧“现状”列。所有模块均位于 `src/crates/cr-ed2k/src/`，已在 `lib.rs` 导出并通过 `cargo test -p cr-ed2k`（lib 299 + 集成 12 = 311 passed / 0 failed）。  
 > **状态定义**：`源码 pin 模块完成` = 字节格式/状态机/边界错误分支按 eMule 0.60d 源码实现并有单元测试；不等于 socket 集成完成，也不等于真机闭环或公网可用。
+>
+> `CLI 接线 + 真机观测` = 已接生产 CLI 并在真实 server / 真 eMule 上收到对应 opcode 的真实应答且解析成功；**仍不等于功能判 pass、可达性或公网普遍可用**。
+
+### 0.1.1 已真机观测的两项（2026-12-03）
+
+| ID | CLI | 真机观测 | 证据 |
+|---|---|---|---|
+| P0-01 | `coldrevive-ed2k get-sources --host 85.121.5.137:4232 --file-id <32HEX> --size N --public [--obfu]` | 真实 server 0x40 登录；0x19→0x42、0x23→0x44；0x44 的 `crypt_options=0x81` 与 userhash 按源码位解析；候选 IP:port 与 server-search 交叉一致 | `tests/e2e/w25-daemon/reports/ed2k-get-sources-real-server-20261203.json` |
+| P1-01 | `coldrevive-ed2k shared-browse --host 192.168.1.209:31969 [--dirs \| --dir <伪目录>]` | 真 eMule 0.60d 0x4C 握手；0x4A→0x4B（2 条真实文件）、0x5D→0x5F（2 个目录）、0x5E→0x60（真实 client_id/port）、0x61 denied；fileID 与既有 AICH/SX2 证据一致 | `tests/e2e/w25-daemon/reports/ed2k-shared-browse-real-emule-20261203.json` |
+
+> 209 的 `SeeShare` 为验证非空解码临时从 2（vsfaNobody）改为 0（vsfaEverybody），测试后已按备份原字节恢复并复测为空；两份配置 sha256 与恢复核验记在上表证据中。
 
 | ID | 模块 | 新增单测 | 源码比对结论 | 未闭合边界 |
 |---|---|---:|---|---|
-| P0-01 | `server_sources.rs` | 9 | 0x19/0x23 请求体与 0x42/0x44 应答解析按 `DownloadQueue.cpp`/`ServerSocket.cpp` pin；确认 0x44 以 `0x80` 判 userhash（注释写 0x08，以代码为准） | 未接入 server socket；未真机请求 |
+| P0-01 | `server_sources.rs` | 9 | 0x19/0x23 请求体与 0x42/0x44 应答解析按 `DownloadQueue.cpp`/`ServerSocket.cpp` pin；确认 0x44 以 `0x80` 判 userhash（注释写 0x08，以代码为准） | CLI 接线 + 真机观测已完成；候选未验证可达、未判 pass |
 | P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 无真实 UDP/ACK/可检索闭环 |
 | P0-03 | `callback.rs` | 10 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin | 未接入连接状态机；UDP tail 字段保持 opaque |
 | P0-04 | `secure_ident.rs` | 10 | 0x85/0x86/0x87、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定、challenge/badguy 按源码 pin | 384-bit keygen 用注入熵；非 CSPRNG `cryptkey.dat`；未真机 credit 互认 |
@@ -39,7 +50,7 @@ updated: 2026-12-03
 | P0-07 | `emule_queue.rs` | 10 | score 公式、friend slot、15 分钟 bonus、LowID=0、动态 slot、QueueRank 12B 按源码 pin | 未替换 `stack.rs::UploadQueue`；未真机排队对拍 |
 | P0-08 | `i64wire.rs` | 7 | 0xA1/0xA2/0xA3、FileIdentifier、0xA9/0xB0 与 u64 边界按源码 pin | 未接入下载/上传状态机；无 >4 GiB 真机传输 |
 | P0-09 | `server_list.rs` | 10 | server.met 0x0E/0x0F、dynIP、UDP key/obf port、0x98/0x92/0x90、0x21 上限 5、0x96/0x97 按源码 pin | 未接 UDP socket；未多 server 真机搜索 |
-| P1-01 | `shared_browse.rs` | 9 | 0x4A/0x4B/0x5D/0x5F/0x5E/0x60/0x61、pseudo-dir、tag 顺序按源码 pin | 未接 socket；pseudo-name 生成未实现 |
+| P1-01 | `shared_browse.rs` | 9 | 0x4A/0x4B/0x5D/0x5F/0x5E/0x60/0x61、pseudo-dir、tag 顺序按源码 pin | CLI 接线 + 真机三臂观测已完成；pseudo-name 生成本地侧未实现、未判 pass |
 | P1-02 | `a4af.rs` | 10 | A4AF 触发/评分/DoSwap、sources 参数、hostname 保留按源码 pin | 无真实 DNS；IP filter/crypt 协商简化 |
 | P1-03 | `comments.rs` | 12 | rating 打包（HIBYTE=percent）、spam threshold、notes tag 顺序按源码 pin | 持久化学习循环简化；未真机 KAD notes |
 | P1-04 | `i64wire.rs` | 7 | 0x92/0x93/0xA4/0xA9/0xB0 选择与 payload 按源码 pin | legacy 子包 schema 未逐一展开 |
@@ -58,7 +69,7 @@ updated: 2026-12-03
 
 | ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
 |---|---|---|---|---|---|
-| P0-01 | Server 文件源发现 `0x19 GETSOURCES` / `0x42 FOUNDSOURCES`，混淆变体 `0x23/0x44` | `Opcodes.h:164,184-187`；`ServerSocket.cpp:368-380`；`DownloadQueue.cpp::CheckAndAddSource` | 未实现；`server.rs:22` 明确排除 | 请求/应答字节、source count 与 hybrid ID 解析、0x23/0x44 的 userhash/obf 字段、错误包/空结果分支逐项一致 | 单元对拍 + 真实 server 请求同一已索引文件 |
+| P0-01 | Server 文件源发现 `0x19 GETSOURCES` / `0x42 FOUNDSOURCES`，混淆变体 `0x23/0x44` | `Opcodes.h:164,184-187`；`ServerSocket.cpp:368-380`；`DownloadQueue.cpp::CheckAndAddSource` | 源码 pin + CLI `get-sources` 接线；真实 server 已回 0x42/0x44，候选未验证 | 请求/应答字节、source count 与 hybrid ID 解析、0x23/0x44 的 userhash/obf 字段、错误包/空结果分支逐项一致 | 单元对拍 + 真实 server 请求同一已索引文件（见 §0.1.1）；仍未验证候选可达 |
 | P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | 部分：编解码与 CLI 已有，无真机 ACK/命中闭环，路由维护不完整 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索，归档 JSON |
 | P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 未实现；仅 `is_low_id()` 判定与 SX2 低 ID 过滤 | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 双机 LowID 场景真机闭环 |
 | P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 未实现；`codecs.rs` 返回 `Unsupported` | 384-bit RSA 密钥生成、PKCS#1 v1.5 SHA-1 签名、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | 真 eMule credit 互认：改 IP 后 score 仍归属同一 userhash |
@@ -72,7 +83,7 @@ updated: 2026-12-03
 
 | ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
 |---|---|---|---|---|---|
-| P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 未实现 | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 双向浏览对拍 |
+| P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 源码 pin + CLI `shared-browse` 接线；真 eMule 0.60d 三臂观测（见 §0.1.1） | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 单向浏览已对拍；双向（我方作为被浏览方）尚未闭合 |
 | P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 未实现 | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 多文件同源真机下载 |
 | P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 未实现 | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | KAD notes 真机发布/读取 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |

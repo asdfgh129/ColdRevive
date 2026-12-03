@@ -1,0 +1,79 @@
+{
+  "schema": "coldrevive.ed2k.get-sources-real-server/v1",
+  "date": "2026-12-03",
+  "status": "INFO",
+  "title": "P0-01 server 源发现真机观测：0x19/0x42 与 0x23/0x44 均收到真实 server 应答",
+  "server": {
+    "host": "85.121.5.137:4232",
+    "public": true,
+    "explicit_flag": "--public",
+    "source": "既有 2026-12-02 真实 server 证据同地址；本次为 2026-12-03 新采"
+  },
+  "implementation": {
+    "cli": "coldrevive-ed2k get-sources --host ip:port (--file-id 32HEX --size N | --link ed2k://...) [--obfu] [--public]",
+    "codec_module": "src/crates/cr-ed2k/src/server_sources.rs",
+    "wiring": "src/bins/coldrevive-ed2k/src/main.rs::run_get_sources",
+    "handshake": "0x01 login / 0x40 IDCHANGE（原 server.rs 路径）",
+    "request_layout": "DownloadQueue.cpp:1376-1392: <hash16><size u32 LE>，large 用 <u32 0><u64 size>；0x19 与 0x23 请求体相同"
+  },
+  "observations": [
+    {
+      "id": "known-local-file-zero-sources",
+      "file_id": "5f09bb40d54a8b211d9787fae4fc0f54",
+      "file_name": "cr-sx2-large.bin",
+      "size": 120000000,
+      "request_opcode": "0x19",
+      "answer_opcode": "0x42",
+      "source_count": 0,
+      "evidence": "tests/e2e/w25-daemon/reports/get-sources-real-server-first.json",
+      "sha256": "546b6dca72c050f472c00d8f66e7ba9b8021274dba6f4b2df0a4acb71050b9f0",
+      "note": "真 server 正常回 0x42 count=0；证明请求/应答路径闭合，不代表文件可下载。"
+    },
+    {
+      "id": "server-search-selected-file-plain",
+      "file_id": "c44c66c2a838a181443524960ce97742",
+      "file_name": "GDSR-006.mp4",
+      "size": 451668914,
+      "request_opcode": "0x19",
+      "answer_opcode": "0x42",
+      "source_count": 1,
+      "sources": [{"ip": "14.109.225.95", "port": 33132, "crypt_options": 0, "user_hash": ""}],
+      "evidence": "tests/e2e/w25-daemon/reports/get-sources-real-plain.json",
+      "sha256": "7082c9822cc02ffc588441f91e6b51ef75e6060fbe1686010e08ea30cd5a7829"
+    },
+    {
+      "id": "server-search-selected-file-obfu",
+      "file_id": "c44c66c2a838a181443524960ce97742",
+      "size": 451668914,
+      "request_opcode": "0x23",
+      "answer_opcode": "0x44",
+      "source_count": 1,
+      "sources": [{"ip": "14.109.225.95", "port": 33132, "crypt_options": 129, "user_hash": "4dc586c4a00ea0c0317447ab710f6f1a"}],
+      "evidence": "tests/e2e/w25-daemon/reports/get-sources-real-obfu.json",
+      "sha256": "af3d061372faaa7e354902cf65eeb05d48235d413d5a6b24cc28749caf7060b4",
+      "note": "crypt_options=0x81 表示 supports_crypt(0x01) + userhash present(0x80)，与 PartFile.cpp:2490-2492 源码 pin 一致。"
+    }
+  ],
+  "cross_check": {
+    "server_search_candidate": "tests/e2e/w25-daemon/reports/server-search-for-sources.json",
+    "server_search_sha256": "3d051ef8fe69c6b027979c4cd98244014af0441abf2a5025a984d534d180cb42",
+    "result": "同一次真实 server 搜索给出 GDSR-006.mp4 的 8 个 source，其中 14.109.225.95:33132 被 0x42/0x44 两条独立请求同时返回，IP:port 一致；0x44 额外给出 userhash 与 crypt options。"
+  },
+  "gate_snapshot": {
+    "g2_claim": true,
+    "s6_status": "not_run",
+    "evidence_valid_for_pass": false,
+    "auto_pass": false,
+    "runtime_verified": false,
+    "counts_toward_nfr02": false,
+    "G4": "三句整体仍不可宣布通过",
+    "R-02": "未关闭"
+  },
+  "evidence_valid_for_pass": false,
+  "not_claimed": [
+    "候选 IP:port 未做连接性验证，不代表源可达或文件可下载",
+    "未验证 0x44 userhash 归属真实 eMule 客户端",
+    "未形成真机 credit 互认或公网 eD2k 普遍可用结论"
+  ],
+  "note": "源码 pin 模块首次接入生产 CLI 并在真实公网 server 上收到 0x42/0x44 应答；只记录观测，不自动判 pass。"
+}

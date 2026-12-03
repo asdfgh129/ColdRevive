@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.11
+version: 2.12
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -10,7 +10,7 @@ updated: 2026-12-03
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.11 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-03
+> 编号 DOC-09 · 版本 2.12 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-03
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -43,6 +43,10 @@ updated: 2026-12-03
 > corrupted part。逐项源码定位与“源码 pin 模块完成≠socket 集成/真机闭环”的边界见
 > `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`。`PROTOCOL_VERSION = 1`、
 > `§3` 私有字段与 T0 golden 不变。
+> **v2.12 只追加两项 CLI 接线说明，不改外部协议字节**：`server_sources` 与
+> `shared_browse` 已接入 `coldrevive-ed2k get-sources` / `shared-browse`，
+> 分别在真实公网 server 与 209 真 eMule 0.60d 上收到对应 opcode 的真实应答；
+> 候选/列表是 peer 声称，未验证可达，不判 pass（§2.2.5）。
 
 ## 1. 命名空间与常量
 
@@ -258,6 +262,8 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | credit | 本地账本按 `GetScoreRatio` 三档取最小；1 MiB 阈值、10× 上限、`sqrt(下载/阈值+2)`；只影响本地上传队列排序，不做 secure identification / RSA，不冒充 eMule 已验证积分 | `ClientCredits.cpp`, `UploadClient.cpp` |
 | LoginServer | TCP 帧 `<protocol u8><payload_len+1 u32 LE><opcode u8><payload>`，protocol 可为 `0xE3` 或 `0xD4`（`OP_PACKEDPROT`：`opcode` 仍在 6 B 头，仅 payload 为 zlib）；`OP_LOGINREQUEST (0x01)` = `<userhash16><clientID u32><port u16><tagcount u32>` + 4 个旧式 tag：`CT_NAME(0x01)` 字符串、`CT_VERSION(0x11)=0x3C`、`CT_SERVER_FLAGS(0x20)`、`CT_EMULE_VERSION(0xFB)=0xF180`；`OP_IDCHANGE (0x40)` 至少 4 B clientID，扩展依次 server flags u32、aux port u32、client IP u32 | `ServerConnect.cpp`, `Packets.cpp`, `ServerSocket.cpp`, `Opcodes.h`, `Version.h` |
 | server 搜索 | `OP_SEARCHREQUEST (0x16)` 单关键词查询树 = `<0x01><u16 UTF-8 byte_len><term bytes>`，不带 NUL；`OP_SEARCHRESULT (0x33)` = `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)[count]`，末尾可跟 1 B `more`；旧式 tag 特殊 ID 写 `<u16 1><u8 id>`，字符串值写 `<u16 byte_len><bytes>` | `SearchResultsWnd.cpp`, `SearchList.cpp`, `SearchFile.cpp` |
+| server 源发现（v2.12 接线） | `OP_GETSOURCES (0x19)` / `OP_GETSOURCES_OBFU (0x23)` 请求体同为 `<hash16><size u32 LE>`（大文件 `<u32 0><u64 size>`）；`0x42` 应答 `<hash16><count u8>(<id u32 LE><port u16 LE>)[count]`；`0x44` 每条再带 `<crypt_options u8>`，bit `0x80` 时跟 `<userhash16>`（以 `PartFile.cpp:2490-2492` 代码为准，头注释的 `0x08` 是错的）。2026-12-03 已在真实 server 收到两种应答 | `DownloadQueue.cpp`, `ServerSocket.cpp`, `PartFile.cpp`, `Opcodes.h` |
+| 共享浏览（v2.12 接线） | `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61`：HELLO `0x01`→`0x4C` 后发请求；`0x4B` = `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)[count]`；`0x5E` 目录字符串 `<len u16><bytes>`；`0x5F` 目录列表；`0x60` 首字段回显收到的目录字符串。209 真 eMule 0.60d 三臂观测已归档 | `ListenSocket.cpp`, `BaseClient.cpp`, `SharedFileList.cpp`, `Opcodes.h` |
 
 > **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的
 > `clientID/port` 是服务器声称的候选源，未验证可达，不能写成"已验证可下载源"。
@@ -265,7 +271,8 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 > `85.121.5.137:4232` 取得真实 `0x40` IDCHANGE 与一帧 `0xD4` zlib 压缩 `0x33`，
 > 生产 CLI 解析 300 条结果。SX2 的 `0x84` 也已在真 eMule 0.60d 上取得（活动上传关系下），
 > 候选仍只是对端声称。观测不判 pass、不报成功率/可达率，也不代表公网普遍可用；
-> 仍不实现 TCP 混淆、secure identification/RSA、server 文件源发现（0x19/0x42）。
+> TCP 混淆与 secure identification/RSA 目前只有源码 pin 模块，未真机闭环；server 文件源发现
+> 已接 CLI 并在真实 server 上收到 `0x42/0x44`，但候选源未验证可达（§2.2.5）。
 
 ## 3. 私有唤醒协议（PROTOCOL_VERSION = 1）
 
