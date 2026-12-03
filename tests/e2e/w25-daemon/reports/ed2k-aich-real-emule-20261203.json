@@ -1,0 +1,39 @@
+{
+  "schema": "coldrevive.ed2k-aich-real-emule/v1",
+  "observed_at_utc": "2026-12-03T00:28:47Z",
+  "source": "209 eMule 0.60d host, production coldrevive-ed2k.exe",
+  "command": "coldrevive-ed2k.exe aich --file C:\\Users\\bemin\\cr-sx2-test.png --host 192.168.1.209:31969 --timeout-ms 20000",
+  "host": "192.168.1.209:31969",
+  "file": "C:\\Users\\bemin\\cr-sx2-test.png",
+  "file_size": 2340027,
+  "file_id": "91293ba78c8f6479bb1c90b3b57d2ed6",
+  "peer_hello": true,
+  "request_sent": true,
+  "answered": true,
+  "verified": true,
+  "leaves_verified": 13,
+  "master_hash": "d421e1113d279a99ab537ebe4b1c5c37cf2cf35f",
+  "part_hashes": ["d421e1113d279a99ab537ebe4b1c5c37cf2cf35f"],
+  "recovery_len": 290,
+  "real_opcode": "0x9C",
+  "response_payload_len": 328,
+  "source_binary_sha256": "bb9584cdeb0d52750497d7ceca50d6389b7754f02e9667e11908c28243600fcf",
+  "raw_output_file": "ed2k-aich-real-emule-20261203.stdout.json",
+  "raw_output_sha256": "c6ddffbb66686b9e4654b409f2f29ecfa9529c837f47a4f0113a84fd09ae8920",
+  "raw_output_bytes": 1527,
+  "log": [
+    "recv OP_AICHANSWER (0x9C) 328B",
+    "send OP_AICHREQUEST (0x9B) 38B",
+    "recv OP_HELLOANSWER 107B",
+    "send OP_HELLO 62B"
+  ],
+  "download_cross_check": {
+    "source_sha256": "cc9c105ab68522d4088ae18704ac222a8771b0e93c99d43f7d529dd8396a2a63",
+    "downloaded_sha256_a": "cc9c105ab68522d4088ae18704ac222a8771b0e93c99d43f7d529dd8396a2a63",
+    "downloaded_sha256_b": "cc9c105ab68522d4088ae18704ac222a8771b0e93c99d43f7d529dd8396a2a63",
+    "size": 2340027
+  },
+  "error": "",
+  "evidence_valid_for_pass": false,
+  "note": "Real eMule 0.60d answered a production 0x9B AICH request with 0x9C; 13 SHA-1 leaves verified against local file bytes. This is a real-protocol interoperability observation only. No gate field, pass verdict, success rate, or public eD2k generality claim; R-02 unchanged."
+}

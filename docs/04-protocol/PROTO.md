@@ -2,10 +2,10 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.9
+version: 2.10
 status: 待评审
 owner: 架构组 / 内核组
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 协议规范（PROTO）
@@ -246,17 +246,18 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 
 | 能力 | 线格式 / 规则 | 源码 |
 | :--- | :--- | :--- |
-| AICH | `PARTSIZE = 9_728_000`、`EMBLOCKSIZE = 184_320`；SHA-1 左/右哈希树；`OP_AICHREQUEST (0x9B)` → `OP_AICHANSWER (0x9C)`，恢复数据含 master hash 与逐块 hash；收端用 master + 逐块 SHA-1 校验 | `SHAHashSet.cpp`, `DownloadClient.cpp` |
-| SX2 v4 | `OP_REQUESTSOURCES2 (0x83)` = `<version u8><options u16><fileID 16>`；`OP_ANSWERSOURCES2 (0x84)` = `<version u8><fileID 16><count u16>[v4 记录 29 B]`；v3/v4 client ID 是 hybrid ID，写出字节序为点分 IP 反转；最多 500 条 | `DownloadClient.cpp`, `KnownFile.cpp`, `PartFile.cpp`, `Opcodes.h` |
+| AICH | `PARTSIZE = 9_728_000`、`EMBLOCKSIZE = 184_320`；SHA-1 左/右哈希树；`OP_AICHREQUEST (0x9B)` → `OP_AICHANSWER (0x9C)`，恢复数据含 master hash 与逐块 hash；收端按 `ReCalculateHash` 三态语义重算，只校验「路径兄弟 + 目标 part 叶子」，不得向未发送的兄弟子树索取叶子，再用 master + 逐块 SHA-1 校验 | `SHAHashSet.cpp`, `DownloadClient.cpp` |
+| SX2 v4 | `OP_REQUESTSOURCES2 (0x83)` = `<version u8><options u16><fileID 16>`；`OP_ANSWERSOURCES2 (0x84)` = `<version u8><fileID 16><count u16>[v4 记录 29 B]`；v3/v4 client ID 是 hybrid ID，写出字节序为点分 IP 反转；最多 500 条。探针 HELLO 需 `CT_EMULE_MISCOPTIONS2` bit 10 宣告 SX2，否则 eMule 可能回 SX1 或不回；对端无可用源候选时不发 `0x84` | `DownloadClient.cpp`, `KnownFile.cpp`, `PartFile.cpp`, `BaseClient.cpp`, `Opcodes.h` |
 | credit | 本地账本按 `GetScoreRatio` 三档取最小；1 MiB 阈值、10× 上限、`sqrt(下载/阈值+2)`；只影响本地上传队列排序，不做 secure identification / RSA，不冒充 eMule 已验证积分 | `ClientCredits.cpp`, `UploadClient.cpp` |
-| LoginServer | TCP 帧 `<0xE3><payload_len+1 u32 LE><opcode u8><payload>`；`OP_LOGINREQUEST (0x01)` = `<userhash16><clientID u32><port u16><tagcount u32>` + 4 个旧式 tag：`CT_NAME(0x01)` 字符串、`CT_VERSION(0x11)=0x3C`、`CT_SERVER_FLAGS(0x20)`、`CT_EMULE_VERSION(0xFB)=0xF180`；`OP_IDCHANGE (0x40)` 至少 4 B clientID，扩展依次 server flags u32、aux port u32、client IP u32 | `ServerConnect.cpp`, `Packets.cpp`, `ServerSocket.cpp`, `Opcodes.h`, `Version.h` |
+| LoginServer | TCP 帧 `<protocol u8><payload_len+1 u32 LE><opcode u8><payload>`，protocol 可为 `0xE3` 或 `0xD4`（`OP_PACKEDPROT`：`opcode` 仍在 6 B 头，仅 payload 为 zlib）；`OP_LOGINREQUEST (0x01)` = `<userhash16><clientID u32><port u16><tagcount u32>` + 4 个旧式 tag：`CT_NAME(0x01)` 字符串、`CT_VERSION(0x11)=0x3C`、`CT_SERVER_FLAGS(0x20)`、`CT_EMULE_VERSION(0xFB)=0xF180`；`OP_IDCHANGE (0x40)` 至少 4 B clientID，扩展依次 server flags u32、aux port u32、client IP u32 | `ServerConnect.cpp`, `Packets.cpp`, `ServerSocket.cpp`, `Opcodes.h`, `Version.h` |
 | server 搜索 | `OP_SEARCHREQUEST (0x16)` 单关键词查询树 = `<0x01><u16 UTF-8 byte_len><term bytes>`，不带 NUL；`OP_SEARCHRESULT (0x33)` = `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)[count]`，末尾可跟 1 B `more`；旧式 tag 特殊 ID 写 `<u16 1><u8 id>`，字符串值写 `<u16 byte_len><bytes>` | `SearchResultsWnd.cpp`, `SearchList.cpp`, `SearchFile.cpp` |
 
 > **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的
 > `clientID/port` 是服务器声称的候选源，未验证可达，不能写成"已验证可下载源"。
-> 2026-12-01 从 210 与 209 对 5.45.85.226:6584、185.105.3.69:9191、91.208.184.143:4232、
-> 46.105.126.71:4661 的真实尝试均超时或被拒，未取得 `OP_IDCHANGE` / `OP_SEARCHRESULT`，
-> 已按 BLOCKED 归档；本地假 server 闭环只证明线格式实现，不构成公网可用证据。
+> 2026-12-01 对 4 台 server 的尝试 BLOCKED 是历史时点；2026-12-03 从 209 对
+> `85.121.5.137:4232` 取得真实 `0x40` IDCHANGE 与一帧 `0xD4` zlib 压缩 `0x33`，
+> 生产 CLI 解析 300 条结果。SX2 的 `0x84` 也已在真 eMule 0.60d 上取得（活动上传关系下），
+> 候选仍只是对端声称。观测不判 pass、不报成功率/可达率，也不代表公网普遍可用；
 > 仍不实现 TCP 混淆、secure identification/RSA、server 文件源发现（0x19/0x42）。
 
 ## 3. 私有唤醒协议（PROTOCOL_VERSION = 1）

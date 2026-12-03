@@ -2,10 +2,10 @@
 doc_id: DOC-36
 title: M3 剩余工程项与卡点清单（2026-11-27）
 category: 计划
-version: 1.7
+version: 1.8
 status: 持续维护
 owner: 架构组
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # M3 剩余工程项与卡点清单（2026-11-27）
@@ -210,6 +210,8 @@ W6.6 现口径 = `coldrevive-agent` 看护内核 + 浏览器页面（纯 Web UI�
 
 ## 4. 2026-12-01 补记：eD2k 扩展能力已补实现，公网证据仍缺
 
+> 以下为 2026-12-01 时点；真实 server / 真 eMule 报文闭环见 §5。
+
 - **从「无」变「有实现」**：裸 `ed2k://` 下载、KAD 源字典 `0x44/0x34` 生产接线、
   AICH `0x9B/0x9C`、SX2 v4 `0x83/0x84`、本地 credit 账本/队列排序与
   LoginServer `0x01/0x40/0x16/0x33` 均已进入生产 crate 与 CLI；依据为
@@ -222,3 +224,18 @@ W6.6 现口径 = `coldrevive-agent` 看护内核 + 浏览器页面（纯 Web UI�
   `0x84` SX2 应答（209 无已建立上传关系的共享文件，221 在 K-03 干净 soak 中不能起压测）。
 - **口径不变**：不写「公网 eD2k 普遍可用」，不报成功率/可达率；不实现 TCP 混淆、
   secure identification/RSA、server 文件源发现；G4 三句、R-02 与六个门禁字段原值不变。
+
+## 5. 2026-12-03 补记：真实 server / 真 eMule 报文闭环
+
+- **已关闭的观测项**：① 真实 public server `85.121.5.137:4232` 的 `0x40` IDCHANGE 与
+  `0xD4` zlib 压缩 `0x33` 搜索结果（生产 CLI 解析 300 条）；② 真 eMule 0.60d 的
+  `0x9C` AICH（2.34 MB 13 叶、120 MB 跨 Part 53 叶逐块 SHA-1 通过）；③ 在已索引共享文件
+  且我方持有活动上传连接时，真 eMule 回 `0x84` SX2 v4（1 条源候选）。
+  证据见 [TEST §2.20](../05-quality/TEST.md) 与 `tests/e2e/w25-daemon/reports/ed2k-*-2026-12-0{2,3}.json`。
+- **实现修正**：`server::read_frame` 支持 `0xD4`；AICH 校验改为 eMule `ReCalculateHash`
+  三态语义，避免向未发送的兄弟子树索取叶子；`sources` 探针 HELLO 增加 SX2 能力位并
+  新增只读诊断 `--file-id`。209 的 `addresses.dat` 补 serverlist URL 消除启动模态框。
+- **仍未关闭**：公网 eD2k 普遍可用、KAD 源发布/搜索的真机闭环、真 eMule credit 互认、
+  secure identification/RSA、server 文件源发现；`candidate_host` 仍只是对端声称的源。
+- **口径不变**：这些都是**观测闭环**，不判 pass、不报成功率/可达率；G4 三句、R-02
+  与六个门禁字段原值不变。

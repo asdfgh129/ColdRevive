@@ -2,10 +2,10 @@
 doc_id: DOC-12
 title: 测试计划（TEST）
 category: 质量
-version: 3.3
+version: 3.4
 status: 待评审
 owner: 测试组
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 测试计划（TEST）
@@ -20,7 +20,10 @@ updated: 2026-12-01
 > **5 pass / 1 not_verified**；`not_verified` 指唤醒线程逐线程优先级没有取得证据，
 > **不是 fail，也不是 pass**，不得用握手功能或进程级读数替代。
 
-> 编号 DOC-12 · 版本 3.3 · 状态 待评审 · 责任人 测试组 · 更新 2026-12-01
+> 编号 DOC-12 · 版本 3.4 · 状态 待评审 · 责任人 测试组 · 更新 2026-12-03
+> **v3.4**：新增 §2.20，记录真实 public server 登录/搜索、真 eMule 0.60d AICH/SX2
+> 与 120 MB 多分块真实下载的观测闭环；§2.19 的 BLOCKED 是 2026-12-01 时点。仍不判 pass、
+> 不报成功率/可达率、不外推公网 eD2k 普遍可用，不改门禁字段。
 > **v3.3**：新增 §2.19，记录 v2.4.201～v2.4.202 的 eD2k 扩展能力本地验证与公网 BLOCKED 边界；不判 pass、不报成功率/可达率、不改门禁字段。
 > **v3.2**：新增 §2.17 NFR-02 macOS 真机运行时复核，明确 NFR-02 两个分句、
 > macOS 只验证第二分句、以及 `not_verified` 的准确含义；不改门禁口径，
@@ -700,6 +703,8 @@ FR-25 公网侧 R-02 复审。详见 `docs/06-plan/M3-REMAINING-BLOCKERS-2026-11
 
 ### 2.19 eD2k 扩展能力本地验证与公网边界（2026-12-01 新增）
 
+> 本节的 BLOCKED 是 **2026-12-01 时点**；真实 server / 真 eMule 的后续闭环见 §2.20。
+
 v2.4.201～v2.4.202 按 209 上 eMule 0.60d 同版本源码 `irwir/eMule @ 033762b` 逐字节 pin 后补：
 
 | 能力 | 本地验证 | 证据 / 边界 |
@@ -715,6 +720,29 @@ v2.4.201～v2.4.202 按 209 上 eMule 0.60d 同版本源码 `irwir/eMule @ 03376
 台账见 `tests/ARCHIVE/TEST-RUNS-2026-12-01.md`。本地闭环只证明线格式与实现自洽；
 **不判 pass、不报成功率/可达率、不外推公网可用**，门禁字段与 R-02 状态不变。
 证据文件：`tests/e2e/w25-daemon/reports/ed2k-{link-source-kad-unit,aich-sx-credit-server-unit,server-login-real-blocked,extended-features-real-blocked}-20261201.json`。
+
+### 2.20 eD2k 真机报文闭环（2026-12-03 新增，观测非门禁判定）
+
+> 只把 2026-12-01 的 BLOCKED 项按真实报文推进；**不把单台真机/单台 server 的观测写成
+> 公网普遍可用、pass、成功率或可达率**。G4 三句、R-02 与六个门禁字段原值不变。
+
+| 场景 | 真机观测 | 证据 / 边界 |
+| :--- | :--- | :--- |
+| 真实 public server 登录 + 搜索 | 从 209 对 `85.121.5.137:4232` 取得 `0x40` IDCHANGE（clientID 71042416、highID），发出 `0x16`，收到一帧 `0xD4` zlib 压缩 `0x33`，生产 CLI 解析 300 条结果；`read_frame` 解压 payload 而 opcode 仍在 6 B 头 | `ed2k-server-login-search-real-20261202.json`；结果里的 clientID/port 只是 server 声称的候选源，未验证下载可达 |
+| 真 eMule 0.60d AICH（单 Part） | 2,340,027 B 文件，真 `0x9C` 应答 328 B，`answered=true`、`verified=true`、13 个 SHA-1 叶子逐块核对通过 | `ed2k-aich-real-emule-20261203.json`；真机报文闭环，不是 pass |
+| 真 eMule 0.60d AICH（跨 `PARTSIZE`） | 120,000,000 B 文件首轮回 `0x9C` 但旧校验器报 `AICH leaf 1983 missing`；根因是递归索取整树叶子，而 eMule 只给「路径兄弟 + 目标 part 叶子」。改为 `ReCalculateHash` 三态语义后真机重跑 53 叶通过 | `ed2k-aich-multipart-real-emule-20261203.json`；回归测试 `aich_recovery_roundtrip_multipart_partial_tree` |
+| 真 eMule 0.60d SX2 v4 | 在 eMule 已索引共享文件、我方 `coldrevive-ed2k download` 正持有该文件上传连接时，`sources` 探针以 `CT_EMULE_MISCOPTIONS2` bit 10 宣告 SX2 能力，真 eMule 回 `0x84` v4、1 条源候选 `192.168.1.210:4662` | `ed2k-sx2-real-emule-20261203.json`；候选是 eMule 声称，不是已验证可下载源 |
+| 上传关系旁证 | 同一 120 MB 文件下载完成：`bytes_received=120000000`、`blocks_received=11719`、`hashset_verified=true`、`content_matches=true`，落地 SHA-256 `98181d8d…5aafa` 与源文件一致 | 证明 SX2 查询时 eMule 侧确有该文件的活动上传者；不外推其他 peer |
+| 209 测试环境 | `addresses.dat` 补 serverlist URL，消除启动模态框；eMule 0.60d 在 TCP 31969 正常监听并索引共享文件 | 仅测试夹具；不作为公网可达性证据 |
+
+**判读**：`cargo test --workspace` **629 passed / 0 failed / 3 ignored**（首次链接器
+LNK1104 瞬时占用，重跑通过）；真机证据仍标 `evidence_valid_for_pass=false`。`--file-id`
+是 SX2 只读诊断，不表示请求方持有该文件；credit 仍只影响本地队列，不做
+secure identification / RSA、不冒充 eMule 已验证积分。真实 server 登录/搜索与真 eMule
+AICH/SX2 已闭环，但**公网 eD2k 普遍可用、KAD 源发布/搜索的真机闭环与 R-02 仍无证据**。
+
+证据文件：`tests/e2e/w25-daemon/reports/ed2k-{server-login-search-real-20261202,aich-real-emule-20261203,aich-multipart-real-emule-20261203,sx2-real-emule-20261203}.json`
+及同名 `.stdout.json`。
 
 ## 3. 兼容性矩阵（必须全绿）
 

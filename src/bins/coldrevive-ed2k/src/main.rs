@@ -749,11 +749,27 @@ fn run_sources(args: &[String]) -> Result<Json, String> {
     let opt = |key: &str| -> Option<String> {
         args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
     };
-    let path = opt("--file").ok_or("sources 缺 --file <本地参考文件>")?;
+    // `--file-id` 是只读诊断入口：SX2 请求本身只携带 16 字节 fileID。
+    // 生产下载路径仍然只接受本地内容或已解析的 ed2k 链接，不据此声称拥有文件。
+    let (path, file_id, file_id_source) = match (opt("--file"), opt("--file-id")) {
+        (Some(path), None) => {
+            let data = fs::read(&path).map_err(|e| format!("读取 {path}: {e}"))?;
+            let id = cr_ed2k::kad::ed2k_hash(&data);
+            (path, id, "--file")
+        }
+        (None, Some(raw)) => {
+            let id = unhex16(&raw).ok_or("非法 --file-id（需 32 HEX）")?;
+            (format!("<{raw}>"), id, "--file-id")
+        }
+        (Some(_), Some(_)) => {
+            return Err("sources 只能指定 --file 或 --file-id 之一".into());
+        }
+        (None, None) => {
+            return Err("sources 缺 --file <本地参考文件> 或 --file-id <32 HEX>".into());
+        }
+    };
     let host = opt("--host").ok_or("sources 缺 --host ip:port")?;
     let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(30_000);
-    let data = fs::read(&path).map_err(|e| format!("读取 {path}: {e}"))?;
-    let file_id = cr_ed2k::kad::ed2k_hash(&data);
     let addr: SocketAddr = host.parse().map_err(|_| format!("非法 --host {host}"))?;
     let stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(8))
         .map_err(|e| format!("连接 {addr}: {e}"))?;
@@ -764,6 +780,10 @@ fn run_sources(args: &[String]) -> Result<Json, String> {
         tags: vec![
             KadTag { name: vec![ct::NAME], value: KadTagValue::Str("coldrevive-sx2".into()) },
             KadTag { name: vec![ct::VERSION], value: KadTagValue::U32(0x3c) },
+            // eMule 0.60d BaseClient.cpp CT_EMULE_MISCOPTIONS2 bit 10:
+            // m_fSupportsSourceEx2. Without this, a real eMule answers SX1
+            // (0x42) or stays silent even when it has a usable source list.
+            KadTag { name: vec![ct::EMULE_MISCOPTIONS2], value: KadTagValue::U32(1 << 10) },
         ],
         server_ip: 0,
         server_port: 0,
@@ -786,13 +806,14 @@ fn run_sources(args: &[String]) -> Result<Json, String> {
         ("schema", Json::s("coldrevive.sx2.v1")),
         ("host", Json::s(&addr.to_string())),
         ("file", Json::s(&path)),
+        ("file_id_source", Json::s(file_id_source)),
         ("file_id", Json::s(&hex(&file_id))),
         ("peer_hello", Json::b(out.peer_hello)),
         ("request_sent", Json::b(out.request_sent)),
         ("version", match out.version { Some(v) => Json::n(v as f64), None => Json::s("") }),
         ("source_count", Json::n(out.sources.len() as f64)),
         ("candidates", Json::arr(candidates)),
-        ("note", Json::s("candidate_host 是对端声称的源，不是已验证可下载源。")),
+        ("note", Json::s("candidate_host 是对端声称的源，不是已验证可下载源；--file-id 仅为 SX2 诊断，不表示本地持有该文件。")),
         ("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }),
         ("log_tail", Json::arr(out.log.iter().rev().take(12)
             .map(|e| Json::s(&format!("{e:?}"))).collect())),

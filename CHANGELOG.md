@@ -1,3 +1,28 @@
+## [2.4.203] - 2026-12-03 — eD2k 真机闭环与 AICH 多分块校验修正
+
+> 真实 public server 与真 eMule 0.60d peer 的协议观测已闭环；只记录真实报文与字节校验，
+> 不判 pass、不报成功率/可达率、不外推公网 eD2k 普遍可用，六个门禁字段与 R-02 不变。
+
+- **LoginServer 真机闭环**：`cr_ed2k::server::read_frame` 接受 `OP_PACKEDPROT (0xD4)`，
+  用仓内 std-only `inflate_zlib` 解压 payload 并保留 6 B 头里的 opcode；生产 CLI 从 209
+  对 `85.121.5.137:4232` 取得真实 `0x40` IDCHANGE 与一帧 zlib 压缩 `0x33`，解析 300 条结果。
+  证据 `tests/e2e/w25-daemon/reports/ed2k-server-login-search-real-20261202.json`。
+- **AICH 真机闭环 + 多分块修正**：真 eMule 对 2,340,027 B 文件回 `0x9C`，13 个 SHA-1 叶子
+  逐块核对通过；120 MB 跨 `PARTSIZE` 文件首轮回帧但旧校验器报 `AICH leaf 1983 missing`。
+  根因是校验器递归索取整树叶子，而 eMule 恢复数据只给「路径兄弟 + 目标 part 叶子」；
+  已改为 `ReCalculateHash` 三态语义并补路径哈希数校验，真机重跑 53 叶通过。
+  证据 `ed2k-aich-real-emule-20261203.json` 与 `ed2k-aich-multipart-real-emule-20261203.json`。
+- **SX2 真机闭环**：`sources` 探针 HELLO 增加 `CT_EMULE_MISCOPTIONS2` bit 10（SX2 能力），
+  新增只读诊断 `--file-id <32HEX>`（不表示本地持有文件）；在 eMule 已索引共享文件且我方
+  正持有该文件上传连接时，真 eMule 回 `0x84` v4、1 条源候选 `192.168.1.210:4662`。
+  证据 `ed2k-sx2-real-emule-20261203.json`。候选仍是 eMule 声称，不是已验证可下载源。
+- **209 测试环境**：补齐 `addresses.dat` 的 serverlist URL 以消除启动模态框；eMule 0.60d
+  在 TCP 31969 正常监听并索引测试共享文件。真实 credit 仍只走本地账本，不做
+  secure identification/RSA，不冒充 eMule 已验证积分。
+- **验证**：`cargo test --workspace` **629 passed / 0 failed / 3 ignored**（首次链接器
+  LNK1104 瞬时占用，重跑通过）；`cr-ed2k` 72 单元 + 4 拥塞 + 8 回环全通过，新增多分块 AICH
+  回归测试与 `0xD4` 帧测试。`server-search` 对公网目标仍必须显式 `--public`；R-02 与门禁字段原值不变。
+
 ## [2.4.202] - 2026-12-01 — eD2k AICH / SX2 / credit / LoginServer 补齐
 
 > 以 209 上运行的 eMule 0.60d 同版本源码 `irwir/eMule` @ `033762b` 逐字节 pin，不用二手资料猜包；

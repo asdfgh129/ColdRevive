@@ -2,10 +2,10 @@
 doc_id: DOC-10
 title: 接口规范（API）
 category: 协议
-version: 2.2
+version: 2.3
 status: 待评审
 owner: 内核组 / 前端组
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 接口规范（API）
@@ -62,7 +62,13 @@ updated: 2026-12-01
 > 未接入 JSON-RPC；`server-search` 对非 RFC1918 server 必须显式 `--public`。
 > 守护进程另有 `/cli ed2k-download --link <ed2k://...> --out <path>`，与
 > `coldrevive-ed2k download --link` 共用生产栈的最终 hash 校验。
-> 真实 server/公网 eD2k 普遍可用性仍未取得证据，按 BLOCKED 记录，不判 pass。
+> 2026-12-01 的真实 server/peer BLOCKED 是历史时点。
+>
+> **v2.3 补充（2026-12-03）**：`sources` 新增只读诊断 `--file-id <32HEX>`，用于查询
+> `0x83` 时只提供 fileID、不读取本地文件，不代表请求方持有该文件；探针 HELLO 增加
+> `CT_EMULE_MISCOPTIONS2` bit 10 以宣告 SX2 能力。`server-search` 已能解 `0xD4`
+> zlib 压缩 `0x33` 帧。真实 public server 登录/搜索与真 eMule `0x9C`/`0x84` 已取得
+> 报文闭环，但**不判 pass、不报成功率/可达率、不外推公网普遍可用**。
 
 ## 3. WebSocket 状态推送
 

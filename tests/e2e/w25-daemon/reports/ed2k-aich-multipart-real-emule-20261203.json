@@ -1,0 +1,33 @@
+{
+  "schema": "coldrevive.ed2k-aich-real-emule/v1",
+  "observed_at_utc": "2026-12-03T00:45:29Z",
+  "source": "209 eMule 0.60d host, production coldrevive-ed2k.exe",
+  "command": "coldrevive-ed2k.exe aich --file C:\\Users\\bemin\\cr-sx2-large.bin --host 192.168.1.209:31969 --timeout-ms 30000",
+  "host": "192.168.1.209:31969",
+  "file": "C:\\Users\\bemin\\cr-sx2-large.bin",
+  "file_size": 120000000,
+  "part": 0,
+  "part_size": 9728000,
+  "file_id": "5f09bb40d54a8b211d9787fae4fc0f54",
+  "master_hash": "6eb14de130e524ae6312fa8dc951d4bbadb90eae",
+  "peer_hello": true,
+  "request_sent": true,
+  "answered": true,
+  "verified": true,
+  "leaves_verified": 53,
+  "real_opcode": "0x9C",
+  "source_binary_sha256": "32f5109b8c0a59574665ca958db01ab770f53733a18cfa23fbf7c59e499ba709",
+  "raw_output_file": "ed2k-aich-multipart-real-emule-20261203.stdout.json",
+  "raw_output_sha256": "e1983880bb60b6d4332fde9b8391b0bce3e1b04e802ea722bdd58a423b48a0ef",
+  "raw_output_bytes": 3984,
+  "log": [
+    "recv OP_AICHANSWER (0x9C) 1296B",
+    "send OP_AICHREQUEST (0x9B) 38B",
+    "recv OP_HELLOANSWER 107B",
+    "send OP_HELLO 62B"
+  ],
+  "error": "",
+  "evidence_valid_for_pass": false,
+  "regression_note": "First probe with the previous binary returned a real 0x9C but verifier reported 'AICH leaf 1983 missing'. Root cause: verifier recurred into all leaves, while eMule sends only path siblings plus the target part's leaves. Fixed to eMule ReCalculateHash three-state semantics and added a multi-part loopback regression test; this rerun verifies 53 leaves against real eMule bytes.",
+  "note": "Real multi-part eMule AICH answer verified after the verifier fix. No gate field, pass verdict, success rate, or public eD2k generality claim; R-02 unchanged."
+}

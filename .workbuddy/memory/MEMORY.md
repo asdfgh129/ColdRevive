@@ -1,4 +1,4 @@
-# ColdRevive 长期记忆（2026-12-01，v2.4.198）
+# ColdRevive 长期记忆（2026-12-01，v2.4.202）
 
 > 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、`tests/ARCHIVE/`；
 > 逐日过程查 `.workbuddy/memory/YYYY-MM-DD.md`。本文件只留红线、现状与踩过的坑。
@@ -60,17 +60,35 @@
 - R-02 未关闭：v2 触帽、v3 误用 keyword-key、v4 判据
   `0ec153f8…6483`（24 key / 674.74 s）verdict `inconclusive_probe_capability`；
   后续重采必须新判据 + 新 sha，不能调阈值解释旧数据。
-- 回归历史 587/0/3；`cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky
-  （os error 10060），隔离单跑必过，不隐藏也不宣称已修。
+- eD2k 2026-12-01 两批补齐：①裸 `ed2k://` 下载（`RemoteFile` + 最终 `ed2k_hash` + 0x52 hashset
+  对已收字节逐块校验；CLI/daemon `--link --out`）与 KAD 源字典 `0x44/0x34` 生产发包
+  （`publish-source/search-source` + `highid_source_tags`）；②按 209 上 eMule 0.60d 同版本源码
+  `irwir/eMule` @ `033762b` 逐字节 pin 后实现 AICH（0x9B/0x9C）、SX2 v4（0x83/0x84）、
+  本地 credit 账本/队列排序、LoginServer（0x01/0x40/0x16/0x33），CLI 增加 `aich/sources/credits/server-search`。
+  2026-12-03 真机闭环：① `server::read_frame` 支持 `0xD4` zlib，209 对 `85.121.5.137:4232`
+  取得真实 `0x40` + 一帧 `0x33`（300 条）；②真 eMule 0.60d `0x9C` AICH 单 Part 13 叶、
+  120 MB 跨 Part 53 叶逐块 SHA-1 通过（旧校验器三态语义 bug 已修）；③活动上传关系下真 eMule
+  回 `0x84` SX2 v4 一条候选，`sources` 探针需 `CT_EMULE_MISCOPTIONS2` bit 10，`--file-id` 只读诊断。
+  209 `addresses.dat` 补 serverlist URL 消除启动对话框，eMule 在 31969 监听并索引共享文件。
+  证据 `tests/e2e/w25-daemon/reports/ed2k-*-real-emule-20261203.json` 与 server-login 20261202。
+  **仍不得写「公网 eD2k 普遍可用」**：上述只是单 server / 单 LAN peer 观测，KAD 源发布/搜索、
+  真 eMule credit 互认、R-02 与六门禁字段仍未关闭。仍不做 TCP 混淆、secure identification/RSA、
+  server 文件源发现；credit 不得冒充 eMule 已验证积分。
+- 回归历史 629/0/3（2026-12-03，首次全量 LNK1104 瞬时占用、重跑通过）；
+  `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
+  隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。
 - 剩余卡点权威：`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。
 
 ## 三、环境与操作坑
-- 本机 `192.168.1.210`；221 `192.168.1.221`（家宽 EIM，出口 112.5.60.4）；
-  222 `192.168.1.222`（对称 NAT）；云 119.29.150.254 / 82.157.68.159（Ubuntu，轻量应用服务器，
+- 本机 `192.168.1.210`；209 `192.168.1.209`（Windows/DESKTOP-CCE53RF，非 firewalled eMule：
+  KAD UDP 41296、TCP 31969；OpenSSH 用户名 `bemin`、密码 `Qgsw@0016`，所有者 2026-12-01
+  明示可入库）；221 `192.168.1.221`（家宽 EIM，出口 112.5.60.4）；222 `192.168.1.222`
+  （对称 NAT）；云 119.29.150.254 / 82.157.68.159（Ubuntu，轻量应用服务器，
   规则在「实例→防火墙」且按协议分开）。SSH key 在 `$TEMP/crkeys/id_ed25519`；
   2026-12-01 临时目录清理后原私钥不可恢复，已按同路径重建并授权到四节点，
   fingerprint `SHA256:6/nRT1Tz/kLXxyymnNIRl83zcA0H7UU8W19eWt1Cy+k`，勿再当作原 key 字节。
+  209 已用同一公钥授权；日后密码若轮换需同步更新本条。
 - 所有者 2026-12-01 指示：**后续压测用 222**（同一用户名/密码与 SSH key），221 只保留空闲 soak，
   避免压测把 K-03 的 1 Hz `/proc` 采样拖出 >2 s 间隔。
 - 221 部署当前代码用 `git bundle` 保留 commit（别用无 `.git` 的 tar）；离线构建需

@@ -21,3 +21,6 @@
 # 显式 -text 禁止任何行尾规范化，避免 core.autocrlf 把 sha 改成不可复现。
 tests/fixtures/r02-operational-rate.toml -text
 tests/fixtures/security-acceptance.toml -text
+
+# Real protocol stdout is hashed byte-for-byte; never normalize line endings.
+tests/e2e/w25-daemon/reports/*.stdout.json -text

@@ -22,6 +22,7 @@
 //! 边界：不做 TCP 混淆、secure identification、server 文件源发现（0x19/0x42）；
 //! 搜索结果里的 `client_id/port` 只是服务器声称的源候选，不是已验证可下载源。
 
+use crate::inflate::inflate_zlib;
 use crate::source_exchange::is_low_id;
 use crate::wire::Hash16;
 use std::io::{self, Read, Write};
@@ -29,6 +30,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 pub const PROT_EDONKEY: u8 = 0xE3;
+/// eMule `OP_PACKEDPROT`：帧头仍带 opcode，只有 payload 被 zlib 压缩。
+pub const PROT_ZLIB: u8 = 0xD4;
 pub const OP_LOGINREQUEST: u8 = 0x01;
 pub const OP_SEARCHREQUEST: u8 = 0x16;
 pub const OP_SEARCHRESULT: u8 = 0x33;
@@ -454,7 +457,7 @@ pub fn parse_search_result_payload(payload: &[u8]) -> Result<SearchResults, Stri
 pub fn read_frame<R: Read>(r: &mut R) -> io::Result<ServerFrame> {
     let mut header = [0u8; 6];
     r.read_exact(&mut header)?;
-    if header[0] != PROT_EDONKEY {
+    if header[0] != PROT_EDONKEY && header[0] != PROT_ZLIB {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("非法 eD2k server 协议字节 0x{:02x}", header[0]),
@@ -468,8 +471,17 @@ pub fn read_frame<R: Read>(r: &mut R) -> io::Result<ServerFrame> {
         ));
     }
     let opcode = header[5];
-    let mut payload = vec![0u8; wire_len - 1];
-    r.read_exact(&mut payload)?;
+    let mut wire_payload = vec![0u8; wire_len - 1];
+    r.read_exact(&mut wire_payload)?;
+    let payload = if header[0] == PROT_ZLIB {
+        // eMule `Packet::PackPacket` 只压缩 pBuffer，opcode 留在 6 B 帧头里；
+        // `UnPackPacket` 解压后再把 prot 当作 OP_EMULEPROT 处理。
+        inflate_zlib(&wire_payload, MAX_FRAME).map_err(|e| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("zlib server 帧解压失败: {e}"))
+        })?
+    } else {
+        wire_payload
+    };
     Ok(ServerFrame { protocol: header[0], opcode, payload })
 }
 
@@ -720,5 +732,20 @@ mod tests {
         assert_eq!(out.search_frames, 1);
         assert_eq!(out.files.len(), 1);
         assert_eq!(out.files[0].name(), Some("needle.bin"));
+    }
+
+    #[test]
+    fn reads_zlib_packed_server_frame() {
+        // eMule `Packet::PackPacket`：0xD4 帧头保留 opcode，只压缩 payload。
+        let z = include_bytes!("../tests/fixtures/inflate-dynamic.z");
+        let mut wire = vec![PROT_ZLIB];
+        wire.extend_from_slice(&((z.len() + 1) as u32).to_le_bytes());
+        wire.push(OP_SEARCHRESULT);
+        wire.extend_from_slice(z);
+        let got = read_frame(&mut wire.as_slice()).unwrap();
+        assert_eq!(got.protocol, PROT_ZLIB);
+        assert_eq!(got.opcode, OP_SEARCHRESULT);
+        let want: Vec<u8> = (0..4096).map(|i| ((i * 37 + 11) % 256) as u8).collect();
+        assert_eq!(got.payload, want);
     }
 }

@@ -2,15 +2,15 @@
 doc_id: DOC-14
 title: 开发计划与里程碑（ROADMAP）
 category: 计划
-version: 2.19
+version: 2.20
 status: 持续维护
 owner: 项目组
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 开发计划与里程碑（ROADMAP）
 
-> 编号 DOC-14 · 版本 2.19 · 状态 **持续维护** · 责任人 项目组 · 更新 2026-12-01
+> 编号 DOC-14 · 版本 2.20 · 状态 **持续维护** · 责任人 项目组 · 更新 2026-12-03
 > 本文只管「什么时候做、做完怎么验收」。需求见 [SRS](../01-product/SRS.md)，风险见 [RISK](../05-quality/RISK.md)。
 
 ## 1. WBS 任务树
@@ -863,6 +863,8 @@ ColdRevive
 
 ### 2026-12-01 状态更新（v2.4.201～v2.4.202）：eD2k 扩展能力补齐，公网仍 BLOCKED
 
+> 以下 BLOCKED 为 2026-12-01 时点；2026-12-03 的真机报文闭环见下一段。
+
 - **已实现**：裸 `ed2k://` 下载与 KAD 源字典生产接线；按 eMule 0.60d 源码 pin 的
   AICH `0x9B/0x9C`、SX2 v4 `0x83/0x84`、本地 credit 账本/队列排序与 LoginServer
   `0x01/0x40/0x16/0x33`。入口见 [API §2](../04-protocol/API.md)，线格式见
@@ -874,6 +876,18 @@ ColdRevive
   **BLOCKED**（210/209 对 4 台公网 server 超时或拒绝；209 eMule 无可用上传文件）；
   R-02 与原六个门禁字段不变。**不写「公网 eD2k 普遍可用」，不报成功率/可达率**，
   不做 TCP 混淆、secure identification/RSA 或 server 文件源发现。
+
+### 2026-12-03 状态更新（v2.4.203）：真机报文闭环，仍非门禁判定
+
+- **已闭环的观测**：真实 public server `0x40` IDCHANGE + `0xD4` zlib `0x33` 搜索结果
+  （300 条）；真 eMule 0.60d 的 `0x9C` AICH（单 Part 13 叶、120 MB 跨 Part 53 叶逐块
+  SHA-1 通过）与 `0x84` SX2 v4（活动上传关系下 1 条源候选）；同一 120 MB 下载完成且
+  SHA-256 与源文件一致。见 [TEST §2.20](../05-quality/TEST.md)。
+- **实现修正**：`0xD4` server 帧解压、AICH 多分块三态校验、`sources` SX2 能力位与
+  `--file-id` 只读诊断；209 `addresses.dat` 补 serverlist URL 以消除启动模态框。
+- **仍未关闭**：公网 eD2k 普遍可用、KAD 源发布/搜索真机闭环、真 eMule credit 互认、
+  secure identification/RSA 与 server 文件源发现；R-02 与原六个门禁字段不变。
+  **不判 pass、不报成功率/可达率**。
 
 ## 相关文档
 

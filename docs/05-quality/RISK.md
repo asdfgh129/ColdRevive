@@ -2,10 +2,10 @@
 doc_id: DOC-13
 title: 风险登记册（RISK）
 category: 质量
-version: 2.5
+version: 2.6
 status: 持续维护
 owner: 架构组 / 项目组
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 风险登记册（RISK）
@@ -31,7 +31,7 @@ updated: 2026-12-01
 | R-12 | 上游库维护状态 / API 变更 | 中 | 中 | 🟡 | 抽象 `Engine` Trait、锁定版本、保留 FFI 退路；**V-04 已确认 `ed2k-rs` / `ed2k` 均为停更的 hash-only crate、无可复用传输栈，故 eD2k 侧改为仓内可审计自实现，不新增上游依赖**（[REFERENCES §3.1](../08-reference/REFERENCES.md)） | 关键 crate 停更 |
 | R-13 | 关键词精确匹配导致召回率低 | 高 | 中 | 🟡 | 分词多 Key + 归一化 + 模糊重排 + 别名 | 搜索命中率 < 70% |
 | R-14 | 用户隐私误发布（共享目录外文件） | 低 | 高 | 🟠 | 共享目录白名单强制（**唯一边界；目录内全部文件默认公开**，[ADR-011 D1](../02-architecture/adr/ADR-011-ed2k-interop.md)）、唤醒统一 `NOT_FOUND`、日志脱敏 | 出现越界发布即阻断发布 |
-| R-15 | eD2k 缺少与 eMule 互认的积分 / 排队信用，冷启动期下载排队靠后 | 高 | 中 | 🟡 | 最小上传队列**已于 2026-11-11 在 `ed2k-mini` 落地**（单槽 FIFO + `OP_QUEUERANKING`）；**2026-12-01 v2.4.202 已补本地 credit 账本与队列排序**（按 eMule 0.60d `GetScoreRatio`，单测/生产回环通过），但**不做 secure identification/RSA、不冒充 eMule 已验证积分**，真实公网 server/peer 与真 eMule credit 交换仍 **BLOCKED**；M1 仍须用**真有共享文件的旧客户端**实测排队代价（[ADR-011](../02-architecture/adr/ADR-011-ed2k-interop.md)、[PLAN §23.6](../../tests/spikes/s2/PLAN.md)） | M1 实测下载成功率显著低于原生 eMule |
+| R-15 | eD2k 缺少与 eMule 互认的积分 / 排队信用，冷启动期下载排队靠后 | 高 | 中 | 🟡 | 最小上传队列**已于 2026-11-11 在 `ed2k-mini` 落地**（单槽 FIFO + `OP_QUEUERANKING`）；**2026-12-01 v2.4.202 已补本地 credit 账本与队列排序**（按 eMule 0.60d `GetScoreRatio`，单测/生产回环通过）；**2026-12-03 真实 public server 的 `0x40/0x33` 与真 eMule 0.60d 的 `0x9C`/`0x84` 已取得真机观测（[TEST §2.20](TEST.md)），但仍不做 secure identification/RSA、不冒充 eMule 已验证积分，真 eMule credit 互认未验证，公网 eD2k 普遍可用仍无证据**；M1 仍须用**真有共享文件的旧客户端**实测排队代价（[ADR-011](../02-architecture/adr/ADR-011-ed2k-interop.md)、[PLAN §23.6](../../tests/spikes/s2/PLAN.md)） | M1 实测下载成功率显著低于原生 eMule |
 | R-16 | 端侧拥塞控制在慢链路上出现分账偏移（AIMD 丢包不对称） | 中 | 中 | 🟡 | 预注册判据已量测：8 Mbit/s + 50 ms 形状下 `cc_on` / `cc_paced` 各 9/10 达标，失败轮 0.430/0.570、0.433/0.567，`r(丢包差,份额偏移) = -0.706`，中继 shaping/dropped/limited 全 0、`cc_off` 落 0.499–0.502 ⇒ 非限流、非量具偏心。**2026-11-25 所有者签书面例外 EX-1**（[DOC-33](../06-plan/G2-FAIRNESS-EXCEPTION-2026-11-25.md)）：接受该结果、本版不调 β/不改阈值/不重采，下一版须以新判据重测。**例外不是达标记号**，也不覆盖 NFR 达标 | 出现用户可感知的长期偏斜，或该现象在跨物理主机复现 |
 
 ## 2. 与 M0 Spike 的映射

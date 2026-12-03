@@ -140,23 +140,34 @@ impl Node {
         self.right.as_ref().ok_or("AICH tree missing right child")?.collect_leaves(out)
     }
 
-    /// 自底向上校验/重算。缺少的内部 hash 用孩子算出；已有 hash 必须一致。
-    fn verify_or_compute(&self) -> Result<AichHash, String> {
-        if self.left.is_none() && self.right.is_none() {
-            return self.hash.ok_or_else(|| format!("AICH leaf {} missing", self.id));
-        }
-        let l = self.left.as_ref().ok_or("AICH tree missing left child")?.verify_or_compute()?;
-        let r = self.right.as_ref().ok_or("AICH tree missing right child")?.verify_or_compute()?;
-        let mut all = Vec::with_capacity(2 * HASH_SIZE);
-        all.extend_from_slice(&l);
-        all.extend_from_slice(&r);
-        let computed = sha1(&all);
+    /// 按 eMule `ReCalculateHash` 的三态语义重算：返回 `None` 表示该子树没有可用 hash。
+    /// 恢复数据只包含「根到目标 part 的路径兄弟 + 目标 part 的最低层叶子」，
+    /// 因此不能对已有 hash 的兄弟子树继续索取叶子。
+    fn recalculate(&self) -> Result<Option<AichHash>, String> {
+        let (left, right) = match (&self.left, &self.right) {
+            (Some(l), Some(r)) => (l, r),
+            _ => return Ok(self.hash),
+        };
+        let l = left.recalculate()?;
+        let r = right.recalculate()?;
         if let Some(have) = self.hash {
-            if have != computed {
-                return Err(format!("AICH hash mismatch at identifier {:#x}", self.id));
+            if let (Some(lh), Some(rh)) = (l, r) {
+                let mut all = Vec::with_capacity(2 * HASH_SIZE);
+                all.extend_from_slice(&lh);
+                all.extend_from_slice(&rh);
+                if sha1(&all) != have {
+                    return Err(format!("AICH hash mismatch at identifier {:#x}", self.id));
+                }
             }
+            return Ok(Some(have));
         }
-        Ok(computed)
+        if let (Some(lh), Some(rh)) = (l, r) {
+            let mut all = Vec::with_capacity(2 * HASH_SIZE);
+            all.extend_from_slice(&lh);
+            all.extend_from_slice(&rh);
+            return Ok(Some(sha1(&all)));
+        }
+        Ok(None)
     }
 }
 
@@ -252,13 +263,22 @@ impl AichHashSet {
         recovery: &[u8],
         expected_master: &AichHash,
     ) -> Result<AichVerification, String> {
-        let size = self.part_size(part)? as usize;
+        let size_u64 = self.part_size(part)?;
+        let size = size_u64 as usize;
         if part_data.len() != size {
             return Err(format!("AICH part data len {} != {size}", part_data.len()));
         }
         let pairs = parse_recovery_pairs(recovery)?;
         if pairs.is_empty() {
             return Err("AICH recovery data has no hashes".into());
+        }
+        let start = u64::from(part) * PART_SIZE;
+        let (_, depth) = self.root.find_range(start, size_u64)
+            .ok_or_else(|| format!("AICH node for part {part} not found"))?;
+        let expected = depth as usize
+            + (size_u64 / EMBLOCK_SIZE + u64::from(size_u64 % EMBLOCK_SIZE != 0)) as usize;
+        if pairs.len() != expected {
+            return Err(format!("AICH recovery count {} != expected {expected}", pairs.len()));
         }
         if pairs.iter().any(|(id, _)| *id == 1) {
             return Err("AICH recovery data tried to overwrite master hash".into());
@@ -276,12 +296,12 @@ impl AichHashSet {
                 node.hash = Some(hash);
             }
         }
-        let computed_master = set.root.verify_or_compute()?;
+        let computed_master = set.root.recalculate()?
+            .ok_or_else(|| "AICH recovery data does not reproduce master hash".to_string())?;
         if computed_master != *expected_master {
             return Err("AICH recovery data does not reproduce master hash".into());
         }
-        let start = u64::from(part) * PART_SIZE;
-        let (part_node, _) = set.root.find_range(start, size as u64)
+        let (part_node, _) = set.root.find_range(start, size_u64)
             .ok_or_else(|| format!("AICH node for part {part} not found"))?;
         let mut leaves = Vec::new();
         part_node.collect_leaves(&mut leaves)?;
@@ -441,6 +461,28 @@ mod tests {
         let verified = set.verify_part_recovery(0, &data, &recovery, &set.master_hash().unwrap()).unwrap();
         assert_eq!(verified.part, 0);
         assert_eq!(verified.leaves_verified, 3);
+    }
+
+    #[test]
+    fn aich_recovery_roundtrip_multipart_partial_tree() {
+        // 跨 PARTSIZE 后，恢复数据只含路径兄弟与目标 part 叶子；
+        // 校验器不得向兄弟子树索取未发送的叶子。
+        let data: Vec<u8> = (0..(PART_SIZE as usize + EMBLOCK_SIZE as usize + 7))
+            .map(|i| ((i * 37 + 11) % 251) as u8)
+            .collect();
+        let set = AichHashSet::new(&data).unwrap();
+        let master = set.master_hash().unwrap();
+        assert_eq!(set.part_count(), 2);
+        for part in 0..set.part_count() {
+            let recovery = set.part_recovery_data(part).unwrap();
+            let start = part as usize * PART_SIZE as usize;
+            let size = (data.len() - start).min(PART_SIZE as usize);
+            let verified = AichHashSet::from_size(data.len() as u64)
+                .verify_part_recovery(part, &data[start..start + size], &recovery, &master)
+                .unwrap();
+            assert_eq!(verified.part, part);
+            assert!(verified.leaves_verified > 0);
+        }
     }
 
     #[test]
