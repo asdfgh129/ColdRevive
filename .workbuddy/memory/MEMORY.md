@@ -79,7 +79,8 @@
   P1-01 `shared-browse` 已接 CLI 并取得真实 server 0x42/0x44 与真 eMule 0x4B/0x5F/0x60/0x61
   观测（209 的 SeeShare 临时改 0 后已按备份恢复并复测）；其余 20 个模块仍未接 socket，
   这两条链路也不判 pass，候选/列表未验证可达。
-- 回归历史 859/0/3（2026-12-03 v2.4.205，含新增 227 个源码 pin 单测与 3 项 CLI 接线测试；早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
+- 2026-12-03 20:50 WebUI：`cr-api::webui` 已扩为八页（搜索/传输/共享/KAD/服务器/连接端口/目录/限速设置，无消息/IRC），数据走 `coldrevived::ui_api` 的 `coldrevive.ui*` 只读 JSON-RPC；`uiAction` 是唯一写方法且纳入 mutating 鉴权。`uiServerSearch` 复用真 server 登录/搜索，公网 server 必须显式 allow_public。页面完成 ≠ eMule 功能完备，DOC-49 §0.2 已逐页列出 P0-06/P2-02 等未闭合项；WebUI 冒烟不判 pass。
+- 回归历史 865/0/0（2026-12-03 v2.4.206，WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
   `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
   隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。

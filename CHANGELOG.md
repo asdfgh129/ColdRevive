@@ -1,3 +1,25 @@
+## [2.4.206] - 2026-12-03 — eMule 风格 WebUI 八页接线与真实状态冒烟
+
+> 页面完成 ≠ 协议完成：本版只把已存在的真实状态接进界面并做浏览器冒烟；
+> 缺口清单 P0/P1/P2 的未闭合项与 G4 / R-02 / 六字段门禁均不变，不判 pass。
+
+- `cr-api::webui` 从「节点/任务」单页扩为八页：搜索、传输、共享文件、KAD、
+  服务器、连接/端口、目录、限速/设置；明确不含消息与 IRC。仍是编译期内嵌资产、
+  WebSocket 推送驱动、无定时轮询（ADR-003/008）。
+- `coldrevived` 新增 `ui_api.rs` 与 `coldrevive.ui*` 只读 JSON-RPC：
+  `uiConfig` / `uiServers` / `uiShared` / `uiKad` / `uiDirs` / `uiLimits` /
+  `uiConnection` / `uiLocalSearch` / `uiServerSearch`。公网 server 搜索必须显式
+  `allow_public=true`，超时硬上限 30 s；凭据（rpc_secret / salt / PSK）只报是否配置。
+- 唯一写方法 `coldrevive.uiAction` 纳入 `MUTATING_METHODS`，内部再做动作白名单
+  （index / publish / ed2k-link|serve|download|status|list|links / dht-gate）。
+  实测无 token 与错 token 均被拒，正确 token 放行。
+- 真实冒烟：浏览器逐页验证八页均可读真实状态；`uiServerSearch` 对
+  `85.121.5.137:4232` 取得 300 条真实结果并归档；证据
+  `tests/e2e/w25-daemon/reports/webui-smoke-20261203.json`。页面标注 P0-06 / P2-02
+  等未接线缺口，未造占位数据。
+- 文档：`API.md` v2.4 补 UI 接口；`ED2K-EMULE-GAP-CHECKLIST` v1.1 新增 §0.2
+  「WebUI 页面覆盖核对」，逐页给出未闭合缺口编号。
+
 ## [2.4.205] - 2026-12-03 — P0-01/P1-01 接入 CLI 并完成真机对拍
 
 > 源码 pin 模块第一次进入生产 CLI，不是功能判 pass：只记录真实 server / 真 eMule

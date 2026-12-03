@@ -30,6 +30,7 @@ mod ratelimit;
 mod relay_sub;
 mod sched;
 mod sysres;
+mod ui_api;
 mod watch;
 
 use cr_core::{Config, Json};
@@ -112,6 +113,12 @@ pub type SharedEngine = Arc<Mutex<Option<RqbitEngine>>>;
 
 pub struct NodeState {
     pub cfg: Config,
+    /// 启动时的 `--config` 路径；只给 Web UI 显示，不据此写盘。
+    pub config_path: String,
+    /// Web UI 最近一次真实 server 登录观测；未做过搜索时为 None。
+    pub ui_last_login: Option<Json>,
+    /// Web UI 展示用的 P1 有效配置（secret/salt 只在 ui_api 里转成布尔）。
+    pub ui_p1: p1_config::P1Config,
     pub index: ShadowIndex,
     /// FR-09：控制面按来源 IP 的令牌桶（`api.rate_per_sec` 缺省 = None = 关闭）。
     pub api_limiter: Option<std::sync::Arc<std::sync::Mutex<ratelimit::IpLimiter>>>,
@@ -274,6 +281,9 @@ fn main() {
         api_limiter: cfg.api_rate_per_sec.map(|r| std::sync::Arc::new(std::sync::Mutex::new(
             ratelimit::IpLimiter::new(r, cfg.api_rate_burst)))),
         cfg: cfg.clone(),
+        config_path: cfg_path.clone(),
+        ui_last_login: None,
+        ui_p1: p1.clone(),
         nonces: HashSet::new(),
         remote_keys: HashMap::new(),
         last_ack: None,
@@ -1645,6 +1655,16 @@ fn rpc_control_tasks(
     Ok(gids)
 }
 
+/// Web UI 方法沿用 aria2 的 `token:` 首位参数习惯；只读方法不验 token，但也不能
+/// 把 token 字符串误读成查询参数。只对 UI 方法做这一层剥离，不改 aria2 兼容路径。
+fn ui_params(params: &[Json]) -> &[Json] {
+    if params.first().and_then(Json::as_str).is_some_and(|s| s.starts_with("token:")) {
+        &params[1..]
+    } else {
+        params
+    }
+}
+
 /// `addUri` 收到可解析的 `.torrent` 时会把任务**真的**交给 `cr-engine`（librqbit）下载；
 /// 引擎创建失败、任务接入失败都如实写进 `coldrevive.note` / `coldrevive.error`，任务状态回到
 /// `waiting`（不假装在传）。`tellStatus` / `tellActive` / `tellWaiting` / `tellStopped` 每次都会
@@ -1847,6 +1867,64 @@ fn handle_jsonrpc(state: &Arc<Mutex<NodeState>>, body: &[u8]) -> Json {
                 ed2k_tasks::status_cmd(&tasks, &[gid])
             };
             ok(&id, out)
+        }
+        // ---- Web UI 数据面（ADR-003/008）：只读观测 + 一个白名单动作入口 ----
+        // 所有 ui* 方法都跳过 aria2 风格的首位 token 参数，保持与现有 UI 的
+        // `withToken()` 调用习惯一致；写动作仍由 cr_api::rpc::authorize 统一把关。
+        "coldrevive.uiConfig" => {
+            let (cfg, p1, path) = {
+                let st = state.lock().unwrap();
+                (st.cfg.clone(), st.ui_p1.clone(), st.config_path.clone())
+            };
+            ok(&id, ui_api::config_json(&cfg, &p1, &path))
+        }
+        "coldrevive.uiServers" => {
+            let p = ui_params(params);
+            let workdir = { state.lock().unwrap().cfg.workdir.clone() };
+            ok(&id, ui_api::servers_json(&workdir,
+                p.first().and_then(Json::as_str)))
+        }
+        // 这两条会复用 commands::*（内部自行取锁），不能在持锁时调用。
+        "coldrevive.uiShared" => ok(&id, ui_api::shared_json(state)),
+        "coldrevive.uiKad" => ok(&id, ui_api::kad_json(state)),
+        "coldrevive.uiDirs" | "coldrevive.uiLimits" | "coldrevive.uiConnection" => {
+            let st = state.lock().unwrap();
+            let out = match method {
+                "coldrevive.uiDirs" => ui_api::dirs_json(&st.cfg, &st),
+                "coldrevive.uiLimits" => ui_api::limits_json(&st.cfg, &st.ui_p1, &st),
+                _ => ui_api::connection_json(&st.cfg, &st.ui_p1, &st),
+            };
+            ok(&id, out)
+        }
+        "coldrevive.uiLocalSearch" => {
+            let p = ui_params(params);
+            let st = state.lock().unwrap();
+            ok(&id, ui_api::local_search_json(&st,
+                p.first().and_then(Json::as_str).unwrap_or("")))
+        }
+        "coldrevive.uiServerSearch" => {
+            let p = ui_params(params);
+            let str_at = |i: usize| p.get(i).and_then(Json::as_str).unwrap_or("");
+            let num_at = |i: usize, d: u64| p.get(i).and_then(Json::as_i64)
+                .map(|v| v as u64).unwrap_or(d);
+            let host = str_at(0);
+            let term = str_at(1);
+            let port = num_at(2, 4662).min(u16::MAX as u64) as u16;
+            let timeout = num_at(3, 12_000);
+            let allow_public = p.get(4).and_then(Json::as_bool).unwrap_or(false);
+            let out = ui_api::server_search_json(host, term, port, timeout, allow_public);
+            if let Some(login) = out.get("login").cloned() {
+                if out.get("connected").and_then(Json::as_bool) == Some(true) {
+                    state.lock().unwrap().ui_last_login = Some(login);
+                }
+            }
+            ok(&id, out)
+        }
+        "coldrevive.uiAction" => {
+            let p = ui_params(params);
+            let action = p.first().and_then(Json::as_str).unwrap_or("");
+            let args = p.get(1).and_then(Json::as_arr).unwrap_or(&[]);
+            ok(&id, ui_api::action_json(state, action, args))
         }
         "aria2.pause" | "aria2.forcePause" | "aria2.pauseAll" => {
             let gid = if method == "aria2.pauseAll" { None } else { rpc_gid_param(params) };
@@ -2422,6 +2500,9 @@ mod rpc_tests {
         };
         let st = NodeState {
             cfg: cfg.clone(),
+            config_path: String::new(),
+            ui_last_login: None,
+        ui_p1: p1_config::P1Config::default(),
             index: ShadowIndex::open(&dir.join("state.json")),
             api_limiter: None,
             nonces: HashSet::new(),
@@ -2640,6 +2721,9 @@ mod p1_http_tests {
         let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let st = NodeState {
             cfg: cfg.clone(),
+            config_path: String::new(),
+            ui_last_login: None,
+        ui_p1: p1_config::P1Config::default(),
             index: ShadowIndex::open(&dir.join("state.json")),
             api_limiter: None,
             nonces: HashSet::new(), remote_keys: HashMap::new(), last_ack: None,

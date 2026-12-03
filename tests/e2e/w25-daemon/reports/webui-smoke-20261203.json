@@ -1,0 +1,129 @@
+{
+  "schema": "coldrevive.webui-smoke/v1",
+  "date": "2026-12-03",
+  "command": "coldrevived --config .run/ui-smoke/config.json --node-id B; browser open http://127.0.0.1:18800/; JSON-RPC coldrevive.ui*",
+  "health_node": "B",
+  "web_ui_enabled": true,
+  "websocket_enabled": true,
+  "assets": {
+    "index_sha256": "9b7f00662cd0d9652041c5f0113fa2a8cd56fe38cb0209b01b703e8f93b0d642",
+    "app_js_sha256": "f609ad797d92c223a181dfd6b56e087c013a3c653649553af48b6891c9208fdb",
+    "css_sha256": "bf3d00a9c4587b304c3e37e0e37defaac712d34787b41ce071888211c7b86cbd",
+    "page_count": 8
+  },
+  "view_shapes": {
+    "config": [
+      "api",
+      "beta_telemetry",
+      "bind",
+      "change_policy",
+      "config_path",
+      "dht",
+      "engine",
+      "indexer_watch_secs",
+      "kad",
+      "limits",
+      "namespace",
+      "nat",
+      "node",
+      "nodes",
+      "qos",
+      "role",
+      "schema",
+      "view"
+    ],
+    "servers": [
+      "available",
+      "count",
+      "entries",
+      "error",
+      "note",
+      "path",
+      "schema",
+      "view"
+    ],
+    "shared": [
+      "ed2k_tasks",
+      "entries",
+      "entry_count",
+      "index_open_status",
+      "kad_published_count",
+      "note",
+      "schema",
+      "view"
+    ],
+    "kad": [
+      "dht",
+      "health",
+      "keys",
+      "note",
+      "republish",
+      "schema",
+      "view"
+    ],
+    "dirs": [
+      "dirs",
+      "note",
+      "schema",
+      "view"
+    ],
+    "limits": [
+      "configured",
+      "note",
+      "observed",
+      "schema",
+      "view"
+    ],
+    "connection": [
+      "bind",
+      "bt_port",
+      "http_port",
+      "last_login",
+      "nat",
+      "note",
+      "schema",
+      "view",
+      "wake_udp_port"
+    ]
+  },
+  "server_search": {
+    "host": "85.121.5.137:4232",
+    "connected": true,
+    "public_server_contacted": true,
+    "result_count": 300,
+    "more": false,
+    "login": {
+      "host": "85.121.5.137:4232",
+      "client_id": 1520678,
+      "high_id": false,
+      "server_flags": 1234397,
+      "client_ip": "112.5.60.4"
+    },
+    "evidence_valid_for_pass": false,
+    "raw_file": "tests/e2e/w25-daemon/reports/webui-smoke-server-search.json",
+    "sha256": "2ba6f2817fa1e1c290a522a7543d44ab1ab991f311dac9dfd546d5f2aaa9e195"
+  },
+  "browser_check": {
+    "browser": "Microsoft Edge extension",
+    "pages_verified": [
+      "search",
+      "transfers",
+      "shared",
+      "kad",
+      "servers",
+      "connection",
+      "dirs",
+      "limits"
+    ],
+    "ws_status": "已连接",
+    "no_console_error_banner": true
+  },
+  "auth_check": {
+    "mutating_method": "coldrevive.uiAction",
+    "without_token": "rejected -32000",
+    "bad_token": "rejected -32000",
+    "correct_token": "accepted"
+  },
+  "note": "仅证明 WebUI 页面能读到真实状态与真实 server 应答；不判 pass、不报成功率、不外推公网可用。",
+  "evidence_valid_for_pass": false
+}

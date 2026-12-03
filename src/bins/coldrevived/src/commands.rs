@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-type Shared = Arc<Mutex<NodeState>>;
+pub(crate) type Shared = Arc<Mutex<NodeState>>;
 
 fn args_of<'a>(req: &'a Json) -> Vec<String> {
     req.get("args").and_then(Json::as_arr).unwrap_or(&[])
@@ -34,7 +34,7 @@ fn arg(args: &[String], i: usize) -> String { args.get(i).cloned().unwrap_or_def
 /// 只碰闸门，不碰 DHT 本身：`announce-off` 之后进程仍在跑、路由表还在，
 /// 只是公共 `announce_peer` 一律被拒并留痕。**没有任何命令能让闸门在配置
 /// 未开启时放行**——授权是配置文件里的 `dht.announce_public`，不是运行时开关。
-fn dht_gate_cmd(state: &Shared, args: &[String]) -> Json {
+pub(crate) fn dht_gate_cmd(state: &Shared, args: &[String]) -> Json {
     let sub = arg(args, 0);
     let Some(gate) = dht_daemon::public_gate() else {
         // DHT 没启用就是「没有闸门」，不能返回一个看起来正常的空快照。
@@ -250,7 +250,7 @@ pub fn dispatch(state: &Shared, req: &Json) -> Json {
 // inspect / find / wake
 // ---------------------------------------------------------------------------
 
-fn inspect(state: &Shared, cfg: &Config, sub: &str, hash: &str) -> Json {
+pub(crate) fn inspect(state: &Shared, cfg: &Config, sub: &str, hash: &str) -> Json {
     let st = state.lock().unwrap();
     let entry = st.index.get(hash).cloned()
         .or_else(|| st.index.entries.values().next().cloned());
@@ -676,7 +676,7 @@ fn seed_tasks_detail(state: &Shared) -> Json {
 /// `coldrevive-ed2k search --public --rate-limit-pps 0.2`，结果只认真实 UDP 观测。
 ///
 /// 参数：可选 file_hash；缺省时输出全部索引条目。
-fn ed2k_links(state: &Shared, file_hash: &str) -> Json {
+pub(crate) fn ed2k_links(state: &Shared, file_hash: &str) -> Json {
     let mut st = state.lock().unwrap();
     let entries: Vec<FileEntry> = if file_hash.is_empty() {
         st.index.entries.values().cloned().collect()

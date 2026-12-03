@@ -36,6 +36,8 @@ pub const MUTATING_METHODS: &[&str] = &[
     "pause", "pauseAll", "forcePause", "forcePauseAll", "resume", "resumeAll",
     "removeDownloadResult", "retryDownload", "purgeDownloadResult",
     "changeOption", "changeGlobalOption", "changeBtOption", "shutdown",
+    // Web UI 的唯一写动作入口：内部再做动作白名单，避免新增方法绕过鉴权。
+    "coldrevive.uiAction",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +173,9 @@ mod tests {
         assert!(!is_mutating_method("aria2.tellStatus"));
         assert!(!is_mutating_method("aria2.getGlobalStat"));
         assert!(!is_mutating_method("system.listMethods"));
+        assert!(is_mutating_method("coldrevive.uiAction"));
+        assert!(!is_mutating_method("coldrevive.uiServerSearch"));
+        assert!(!is_mutating_method("coldrevive.uiConfig"));
     }
 
     #[test]

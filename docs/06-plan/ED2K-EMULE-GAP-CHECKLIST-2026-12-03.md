@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.0
+version: 1.1
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -38,6 +38,28 @@ updated: 2026-12-03
 | P1-01 | `coldrevive-ed2k shared-browse --host 192.168.1.209:31969 [--dirs \| --dir <伪目录>]` | 真 eMule 0.60d 0x4C 握手；0x4A→0x4B（2 条真实文件）、0x5D→0x5F（2 个目录）、0x5E→0x60（真实 client_id/port）、0x61 denied；fileID 与既有 AICH/SX2 证据一致 | `tests/e2e/w25-daemon/reports/ed2k-shared-browse-real-emule-20261203.json` |
 
 > 209 的 `SeeShare` 为验证非空解码临时从 2（vsfaNobody）改为 0（vsfaEverybody），测试后已按备份原字节恢复并复测为空；两份配置 sha256 与恢复核验记在上表证据中。
+
+### 0.2 WebUI 页面覆盖核对（2026-12-03）
+
+> 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
+> 明确不做消息与 IRC。页面实现位于 `src/crates/cr-api/src/webui.rs`，数据接口位于
+> `src/bins/coldrevived/src/ui_api.rs`。证据 `tests/e2e/w25-daemon/reports/webui-smoke-20261203.json`。
+> **这里的「已展示」只表示界面读到真实状态，不表示对应协议功能或 1:1 复刻完成。**
+
+| 页面 | 真实数据来源 | 页面状态 | 仍未闭合（对应缺口） |
+|---|---|---|---|
+| 搜索 | `coldrevive.uiServerSearch`（真 server `0x01/0x40/0x16/0x33`）+ `uiLocalSearch`（本机 ShadowIndex） | 已展示真实结果；公网 server 需显式勾选；冒烟取到 300 条 | KAD 关键词表达式树/notes（P1-05）、UDP 搜索（P0-09）、候选可达性 |
+| 传输 | `aria2.tellActive/Waiting/Stopped`、`getGlobalStat` + `coldrevive.ed2kStatus` | 已展示真实任务与速度；BT 增删暂停可用；eD2k 任务可登记 | eD2k 下载进度不是 BT 引擎进度；A4AF/source swap（P1-02）、I64（P0-08） |
+| 共享文件 | `uiShared`（索引条目 + eD2k 供片任务）；动作 `index/publish/ed2k-serve` | 已展示真实条目；加入索引/发布 key/供片可用 | 后台扫描、hash 库持久化、OP_OFFERFILES 主动发布（P0-06）；双向共享浏览（P1-01） |
+| KAD | `uiKad`（`kad_health` + `inspect kad` + DHT + 周期重发布） | 已展示真实计数与 key | 源发布/搜索 ACK 闭环（P0-02）、keyword 表达式树与 notes（P1-05） |
+| 服务器 | `uiServers` 解析 `<workdir>/server.met`（或指定路径） | 已真实解析；无文件/解析失败时显式报错，不造列表 | 未维护运行时连接列表；server.met 自动更新、dynIP、UDP 全局搜索（P0-09） |
+| eMule 连接 / 端口 | `uiConnection`（有效端口/NAT 配置 + 最近一次真实 0x40 登录观测） | 已展示配置值与登录 High/LowID；未搜索时明确为空 | 端口≠可达证明；TCP 混淆（P0-05）、低 ID callback（P0-03）、secure identification（P0-04） |
+| 目录 | `uiDirs`（workdir / engine_dir / samples / 已索引文件父目录，逐个真实 stat） | 已展示存在性与类型 | 后台目录扫描与 watch 接入（P0-06）；路径存在≠已发布 |
+| 限速 / 设置 | `uiConfig` + `uiLimits`（配置阈值 + 真实差分采样）+ `dht-gate` 运行时开关 | 已展示；凭据只显示「是否配置」；DHT 闸门可真实开关 | eMule kB/s token/credit 限速（P2-02）；proxy（P2-03）、UPnP（P2-04）未接 daemon；其余设置需改配置并重启 |
+
+**结论：八类页面已完成，但 eMule 功能实现并不完备。** 页面层完成度与协议/运行时完成度是两件事：
+表中 8 个「未闭合」列里的缺口仍按 P0/P1/P2 表判定；不得把「WebUI 有页面」写成「功能已 1:1 复刻」。
+WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变。
 
 | ID | 模块 | 新增单测 | 源码比对结论 | 未闭合边界 |
 |---|---|---:|---|---|

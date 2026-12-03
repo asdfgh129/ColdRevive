@@ -2,7 +2,7 @@
 doc_id: DOC-10
 title: 接口规范（API）
 category: 协议
-version: 2.3
+version: 2.4
 status: 待评审
 owner: 内核组 / 前端组
 updated: 2026-12-03
@@ -10,7 +10,7 @@ updated: 2026-12-03
 
 # 接口规范（API）
 
-> 编号 DOC-10 · 版本 2.2 · 状态 待评审 · 责任人 内核组 / 前端组 · 更新 2026-12-01
+> 编号 DOC-10 · 版本 2.4 · 状态 待评审 · 责任人 内核组 / 前端组 · 更新 2026-12-03
 > 单端口设计见 [ARCH §3.1](../02-architecture/ARCH.md)；私有唤醒报文见 [PROTO](PROTO.md)。
 
 ## 1. HTTP 路径总表
@@ -69,6 +69,15 @@ updated: 2026-12-03
 > `CT_EMULE_MISCOPTIONS2` bit 10 以宣告 SX2 能力。`server-search` 已能解 `0xD4`
 > zlib 压缩 `0x33` 帧。真实 public server 登录/搜索与真 eMule `0x9C`/`0x84` 已取得
 > 报文闭环，但**不判 pass、不报成功率/可达率、不外推公网普遍可用**。
+>
+> **v2.4 补充（2026-12-03）**：新增 Web UI 专用 JSON-RPC 只读方法
+> `coldrevive.uiConfig` / `uiServers` / `uiShared` / `uiKad` / `uiDirs` / `uiLimits` /
+> `uiConnection` / `uiLocalSearch` / `uiServerSearch`；`uiServerSearch` 复用
+> `cr_ed2k::server::login_and_search`，公网 server 必须显式 `allow_public=true`，
+> 超时上限 30 s。唯一写方法 `coldrevive.uiAction` 已纳入 `MUTATING_METHODS`，
+> 内部再做动作白名单（index / publish / ed2k-link|serve|download|status|list|links /
+> dht-gate）。内嵌页面见 `cr_api::webui`，仍遵守 ADR-003/008：编译期资产、WS 推送、
+> 无定时轮询、无消息/IRC。`/api/v1/search|shared|config` 仍未接线，上述 UI 走 JSON-RPC。
 
 ## 3. WebSocket 状态推送
 

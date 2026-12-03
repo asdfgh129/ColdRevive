@@ -33,3 +33,8 @@ tests/e2e/w25-daemon/reports/get-sources-real-*.json -text
 tests/e2e/w25-daemon/reports/server-search-for-sources.json -text
 tests/e2e/w25-daemon/reports/preferences.ini.cr-browse-* -text
 tests/e2e/w25-daemon/reports/regression-full-20261203-v205.log -text
+
+# 2026-12-03 Web UI smoke evidence; sha256 recorded in webui-smoke-20261203.json.
+tests/e2e/w25-daemon/reports/webui-smoke-20261203.json -text
+tests/e2e/w25-daemon/reports/webui-smoke-server-search.json -text
+tests/e2e/w25-daemon/reports/regression-full-20261203-v206.log -text
