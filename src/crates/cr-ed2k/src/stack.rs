@@ -5,17 +5,15 @@
 //! fetches from us). Both speak only standard eD2k packets -- P1 zero protocol
 //! intrusion is unchanged.
 //!
-//! Extended eD2k capabilities are now wired in this crate: local credit
-//! accounting and queue ranking, SX2 v1-v4 source exchange, AICH recovery and
-//! TCP LoginServer search. They remain bounded: credit is local-only (no RSA
-//! secure identification), source records are peer-claimed candidates, and
-//! server search results are not verified downloadable sources.
-//!
-//! Still intentionally NOT implemented (documented as scope, not gaps to
-//! hide): eD2k TCP obfuscation, RSA secure identification, >4 GiB I64 packets,
-//! server-side file-source discovery (`0x19`/`0x42`), low-ID callback and
-//! eD2k NAT traversal. The upload queue here is minimal: N slots with FIFO or
-//! local credit ranking; no friend slots or full eMule queue semantics.
+//! Extended eD2k capabilities wired into this crate: local credit accounting
+//! and queue ranking, SX2 v1-v4 source exchange, AICH recovery and TCP
+//! LoginServer search. Source-pinned codec/state modules for RSA secure
+//! identification, TCP/UDP obfuscation, low-ID callback, server source
+//! discovery, server.met/UDP search, >4 GiB I64 packets and the full eMule
+//! upload queue also exist in sibling modules; they are NOT yet integrated
+//! into this state machine. Credit here remains local-only, source records are
+//! peer-claimed candidates, and server search results are not verified
+//! downloadable sources.
 //! `OP_COMPRESSEDPART` is supported on both sides (stock aMule uploaders).
 //! Downloading from a bare `ed2k://` link is supported via [`RemoteFile`]: the
 //! fileID is taken from the link, never invented, and final bytes must still

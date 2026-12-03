@@ -1,0 +1,101 @@
+---
+doc_id: DOC-49
+title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
+category: 计划
+version: 1.0
+status: 持续维护
+owner: 架构组 / 内核组
+updated: 2026-12-03
+---
+
+# eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
+
+> 用途：后续开发逐项核对，防止“声称实现”与源码行为不一致。  
+> 基线：`irwir/eMule@033762b`（tag v0.60d，209 上运行的 eMule 0.60d community）。  
+> 本地源码：`D:/Source/eMule0.60d-Sources/srchybrid/`。`Version.h` = 0.60.3 build 1；`ClientCredits.cpp`、`SHAHashSet.cpp` 的 git blob 哈希与固定 commit 一致；本地树无 `.git`，Opcodes.h 因 API 限流未做 blob 比对，但版本/操作码常量与项目 pin 表一致。  
+> 1:1 复刻定义：wire 字节格式、操作码、tag/版本位、状态机迁移、边界条件、错误分支与 eMule 源码一致；不是“功能名字相同”。
+
+## 0. 口径
+
+- 本清单只登记 eMule 已实现、ColdRevive 尚未实现或仅部分实现的能力。
+- 已真机闭环能力（裸 `ed2k://`、`0x40`/hashset、LoginServer `0x01/0x40/0x16/0x33` 与 `0xD4`、AICH `0x9B/0x9C`、SX2 v4 `0x83/0x84`、本地 credit 计分、KAD UDP 混淆）不重复列为缺口，但作为新功能的集成基线。
+- 所有者 2026-12-03 18:19 指示“按 P0-P2 逐项实现功能，并与 emule 源码进行比对，确保 1:1 复刻”；据此解除 ADR-011 L2 对 secure identification/RSA、eD2k TCP 混淆、>4 GiB I64、server 文件源发现的排除。决策记录见 `OWNER-DECISIONS-2026-12-03.md`。
+- 门禁红线、G4 三句、R-02、法务结案口径、六字段工具字段均不因本清单改变。
+- 所有新功能必须新判据 + 新 sha；不得用调阈值解释旧数据。不得报成功率/可达率；不得写“公网 eD2k 普遍可用”。
+
+## 0.1 实现状态（2026-12-03，逐项源码 pin 模块）
+
+> 下表状态优先于后文各表的旧“现状”列。所有模块均位于 `src/crates/cr-ed2k/src/`，已在 `lib.rs` 导出并通过 `cargo test -p cr-ed2k`（lib 299 + 集成 12 = 311 passed / 0 failed）。  
+> **状态定义**：`源码 pin 模块完成` = 字节格式/状态机/边界错误分支按 eMule 0.60d 源码实现并有单元测试；不等于 socket 集成完成，也不等于真机闭环或公网可用。
+
+| ID | 模块 | 新增单测 | 源码比对结论 | 未闭合边界 |
+|---|---|---:|---|---|
+| P0-01 | `server_sources.rs` | 9 | 0x19/0x23 请求体与 0x42/0x44 应答解析按 `DownloadQueue.cpp`/`ServerSocket.cpp` pin；确认 0x44 以 `0x80` 判 userhash（注释写 0x08，以代码为准） | 未接入 server socket；未真机请求 |
+| P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 无真实 UDP/ACK/可检索闭环 |
+| P0-03 | `callback.rs` | 10 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin | 未接入连接状态机；UDP tail 字段保持 opaque |
+| P0-04 | `secure_ident.rs` | 10 | 0x85/0x86/0x87、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定、challenge/badguy 按源码 pin | 384-bit keygen 用注入熵；非 CSPRNG `cryptkey.dat`；未真机 credit 互认 |
+| P0-05 | `obfuscation.rs` | 14 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手与 fallback 按源码 pin | 768-bit DH 私钥/模幂注入；未接 socket |
+| P0-06 | `shared_publish.rs` | 11 | 扫描/单 hash 互斥/懒 hashset/known 库/0x15 发布包按源码 pin | known.met/known2.64 为字节兼容子集；未真机发布 |
+| P0-07 | `emule_queue.rs` | 10 | score 公式、friend slot、15 分钟 bonus、LowID=0、动态 slot、QueueRank 12B 按源码 pin | 未替换 `stack.rs::UploadQueue`；未真机排队对拍 |
+| P0-08 | `i64wire.rs` | 7 | 0xA1/0xA2/0xA3、FileIdentifier、0xA9/0xB0 与 u64 边界按源码 pin | 未接入下载/上传状态机；无 >4 GiB 真机传输 |
+| P0-09 | `server_list.rs` | 10 | server.met 0x0E/0x0F、dynIP、UDP key/obf port、0x98/0x92/0x90、0x21 上限 5、0x96/0x97 按源码 pin | 未接 UDP socket；未多 server 真机搜索 |
+| P1-01 | `shared_browse.rs` | 9 | 0x4A/0x4B/0x5D/0x5F/0x5E/0x60/0x61、pseudo-dir、tag 顺序按源码 pin | 未接 socket；pseudo-name 生成未实现 |
+| P1-02 | `a4af.rs` | 10 | A4AF 触发/评分/DoSwap、sources 参数、hostname 保留按源码 pin | 无真实 DNS；IP filter/crypt 协商简化 |
+| P1-03 | `comments.rs` | 12 | rating 打包（HIBYTE=percent）、spam threshold、notes tag 顺序按源码 pin | 持久化学习循环简化；未真机 KAD notes |
+| P1-04 | `i64wire.rs` | 7 | 0x92/0x93/0xA4/0xA9/0xB0 选择与 payload 按源码 pin | legacy 子包 schema 未逐一展开 |
+| P1-05 | `kad_keyword.rs` | 9 | get_words、布尔表达式树、publish/search/results、notes 集成按源码 pin | KadId 字序边界；无真实 UDP/search map |
+| P1-06 | `declared_unused.rs` | 7 | 0x9C/0x9E/0xA0/0xA1/0xA4 与 Kad1 no-op 逐项核对；纠正 0x30/0x32/0x40 为 send-only | 仅策略表，未接包分发器 |
+| P2-01 | `partmet.rs` | 10 | 三种 part.met 版本、gap、未知 tag、64-bit size 按源码 pin | 未接文件 IO；无真 eMule part.met 交换 |
+| P2-02 | `throttle.rs` | 6 | 上行 token/credit/sleep、控制包优先、下行延迟、slot limit 按源码 pin | socket 为 trait 边界；未稳态速率 A/B |
+| P2-03 | `proxy.rs` | 20 | SOCKS4/4a/5、HTTP CONNECT、错误码与状态机按源码 pin | 未接真实 TCP；无 live proxy 验证 |
+| P2-04 | `upnp.rs` | 8 | MiniUPnP/WinServ fallback、40s timeout、LowID 刷新一次、59min 续租按源码 pin | IO 为 trait 边界；无真实网关验证 |
+| P2-05 | `categories.rs` | 10 | Category_Struct、自动分类、INI、FT_CATEGORY 按源码 pin | 正则为有界子集；未接文件系统 |
+| P2-06 | `preview.rs` | 13 | previewapps.dat、CanPreview、0x90/0x91、frame grab 状态机按源码 pin | 无 ShellExecute/DirectShow；PNG 仅结构检查 |
+| P2-07 | `batch_import.rs` | 12 | 多 link、heap sort、StartNextFile、collection 解析按源码 pin | 无 collection 签名验证；未接磁盘 |
+| P2-08 | `corrupted.rs` | 11 | MD4+AICH 双哈希冲突、corrupted tag、重取决策按源码 pin | 未接文件 IO/真实 AICH hashset 对拍 |
+
+## P0：公网互操作核心缺口
+
+| ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
+|---|---|---|---|---|---|
+| P0-01 | Server 文件源发现 `0x19 GETSOURCES` / `0x42 FOUNDSOURCES`，混淆变体 `0x23/0x44` | `Opcodes.h:164,184-187`；`ServerSocket.cpp:368-380`；`DownloadQueue.cpp::CheckAndAddSource` | 未实现；`server.rs:22` 明确排除 | 请求/应答字节、source count 与 hybrid ID 解析、0x23/0x44 的 userhash/obf 字段、错误包/空结果分支逐项一致 | 单元对拍 + 真实 server 请求同一已索引文件 |
+| P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | 部分：编解码与 CLI 已有，无真机 ACK/命中闭环，路由维护不完整 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索，归档 JSON |
+| P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 未实现；仅 `is_low_id()` 判定与 SX2 低 ID 过滤 | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 双机 LowID 场景真机闭环 |
+| P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 未实现；`codecs.rs` 返回 `Unsupported` | 384-bit RSA 密钥生成、PKCS#1 v1.5 SHA-1 签名、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | 真 eMule credit 互认：改 IP 后 score 仍归属同一 userhash |
+| P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 未实现；KAD UDP 混淆已有但不能外推 | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 真 eMule 强制加密连接与 UDP 包 |
+| P0-06 | 共享目录扫描、后台 hash、hash 库持久化与主动发布 `OP_OFFERFILES 0x15` | `SharedFileList.cpp:412,753,791,1215,1377`；`KnownFile.cpp:348,497,943`；`AICHSyncThread.cpp:48`；`Opcodes.h:161` | 部分：serve 使用显式 `SharedFile`，无扫描/持久化/发布 | `.met`/`known.met`/`known2.64` 兼容、单 hash 线程互斥、懒生成 hashset、发布包 tag 顺序一致 | 重启后共享集与 hashset 保持，真 server 收到 `0x15` |
+| P0-07 | 完整上传队列：QueueScore、好友槽、文件优先级、动态槽位、QueueRank | `UploadQueue.cpp:307,388,423,538,693,807,868,1080`；`UploadClient.cpp:144,157,193`；`UploadBandwidthThrottler.cpp:312` | 部分：N 槽 + FIFO/本地 credit，无好友槽/文件优先级/完整 QueueRank | score = 等待秒数 × credit ratio × file-prio 因子、15 分钟 bonus cap、friend slot `0x0FFFFFFF`、LowID offline=0、动态 slot 公式一致 | 真 eMule 排队位置与本项目计算值逐项对拍 |
+| P0-08 | >4 GiB：I64 包 `0xA1/0xA2/0xA3`、FileIdentifier `0xA9/0xB0`、64-bit tag | `Opcodes.h:277-286`；`ListenSocket.cpp:544-584,930-1128`；`PartFile.cpp` | 未实现；`lib.rs:12` 明确排除 | 64-bit offset 字节序、FileIdentifier(MD4+size+AICH)、multipacket 嵌套与边界一致 | >4 GiB 测试文件真机双向传输 |
+| P0-09 | server.met 自动更新、dynIP、UDP global search `0x98/0x92/0x90`、Search More `0x21`、UDP ping/UDP key | `ServerList.cpp:66,104,128,258,599,778,926`；`ServerSocket.cpp:71,206-233,408,475`；`UDPSocket.cpp:224,314,420,432,557`；`SearchResultsWnd.cpp:271-311,1278` | 部分：手工 server + 单次 TCP 搜索 | server.met v0x0E/0x0F tags、dynIP 解析、UDP 三 opcode 选择、challenge、0x21 最多 5 次一致 | 多 server 真机搜索，归档结果数与解析树 |
+
+## P1：协议完整性与来源管理
+
+| ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
+|---|---|---|---|---|---|
+| P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 未实现 | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 双向浏览对拍 |
+| P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 未实现 | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 多文件同源真机下载 |
+| P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 未实现 | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | KAD notes 真机发布/读取 |
+| P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |
+| P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据，表达式树/notes 不完整 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍 |
+| P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 未实现/未对齐 | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 |
+
+## P2：本地健壮性与 UX
+
+| ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
+|---|---|---|---|---|---|
+| P2-01 | `.part.met` / `.met` 元数据、gap list、断点续传、不完整文件共享 | `PartFile.cpp:391,720,1190,1512,2711,3116`；`Opcodes.h` `PARTFILE_VERSION*` | 未实现 | 三种 part.met 版本、gap tag `FT_GAPSTART/FT_GAPEND`、原子保存+`.bak`、完成重命名一致 | 重启续传 + 真 eMule 从未完成文件取片 |
+| P2-02 | kB/s 带宽限速（上行 token/credit、下行延迟） | `UploadBandwidthThrottler.cpp:137,210,312`；`DownloadQueue.cpp:355-357` | 部分：KAD pps 与 in-flight window，不是带宽限速 | 上行轮询/睡眠算法、控制包优先、下行统一延迟一致 | 稳态速率与 eMule 同参数对拍 |
+| P2-03 | eD2k proxy：SOCKS4/4a/5、HTTP CONNECT 与 basic auth | `AsyncProxySocketLayer.cpp:206-234,250,799`；`EMSocket.cpp:144-160` | 未实现；BT SOCKS5 不可外推 | greeting/auth/CONNECT 字节、认证失败分支、overlapped send 禁用一致 | 各 proxy 类型真机连接 |
+| P2-04 | eD2k UPnP：MiniUPnP/Windows COM 双实现、端口映射与续租 | `EmuleDlg.cpp:3430-3516`；`UPnPImplWrapper.cpp`；`UPnPImplMiniLib.cpp:147,163`；`UPnPImplWinServ.cpp:278,521,811` | 未实现；通用 cr-nat UPnP 只覆盖 wake/BT | 双实现 fallback、40s timeout、LowID 后刷新一次一致 | 真网关映射与 LowID→HighID |
+| P2-05 | 分类、自动分类、优先级、路径规则 | `Preferences.h:114`；`CatDialog.cpp`；`DownloadQueue.cpp:1129-1265`；`PartFile.cpp:4556,4635,5174` | 未实现 | `Category_Struct` 字段、regexp/filter、FT_CATEGORY 持久化一致 | 配置往返与下载落盘路径对拍 |
+| P2-06 | 预览：不完整文件预览、外部应用映射、archive/frame grab | `Preview.cpp:44,145,256,266,350,365,384`；`PartFile.cpp:3560,3587,5086,5109`；`Opcodes.h:0x90/0x91` | 未实现 | `previewapps.dat` 格式、OP_REQUESTPREVIEW/ANSWER 字节、CanPreview 条件一致 | 真 eMule 预览请求/应答 |
+| P2-07 | 多文件批量导入与队列优先级 | `ED2kLinkDlg.cpp:126,183`；`DownloadQueue.cpp:226,311,952`；`PartFileConvert.cpp`；`Collection.cpp` | 未实现 | 多 link 循环、StartNextFile 规则、集合文件解析一致 | 批量 link 导入真机 |
+| P2-08 | 完成文件 hash 复核与损坏部件处理 | `PartFile.cpp:2586,2711,3038,3176,3260,4132`；`KnownFile.cpp:943-1032` | 部分：最终 ed2k_hash 与 hashset 校验已有，缺 eMule 双哈希一致性判定与 corrupted part 标记 | MD4+AICH 双校验、corrupted part tag、后台重取流程一致 | 注入损坏块后真机恢复 |
+
+## 逐项开发门禁
+
+1. 每项实现前：在 `docs/04-protocol/PROTO.md` 增补 eMule 源码 pin 表（文件、函数、操作码、字节格式）。
+2. 实现中：单元测试必须包含 eMule 源码中的边界条件；禁止仅用“自己能解析自己”的回环测试。
+3. 实现后：真机对拍使用真 eMule 0.60d 或 aMule，证据归档到 `tests/ARCHIVE/evidence/` 或 `tests/e2e/w25-daemon/reports/`。
+4. 每次归档运行 `scripts/archive_test_run.py`，`tests/ARCHIVE/evidence/.gitattributes` 登记 `-text`。
+5. 不得改动 G4、R-02、六字段门禁；新功能只增加观测与诊断，不自动 pass。

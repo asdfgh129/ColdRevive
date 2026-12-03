@@ -9,7 +9,11 @@
 //! - 已按 eMule 0.60d 源码实现 AICH 恢复（0x9B/0x9C）、SX2 v4 客户端源交换、
 //!   本地 credit 计分/队列排序、LoginServer TCP 登录（0x01/0x40）与关键词搜索
 //!   （0x16/0x33）；实现依据是 209 上同版本 eMule 的源码基线，不是猜包。
-//! - 仍不做 TCP 混淆、secure identification / RSA 身份、>4 GiB I64 包、NAT 穿透。
+//! - 已按 eMule 0.60d 源码补齐 secure identification / RSA 报文与状态机、eD2k
+//!   TCP/UDP 混淆报文与 cipher、>4 GiB I64/FileIdentifier/multipacket、完整上传
+//!   队列语义、server 源发现、server.met/UDP 搜索与低 ID callback 的 1:1 编解码
+//!   模块。边界：RSA keygen 与 768-bit DH keygen 仍由外部 CSPRNG 注入，socket
+//!   集成与真机闭环尚未完成；不得据此宣称完整互操作。
 //!   server 搜索结果里的 client id/port 只是服务器声称的候选源，不是已验证可下载源。
 //! - KAD 源字典（0x44/0x34）已按 PROTO §2.2.1 的已 pin 字节格式接到
 //!   `coldrevive-ed2k publish-source/search-source`；它不是客户端间 source exchange。
@@ -51,6 +55,50 @@ pub mod source_exchange;
 pub mod credit;
 /// eD2k LoginServer 登录（0x01/0x40）与关键词搜索（0x16/0x33），按 eMule 0.60d pin。
 pub mod server;
+/// P0-01：server 文件源发现（0x19/0x23 请求、0x42/0x44 应答），按 eMule 0.60d pin。
+pub mod server_sources;
+/// P0-09：server.met、UDP global search、search more 与 UDP stat，按 eMule 0.60d pin。
+pub mod server_list;
+/// P0-03：低 ID callback（0x1C/0x35/0x99/0x9A/0x94/0x95），按 eMule 0.60d pin。
+pub mod callback;
+/// P2-01：.part.met 元数据、gap list 与断点续传所需字段，按 eMule 0.60d pin。
+pub mod partmet;
+/// P0-04：secure identification / RSA（0x85/0x86/0x87）与 384-bit 签名验证。
+pub mod secure_ident;
+/// P0-05：eD2k TCP/UDP 混淆（marker/RC4/MD5/DH 注入与 fallback）。
+pub mod obfuscation;
+/// P0-07：eMule 完整上传队列语义（score、friend slot、动态 slot、QueueRank）。
+pub mod emule_queue;
+/// P0-08：>4 GiB I64 包、FileIdentifier 与 multipacket ext2。
+pub mod i64wire;
+/// P0-06：共享目录扫描、hash 调度、known.met/known2.64 与 OP_OFFERFILES。
+pub mod shared_publish;
+/// P1-01：远端共享文件浏览（0x4A/0x4B/0x5D/0x5F/0x5E/0x60/0x61）。
+pub mod shared_browse;
+/// P1-02：A4AF/source swap 与 ed2k 链接内 source 解析。
+pub mod a4af;
+/// P1-03：文件评论、评分与 KAD notes。
+pub mod comments;
+/// P0-02：KAD 源发布/搜索闭环、routing table、nodes.dat 与 firewall/UDP key。
+pub mod kad_source;
+/// P1-05：KAD 关键词切词、布尔表达式树、发布/搜索与 notes 集成。
+pub mod kad_keyword;
+/// P2-02：eMule 上行 token/credit 限速、控制包优先与下行延迟。
+pub mod throttle;
+/// P2-03：SOCKS4/4a/5 与 HTTP CONNECT proxy 握手状态机。
+pub mod proxy;
+/// P2-04：eD2k UPnP 双实现、40s timeout、LowID 刷新与续租。
+pub mod upnp;
+/// P2-05：分类、自动分类、FT_CATEGORY 与 INI 持久化。
+pub mod categories;
+/// P2-06：previewapps.dat、CanPreview、0x90/0x91 与 frame grab。
+pub mod preview;
+/// P2-07：批量 link/collection 导入与队列优先级。
+pub mod batch_import;
+/// P2-08：MD4+AICH 双哈希复核、corrupted part 标记与重取决策。
+pub mod corrupted;
+/// P1-06：eMule 声明但未使用 opcode 的逐项处理策略。
+pub mod declared_unused;
 
 pub use stack::{Link, ServeConfig, SharedFile, UploadQueue};
 pub use wire::{Hash16, Hello};

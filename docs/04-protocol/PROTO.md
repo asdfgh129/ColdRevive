@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.10
+version: 2.11
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -10,7 +10,7 @@ updated: 2026-12-03
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.9 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-01
+> 编号 DOC-09 · 版本 2.11 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-03
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -34,8 +34,15 @@ updated: 2026-12-03
 > **v2.9 只追加实现依据，不改外部协议字节**：以 209 上运行的 eMule 0.60d 对应源码
 > （`irwir/eMule` @ `033762b`）逐字节 pin 后，生产 crate 已补 AICH `0x9B/0x9C`、
 > SX2 v4 `0x83/0x84`、本地 credit 评分/队列排序，以及 LoginServer `0x01/0x40` 与
-> 关键词搜索 `0x16/0x33`（§2.2.5）。仍不实现 TCP 混淆与 secure identification，
-> `PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 不变。
+> 关键词搜索 `0x16/0x33`（§2.2.5）。
+> **v2.11 追加 P0-P2 源码 pin 索引，不改外部协议字节**：按所有者 2026-12-03 决定，
+> ADR-011 L2 对 RSA、TCP 混淆、>4 GiB I64、server 源发现的排除已解除；`cr-ed2k` 新增
+> 22 个逐项模块，覆盖 `0x19/0x23/0x42/0x44`、server.met/UDP search、callback、RSA、
+> 混淆、`OP_OFFERFILES`、完整上传队列、I64/FileIdentifier、KAD 源与关键词闭环、
+> shared browse、A4AF、notes、part.met、限速、proxy、UPnP、分类、预览、批量导入与
+> corrupted part。逐项源码定位与“源码 pin 模块完成≠socket 集成/真机闭环”的边界见
+> `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`。`PROTOCOL_VERSION = 1`、
+> `§3` 私有字段与 T0 golden 不变。
 
 ## 1. 命名空间与常量
 

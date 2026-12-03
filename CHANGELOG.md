@@ -1,3 +1,25 @@
+## [2.4.204] - 2026-12-03 — eMule 0.60d P0-P2 缺口逐项源码 pin 模块
+
+> 所有者 18:19 明示按 P0-P2 逐项 1:1 复刻并解除 ADR-011 L2 对 RSA、TCP 混淆、>4 GiB I64、
+> server 源发现的排除；决策见 `docs/06-plan/OWNER-DECISIONS-2026-12-03.md`，
+> 清单见 `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`。
+> 本轮是**源码 pin 的编解码/状态机模块 + 单元测试**，不是 socket 集成或真机闭环；
+> 不判 pass、不报成功率/可达率、不外推公网 eD2k 普遍可用，六字段与 R-02 不变。
+
+- 新增 22 个 `cr-ed2k` 模块，逐项对应清单 P0-01～P0-09、P1-01～P1-06、P2-01～P2-08：
+  `server_sources`、`server_list`、`callback`、`secure_ident`、`obfuscation`、
+  `shared_publish`、`emule_queue`、`i64wire`、`kad_source`、`shared_browse`、
+  `a4af`、`comments`、`kad_keyword`、`declared_unused`、`partmet`、`throttle`、
+  `proxy`、`upnp`、`categories`、`preview`、`batch_import`、`corrupted`。
+- 每个模块在文件头登记 eMule 源码文件/函数/操作码/字节格式，模块内单测由源码格式推导；
+  共新增 227 个单元测试。`cargo test -p cr-ed2k` 为 299 lib + 4 congestion + 8 loopback
+  passed / 0 failed；`cargo test --workspace` 为 856 passed / 0 failed / 3 ignored。
+- 已纠正源码核对中的旧认知：0x44 以 `0x80`（非头注释的 0x08）判 userhash；
+  `SwapToAnotherFile/DoSwap` 在 `DownloadClient.cpp`；0x30/0x32/0x40 是 send-only 而非 declared-unused。
+- 明确边界：RSA 384-bit keygen 与 768-bit DH keygen 由外部 CSPRNG 注入；known.met/known2.64 为
+  字节兼容子集；socket/文件 IO 多为 trait 边界；所有新模块均未做真 eMule 互操作 A/B。
+  不得据本轮声称完整 1:1 运行时复刻或公网可用性。
+
 ## [2.4.203] - 2026-12-03 — eD2k 真机闭环与 AICH 多分块校验修正
 
 > 真实 public server 与真 eMule 0.60d peer 的协议观测已闭环；只记录真实报文与字节校验，
