@@ -1,3 +1,26 @@
+## [2.4.208] - 2026-12-03 — 剩余 17 个源码 pin 模块接入统一 CLI 诊断入口
+
+> 17 个模块 / 18 个 GAP ID（P0-08 与 P1-04 共用 `i64wire`）已接 `coldrevive-ed2k compat`。
+> 只做真实诊断观测，不替换运行时状态机；G4 / R-02 / 六字段门禁不变，不判 pass。
+
+- 新增统一入口 `coldrevive-ed2k compat <模块> ...`，覆盖 `kad_source` / `callback` /
+  `secure_ident` / `emule_queue` / `i64wire` / `a4af` / `comments` / `kad_keyword` /
+  `declared_unused` / `partmet` / `throttle` / `proxy` / `upnp` / `categories` /
+  `preview` / `batch_import` / `corrupted`。所有输出统一带
+  `evidence_valid_for_pass=false`；非本地目标必须显式 `--public`。
+- P0 真实观测：`callback probe-server` 对 209 真 eMule 发 0x1C 后未收到 0x35/0x36；
+  `kad-source probe` 对 209 KAD UDP 41296 发 0x21 后超时无应答。两者都是负面观测，
+  不写 callback/KAD 源闭环成功。
+- P2 真实观测：`throttle measure` 用 SystemClock + 内存 sink 取 200 ms 短时 tick/sleep/credit；
+  `proxy connect` 经本地 SOCKS5 harness 达到 `Established`；`upnp probe` 的本地
+  SSDP M-SEARCH 未收到 IGD 应答。均不外推稳态速率、代理矩阵或网关映射成功。
+- 新增 32 项 CLI 适配器单测；全量回归 `901 passed / 0 failed`，其中历史 flaky
+  `server_satisfies_amule_style_sliding_window` 在本轮全量连续两次 os error 10060、
+  隔离单跑与第三次全量通过，已如实保留日志。docs build 通过（77 份 Markdown）。
+- 文档：DOC-49 v1.3 新增 §0.1.2；API v2.5、PROTO v2.14 仅追加诊断入口说明，不改协议字节。
+- 证据：`tests/e2e/w25-daemon/reports/compat-*.json` 共 22 份，已归档到
+  `tests/ARCHIVE/TEST-RUNS-2026-12-03.md`（均 INFO，不判 pass）。
+
 ## [2.4.207] - 2026-12-03 — P0-05/06/09 源码 pin 模块接入 CLI 与真机观测
 
 > 三条新链路只拿到真实应答/握手观测，不判 pass、不报可达率；G4 / R-02 / 六字段门禁不变。

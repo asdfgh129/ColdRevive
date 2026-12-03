@@ -47,3 +47,6 @@ tests/e2e/w25-daemon/reports/ed2k-offer-files-real-20261203.json -text
 tests/e2e/w25-daemon/reports/offer-files-*.json -text
 tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-20261203.json -text
 tests/e2e/w25-daemon/reports/obfuscated-handshake-*.json -text
+
+# 2026-12-03 17 个源码 pin 模块的 CLI 诊断/真机观测；sha256 归档在 TEST-RUNS。
+tests/e2e/w25-daemon/reports/compat-*.json -text

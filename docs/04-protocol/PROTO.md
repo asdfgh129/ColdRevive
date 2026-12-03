@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.13
+version: 2.14
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -10,7 +10,7 @@ updated: 2026-12-03
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.13 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-03
+> 编号 DOC-09 · 版本 2.14 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-03
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -47,6 +47,10 @@ updated: 2026-12-03
 > `shared_browse` 已接入 `coldrevive-ed2k get-sources` / `shared-browse`，
 > 分别在真实公网 server 与 209 真 eMule 0.60d 上收到对应 opcode 的真实应答；
 > 候选/列表是 peer 声称，未验证可达，不判 pass（§2.2.5）。
+> **v2.14 只追加统一 CLI 诊断入口，不改外部协议字节**：剩余 17 个源码 pin 模块经
+> `coldrevive-ed2k compat <模块> ...` 调用各自公开 API 做编解码/状态机/本地 IO/
+> 显式目标网络观测（DOC-49 §0.1.2）。本版新增的观测不替换运行时状态机，不产生
+> 新判据；`PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 仍不变。
 
 ## 1. 命名空间与常量
 

@@ -13,11 +13,15 @@
 //! - `get-sources` / `shared-browse`：源码 pin 的 P0-01/P1-01 模块已接线真机；
 //!   `get-sources` 收 `0x42/0x44` 原始候选，`shared-browse` 在 0x4C 握手后收
 //!   `0x4B/0x5F/0x60/0x61`。两者都只记录观测，候选/列表未经可达性验证。
+//! - `compat <模块>`：剩余 17 个源码 pin 模块的统一诊断入口（见 `compat.rs`）。
+//!   只调用模块公开 API 做编解码/状态机/本地 IO/显式目标网络观测，不替换运行时
+//!   状态机，也不判 pass。
 //!
 //! 边界：TCP 混淆、secure identification/RSA 只有源码 pin 模块、未真机闭环；KAD 目标必须显式给 `--bootstrap`，
 //! 非 RFC1918 的 KAD / server 目标还要求 `--public`，避免任何后台进程悄悄向公网发包。
 
 use cr_core::Json;
+mod compat;
 use cr_ed2k::aich::{self, AichHashSet};
 use cr_ed2k::credit::CreditLedger;
 use cr_ed2k::kad::{Tag as KadTag, TagValue as KadTagValue};
@@ -2196,6 +2200,9 @@ fn run() -> Result<Json, String> {
     }
     if args.first().map(|s| s.as_str()) == Some("obfuscated-handshake") {
         return run_obfuscated_handshake(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("compat") {
+        return compat::run(&args[1..]);
     }
     if args.first().map(|s| s.as_str()) == Some("serve") {
         return run_serve(&args[1..]);

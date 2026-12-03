@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.2
+version: 1.3
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -29,6 +29,8 @@ updated: 2026-12-03
 > **状态定义**：`源码 pin 模块完成` = 字节格式/状态机/边界错误分支按 eMule 0.60d 源码实现并有单元测试；不等于 socket 集成完成，也不等于真机闭环或公网可用。
 >
 > `CLI 接线 + 真机观测` = 已接生产 CLI 并在真实 server / 真 eMule 上收到对应 opcode 的真实应答且解析成功；**仍不等于功能判 pass、可达性或公网普遍可用**。
+>
+> `CLI 诊断接线` = 剩余 17 个模块经 §0.1.2 的统一 `compat` 入口调用公开 API 做编解码/状态机/本地 IO/显式目标网络观测；**仍不等于替换运行时状态机或真机闭环**。
 
 ### 0.1.1 已真机观测的五项（2026-12-03）
 
@@ -43,6 +45,36 @@ updated: 2026-12-03
 > 209 的 `SeeShare` 为验证非空解码临时从 2（vsfaNobody）改为 0（vsfaEverybody），测试后已按备份原字节恢复并复测为空；两份配置 sha256 与恢复核验记在上表证据中。
 > P0-09 的 UDP 端点 4244 = TCP 4232 + 12（`ServerList.cpp:305` 规则）；P0-06 的公告注册观测正反不一致，如实保留；P0-05 只覆盖 client↔client basic obfuscation，client↔server DH 的 S 仍是注入。
 > 五项均只记录真实观测：**不判 pass、不报可达率、不外推公网普遍可用**。
+
+### 0.1.2 剩余 17 个源码 pin 模块的 CLI 诊断接线（2026-12-03）
+
+> 统一入口 `coldrevive-ed2k compat <模块> ...`。**状态定义**：`CLI 诊断接线` =
+> 已调用 `cr-ed2k` 对应源码 pin 模块的公开 API，输出真实构造帧/解析字段/本地 IO
+> 结果或显式目标的网络观测；**不等于**替换运行时状态机、真机闭环、1:1 复刻或 pass。
+> 所有输出统一带 `evidence_valid_for_pass=false`；非本地目标必须显式 `--public`。
+
+| 模块 | GAP ID | 已接命令（子命令） | 当前证据层级 | 仍未闭合边界 |
+|---|---|---|---|---|
+| `kad_source` | P0-02 | `compat kad-source check\|nodes\|probe` | 本地编解码/routing/nodes.dat 自检；可选真实 UDP 帧观测 | 未替换既有 KAD 客户端，ACK/反向可检索闭环未验证 |
+| `callback` | P0-03 | `compat callback check\|probe-server` | 七种 opcode 全帧自检；本地 eMule 0x1C 探针未收到 0x35/0x36 | 未接连接状态机；低 ID 双机 callback 未闭合 |
+| `secure_ident` | P0-04 | `compat secure-ident check\|inspect-key` | 固定 seed 签名/验签、v1/v2 IP 绑定、0x85/0x86/0x87 往返 | keygen 仍为注入熵；真 eMule credit 互认未闭合 |
+| `emule_queue` | P0-07 | `compat emule-queue simulate` | score/friend slot/bonus/dynamic slot/QueueRank 真实计算 | 未替换 `stack.rs::UploadQueue`；真机排队对拍未做 |
+| `i64wire`（P0-08/P1-04） | P0-08 / P1-04 | `compat i64wire check --size N` | 0xA1/0xA2/0xA3、FileIdentifier、multipacket 字节自检 | 未接下载/上传状态机；>4 GiB 真机双向传输未做 |
+| `a4af` | P1-02 | `compat a4af parse-link\|simulate` | 链接/source/hostname 解析与 swap 评分真实计算 | 未接真实 DNS/下载调度；无多文件同源真机下载 |
+| `comments` | P1-03 | `compat comments check` | rating/spam/notes tag 编解码自检 | KAD notes 真机发布/读取未闭合 |
+| `kad_keyword` | P1-05 | `compat kad-keyword check\|probe` | get_words/表达式树/publish/search/results 编解码自检；`probe` 明确标记模块无 socket API、不发包 | 未接现有 KAD 搜索状态机；真实关键词对拍未做 |
+| `declared_unused` | P1-06 | `compat declared-unused policy` | 按域列出 send-only/declared-unused/live 策略表 | 未接包分发器；仅防止擅自扩展语义 |
+| `partmet` | P2-01 | `compat partmet check\|inspect\|write` | 三种版本头/gap/unknown tag/64-bit size 解析与显式文件生成 | 未接断点续传运行时；无真 eMule part.met 交换 |
+| `throttle` | P2-02 | `compat throttle check\|measure` | token/credit/sleep/slot/download limiter 真实计算；本地 SystemClock+sink 200 ms 短时观测 | 未替换 `serve` 的发送路径；无稳态速率 A/B |
+| `proxy` | P2-03 | `compat proxy check\|connect` | SOCKS4/4a/5/HTTP CONNECT 帧与应答解析；本地 SOCKS5 握手真实达到 Established | 未接 daemon 默认路径；无各类型 live proxy 矩阵 |
+| `upnp` | P2-04 | `compat upnp check\|probe` | 双实现 fallback/timer/outcome 状态机；本地 SSDP M-SEARCH 未收到 IGD 应答 | 未接 daemon 端口映射生命周期；LowID→HighID 未验证 |
+| `categories` | P2-05 | `compat categories check\|load\|classify` | INI/FT_CATEGORY/自动分类规则自检与真实文件读取 | 未接下载落盘路径；正则仍为有界子集 |
+| `preview` | P2-06 | `compat preview check\|inspect` | previewapps.dat/CanPreview/0x90/0x91 状态机自检 | 不调用 ShellExecute/DirectShow；无真 eMule 预览请求/应答 |
+| `batch_import` | P2-07 | `compat batch-import import` | 多 link/collection 真实解析、排序与显式输出 | 未接下载队列；无 collection 签名验证 |
+| `corrupted` | P2-08 | `compat corrupted check\|verify` | MD4+AICH 双校验/corrupted tag/重取决策自检与真实文件校验 | 未接文件 IO 的后台重取；无注入损坏块真机恢复 |
+
+> 这 17 项是**接线与可运行诊断**层面的收口；表内「仍未闭合边界」仍是 P0/P1/P2 详细表
+> 判定的缺口。不得把本节写成「17 项 1:1 完成」或「公网 eD2k 普遍可用」。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 

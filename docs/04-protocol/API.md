@@ -2,7 +2,7 @@
 doc_id: DOC-10
 title: 接口规范（API）
 category: 协议
-version: 2.4
+version: 2.5
 status: 待评审
 owner: 内核组 / 前端组
 updated: 2026-12-03
@@ -78,6 +78,15 @@ updated: 2026-12-03
 > 内部再做动作白名单（index / publish / ed2k-link|serve|download|status|list|links /
 > dht-gate）。内嵌页面见 `cr_api::webui`，仍遵守 ADR-003/008：编译期资产、WS 推送、
 > 无定时轮询、无消息/IRC。`/api/v1/search|shared|config` 仍未接线，上述 UI 走 JSON-RPC。
+>
+> **v2.5 补充（2026-12-03）**：新增统一 CLI 诊断入口
+> `coldrevive-ed2k compat <模块> ...`，覆盖剩余 17 个源码 pin 模块：
+> `kad-source` / `callback` / `secure-ident` / `emule-queue` / `i64wire` /
+> `a4af` / `comments` / `kad-keyword` / `declared-unused` / `partmet` /
+> `throttle` / `proxy` / `upnp` / `categories` / `preview` / `batch-import` /
+> `corrupted`。输出统一带 `evidence_valid_for_pass=false`；网络类命令对非本地
+> 目标要求显式 `--public`。这是**诊断接线**，不新增 JSON-RPC 方法，也不替换
+> `stack.rs` 运行时状态机；详见 DOC-49 §0.1.2。
 
 ## 3. WebSocket 状态推送
 
