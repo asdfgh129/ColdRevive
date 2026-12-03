@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.3
+version: 1.4
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -75,6 +75,25 @@ updated: 2026-12-03
 
 > 这 17 项是**接线与可运行诊断**层面的收口；表内「仍未闭合边界」仍是 P0/P1/P2 详细表
 > 判定的缺口。不得把本节写成「17 项 1:1 完成」或「公网 eD2k 普遍可用」。
+
+### 0.1.3 剩余 10 个模块的优先顺序与 KAD 先行观测（2026-12-03）
+
+> 按 P0/P1 排序（同一模块只列一次；P1-04 与 P0-08 共用 `i64wire`）：
+> **P0-02 `kad_source` → P0-03 `callback` → P0-04 `secure_ident` → P0-07 `emule_queue` → P0-08 `i64wire` →
+> P1-01 `shared_browse` → P1-05 `kad_keyword` → P1-02 `a4af` → P1-03 `comments` → P1-06 `declared_unused`**。
+> 这是执行顺序，不是完成度排序；每一项仍按后文「未闭合边界」判定。
+
+| P0-02 先行观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| KAD UDP 握手 | `publish-source/search-source/search --bootstrap 192.168.1.209:41296 --hello --hello-try2 --peer-udp-key 1906084797 --our-public-ip 192.168.1.210 --no-lookup` | 真 eMule 0.60d 回 `HELLO_RES`，`receiver_key_verified=true`、rtt 4–15 ms、响应 RC4 混淆 | 只证明 try2 verify key 被接受；不是源字典 ACK |
+| 源发布 | 同一目标发 `0x44`，分别用 `try2/plain/try0` 信封 | 三种均超时未收 `0x4B` PUBLISH_RES | `config/nodes.dat` 仍为 11/21；eMule 可能未建立 KAD 索引，不能据此判代码失败或成功 |
+| 源检索 | 对 eMule 自己共享的 `cr-sx2-test.png` fileID 发 `0x34` | 超时未收 `0x3B` | 同上；候选列表为空，不外推公网 |
+| 关键词检索 | `search --term sx2 --no-lookup --search-closest` | 超时未收 `0x3B` | P1-05 仍 BLOCKED，KAD keyword 真机对拍未闭合 |
+
+> 证据：`tests/e2e/w25-daemon/reports/kad-source-publish-real-emule-*.json`、
+> `kad-source-search-real-emule-20261203.json`、`kad-keyword-search-real-emule-20261203.json`；
+> 已归档到 `tests/ARCHIVE/TEST-RUNS-2026-12-03.md`（KAD-P0-P1）。
+> 221 的 aMuleD 因 K-03 干净 72 h soak 未收口，本轮未触碰；P0-02/P1-05 保持 BLOCKED，不判 pass。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 

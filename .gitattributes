@@ -50,3 +50,8 @@ tests/e2e/w25-daemon/reports/obfuscated-handshake-*.json -text
 
 # 2026-12-03 17 个源码 pin 模块的 CLI 诊断/真机观测；sha256 归档在 TEST-RUNS。
 tests/e2e/w25-daemon/reports/compat-*.json -text
+
+# 2026-12-03 KAD 源/关键词对真 eMule 0.60d 的 try2 握手与无应答观测。
+tests/e2e/w25-daemon/reports/kad-source-publish-real-emule-*.json -text
+tests/e2e/w25-daemon/reports/kad-source-search-real-emule-*.json -text
+tests/e2e/w25-daemon/reports/kad-keyword-search-real-emule-*.json -text

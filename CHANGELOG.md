@@ -1,3 +1,21 @@
+## [2.4.209] - 2026-12-03 — 剩余 10 个模块排期与 KAD try2 先行观测
+
+> 仅排期与证据更新，不新增功能字节；G4 / R-02 / 六字段门禁不变，不判 pass。
+
+- 按 P0/P1 给出剩余 10 个唯一模块的执行顺序（P1-04 与 P0-08 共用 `i64wire`）：
+  P0-02 `kad_source` → P0-03 `callback` → P0-04 `secure_ident` → P0-07 `emule_queue` →
+  P0-08 `i64wire` → P1-01 `shared_browse` → P1-05 `kad_keyword` → P1-02 `a4af` →
+  P1-03 `comments` → P1-06 `declared_unused`。
+- P0-02 先行观测：对 209 真 eMule 0.60d KAD UDP 41296 的 try2 HELLO 握手成功
+  （`receiver_key_verified=true`，rtt 4–15 ms）；但 `0x44` 源发布（try2/plain/try0）、
+  `0x34` 源检索与 `0x33` 关键词检索均未收到 `0x4B`/`0x3B`。负面观测如实归档，
+  P0-02/P1-05 仍 BLOCKED。
+- 证据：`tests/e2e/w25-daemon/reports/kad-source-publish-real-emule-*.json`、
+  `kad-source-search-real-emule-20261203.json`、`kad-keyword-search-real-emule-20261203.json`，
+  归档到 TEST-RUNS（KAD-P0-P1，INFO）。
+- 文档：DOC-49 v1.4 新增 §0.1.3 记录顺序与先行观测；`.gitattributes` 为新证据加 `-text`。
+  221 的 aMuleD 因 K-03 干净 72 h soak 未收口，未触碰。
+
 ## [2.4.208] - 2026-12-03 — 剩余 17 个源码 pin 模块接入统一 CLI 诊断入口
 
 > 17 个模块 / 18 个 GAP ID（P0-08 与 P1-04 共用 `i64wire`）已接 `coldrevive-ed2k compat`。
