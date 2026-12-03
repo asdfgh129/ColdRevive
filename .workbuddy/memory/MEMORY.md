@@ -72,9 +72,11 @@
   209 `addresses.dat` 补 serverlist URL 消除启动对话框，eMule 在 31969 监听并索引共享文件。
   证据 `tests/e2e/w25-daemon/reports/ed2k-*-real-emule-20261203.json` 与 server-login 20261202。
   **仍不得写「公网 eD2k 普遍可用」**：上述只是单 server / 单 LAN peer 观测，KAD 源发布/搜索、
-  真 eMule credit 互认、R-02 与六门禁字段仍未关闭。仍不做 TCP 混淆、secure identification/RSA、
-  server 文件源发现；credit 不得冒充 eMule 已验证积分。
-- 回归历史 629/0/3（2026-12-03，首次全量 LNK1104 瞬时占用、重跑通过）；
+  真 eMule credit 互认、R-02 与六门禁字段仍未关闭。2026-12-03 18:19 所有者决定解除 ADR-011 L2
+  对 TCP 混淆、secure identification/RSA、>4 GiB I64、server 文件源发现的排除，并按 P0-P2 新增
+  22 个源码 pin 模块（详见 `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`）。但 RSA/DH keygen
+  仍为外部注入、socket 集成与真机互认未闭合；credit 不得冒充 eMule 已验证积分。
+- 回归历史 856/0/3（2026-12-03，含新增 227 个源码 pin 单测；早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
   `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
   隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。
