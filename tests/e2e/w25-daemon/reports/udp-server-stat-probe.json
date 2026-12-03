@@ -1,0 +1,1 @@
+{"schema":"coldrevive.ed2k-udp-server/v1","host":"85.121.5.137:4232","mode":"stat","public_server_contacted":true,"stat_request_hex":"e3964c00aa55","stat_datagrams":0,"stat":null,"search":null,"evidence_valid_for_pass":false,"note":"按 eMule 0.60d 的 0x96/0x97 与 0x98/0x92/0x90→0x99 UDP 线格式记录真实 server 应答；challenge 低 16 位由单调时钟注入；结果里的 client_id/port 未验证可达，不自动判 pass。"}

@@ -1,3 +1,25 @@
+## [2.4.207] - 2026-12-03 — P0-05/06/09 源码 pin 模块接入 CLI 与真机观测
+
+> 三条新链路只拿到真实应答/握手观测，不判 pass、不报可达率；G4 / R-02 / 六字段门禁不变。
+
+- `coldrevive-ed2k udp-server stat|search`（P0-09）：`server_list.rs` 的 0x96/0x97 与
+  0x98/0x92/0x90→0x99 接 UDP socket。真实 server `85.121.5.137:4232` 的 UDP 端点
+  4244（= TCP+12，`ServerList.cpp:305`）回 challenge 匹配的 0x97（flags
+  `0x0010473b`）；按 flags 自动选 v3/0x90，0x99 十帧解析十条结果。新增 `--udp-port`。
+- `coldrevive-ed2k offer-files`（P0-06）：`shared_publish.rs` 的真实文件扫描/hash、
+  known.met `0x0e` 往返、0x15 发布帧接生产 CLI。按 `SRV_TCPFLG_COMPRESSION`
+  位用 `0xFBFBFBFB/0xFBFB` 占位。真实 server 上一条发布被独立连接 0x42 见到并持续，
+  另一条干净 A/B 未复现登记——正反两臂都如实归档，不宣称稳定可用。
+- `coldrevive-ed2k obfuscated-handshake`（P0-05）：`obfuscation.rs` 非 DH basic
+  obfuscation 接生产 CLI。明文 0x4C 取真 userhash 后，新连接上 marker+randomKeyPart+
+  RC4 hello 被真 eMule 0.60d（209:31969）接受，sync 应答完成状态机，加密 0x01
+  得到加密应答。**client↔server DH 的 S 仍是注入，不是 1:1。**
+- 新增 CLI 单测 4 项（UDP 帧/结果分帧、offer 包布局、混淆 marker 与握手）。
+- 证据：`tests/e2e/w25-daemon/reports/ed2k-udp-server-real-20261203.json`、
+  `ed2k-offer-files-real-20261203.json`、`ed2k-obfuscation-real-emule-20261203.json`，
+  已归档到 `TEST-RUNS-2026-12-03.md`（均 INFO，不判 pass）。
+- DOC-49 v1.2：§0.1.1 从两项扩为五项，P0-05/06/09 状态行与详细表同步。
+
 ## [2.4.206] - 2026-12-03 — eMule 风格 WebUI 八页接线与真实状态冒烟
 
 > 页面完成 ≠ 协议完成：本版只把已存在的真实状态接进界面并做浏览器冒烟；

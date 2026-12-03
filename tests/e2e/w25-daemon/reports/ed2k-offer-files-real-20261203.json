@@ -1,0 +1,51 @@
+{
+  "schema": "coldrevive.ed2k-offer-files-real/v1",
+  "date": "2026-12-03",
+  "command": "coldrevive-ed2k offer-files --host 85.121.5.137:4232 --file <path> --port <tcp> --known-met <path> --public",
+  "server": "85.121.5.137:4232",
+  "source_pin": "shared_publish.rs::SharedPublish::scan/hash_next_with/KnownFileLibrary::to_met_bytes/offer_files_frame",
+  "observed": {
+    "login": "0x01→0x40 真实；server_tcp_compression=true → offer ID 0xFBFBFBFB/0xFBFB（SharedFileList.cpp:934-940）",
+    "offer_frame_sent": "真实 0x15 帧 70B（1 条），server 未断开、继续处理随后的 0x19",
+    "known_met_roundtrip": "0x0e header，88~93B，hash 与 part_hashes 回读保留",
+    "registration_positive": {
+      "file_hash": "3f4cfea6f6c647b00391a6bffd51227c",
+      "publish_client_id": 1536288,
+      "publish_port": 4662,
+      "source_seen_by_independent_connection": true,
+      "source_count": 1,
+      "persisted_across_rechecks": true,
+      "note": "独立 user-hash 的第二/第三次连接仍见 client_id=1536288 port=4662，与首次发布臂一致；因果关联强但未排除同出口 NAT 的其他客户端。"
+    },
+    "registration_negative": {
+      "file_hash": "5166dddf8613bd5ec6def26fc601873d",
+      "before_source_count": 0,
+      "after_source_count": 0,
+      "note": "新文件正确 size 4140 的干净 A/B 未复现登记；不确定是否 eserver 对重复 0x15 去抖或 LowID/占位 ID 限制。不得据此声称发布稳定可用。"
+    }
+  },
+  "evidence": [
+    {
+      "file": "tests/e2e/w25-daemon/reports/offer-files-real-first.json",
+      "sha256": "1fbce0fd6f5beac5ed8d3a18bffdd4e379b43ab1ffdb47c7b12b133afa07e656"
+    },
+    {
+      "file": "tests/e2e/w25-daemon/reports/offer-files-real-highid-arm.json",
+      "sha256": "47bb904fa10002c4e0dc75a4684a4fe6a6fc2021c3ad7ddbe33f47b3b169402a"
+    },
+    {
+      "file": "tests/e2e/w25-daemon/reports/offer-files-verify-second-connection.json",
+      "sha256": "7adb8e32a703f0619c08e75372d5c818d2d385d5530d8a887b80b97f8cdd9dff"
+    },
+    {
+      "file": "tests/e2e/w25-daemon/reports/offer-files-ab-publish.json",
+      "sha256": "e4f6311eb8eeb83cc384921c6c0da76116e665dfabc224506529a352a9e460da"
+    },
+    {
+      "file": "tests/e2e/w25-daemon/reports/offer-files-ab-after.json",
+      "sha256": "d8be73b4e1a858edd6b324a06951183fc2cc5c7ea84ff51f51400038b1246aad"
+    }
+  ],
+  "note": "0x15 本身无帧应答；0x42 中出现自身 client_id 仅说明 server 记录了候选源，不代表文件可被他人下载。known.met 为字节兼容子集。",
+  "evidence_valid_for_pass": false
+}

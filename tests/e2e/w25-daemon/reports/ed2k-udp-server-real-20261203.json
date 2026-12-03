@@ -1,0 +1,41 @@
+{
+  "schema": "coldrevive.ed2k-udp-server-real/v1",
+  "date": "2026-12-03",
+  "command": "coldrevive-ed2k udp-server stat|search --host 85.121.5.137:4232 --udp-port 4244 --term mp4 --public",
+  "server": "85.121.5.137:4232",
+  "udp_endpoint": "85.121.5.137:4244",
+  "source_pin": "server_list.rs::build_udp_stat_req/parse_udp_stat_res/select_global_search_version/build_global_search_req_v*/parse_global_search_res",
+  "stat": {
+    "challenge_matches": true,
+    "users": 6681,
+    "files": 4192160,
+    "udp_flags": "0x0010473b",
+    "udp_obfuscation_port": 4246,
+    "tcp_obfuscation_port": 4232,
+    "ext_get_files": true,
+    "large_files_udp": true
+  },
+  "search": {
+    "opcode": "0x90",
+    "version_auto": true,
+    "answer_frames": 10,
+    "result_count": 10,
+    "sample": [
+      "GachiMuchi.mp4",
+      "KJO014.mp4",
+      "Amour Angels Hegre Met Art Watch4Beauty Ftv Girls Gone Wild Femjoy Ddgirls Galitsin News Ls Ariel Rebel - Melody In Table Lez (convert-video-online.com).mp4"
+    ]
+  },
+  "evidence": [
+    {
+      "file": "tests/e2e/w25-daemon/reports/udp-server-stat-final.json",
+      "sha256": "43ae457e53253750d3f8b1976d52dec97443f05d2499d79fb255b1bb6949be9a"
+    },
+    {
+      "file": "tests/e2e/w25-daemon/reports/udp-server-search-final.json",
+      "sha256": "ccbcd6bbf4947718505d171d3a377efb11b3e71f293e4cbe1e16ea161395dbf0"
+    }
+  ],
+  "note": "真实 UDP 0x97/0x99 观测；challenge 低 16 位由单调时钟注入；结果里的 client_id/port 未验证可达。",
+  "evidence_valid_for_pass": false
+}

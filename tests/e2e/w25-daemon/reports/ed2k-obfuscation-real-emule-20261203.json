@@ -1,0 +1,29 @@
+{
+  "schema": "coldrevive.ed2k-obfuscation-real/v1",
+  "date": "2026-12-03",
+  "command": "coldrevive-ed2k obfuscated-handshake --host 192.168.1.209:31969 --timeout-ms 7000",
+  "target": "209 eMule 0.60d community @ 192.168.1.209:31969",
+  "source_pin": "obfuscation.rs::TcpStreamCipher::client_outgoing/first_frame/push/prepare_send, pick_tcp_marker, MD5(userhash||34||rnd) keys",
+  "observed": {
+    "peer_user_hash_from_real_0x4c": "6fbd361f350e5d431b33fa7b55f46fa3",
+    "marker": "0x26",
+    "random_key_part": "0x0f082500",
+    "first_frame_hex_head": "260025080f3382169fc39c74",
+    "answer_bytes": 36,
+    "handshake_complete": true,
+    "encrypted_hello_sent": true,
+    "encrypted_answer_received": true
+  },
+  "evidence": [
+    {
+      "file": "tests/e2e/w25-daemon/reports/obfuscated-handshake-final.json",
+      "sha256": "5edfadfe015f9b07a6d02435a80c1eaf946f6e551ff6982c6267dc97ce2e64a3"
+    },
+    {
+      "file": "tests/e2e/w25-daemon/reports/obfuscated-handshake-real-first.json",
+      "sha256": "044027ad79ad496732808b91854bca0a5d0f1805799e03d8a3b17310e165dccd"
+    }
+  ],
+  "note": "仅 basic obfuscation（client↔client）握手被真机接受；client↔server DH 的 768-bit 密钥生成仍是外部注入 S，不是 1:1。不判 pass。",
+  "evidence_valid_for_pass": false
+}

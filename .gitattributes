@@ -38,3 +38,12 @@ tests/e2e/w25-daemon/reports/regression-full-20261203-v205.log -text
 tests/e2e/w25-daemon/reports/webui-smoke-20261203.json -text
 tests/e2e/w25-daemon/reports/webui-smoke-server-search.json -text
 tests/e2e/w25-daemon/reports/regression-full-20261203-v206.log -text
+
+# 2026-12-03 P0-05/P0-06/P0-09 real-machine raw observations; sha256 in summary reports.
+tests/e2e/w25-daemon/reports/ed2k-udp-server-real-20261203.json -text
+tests/e2e/w25-daemon/reports/udp-server-stat-*.json -text
+tests/e2e/w25-daemon/reports/udp-server-search-*.json -text
+tests/e2e/w25-daemon/reports/ed2k-offer-files-real-20261203.json -text
+tests/e2e/w25-daemon/reports/offer-files-*.json -text
+tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-20261203.json -text
+tests/e2e/w25-daemon/reports/obfuscated-handshake-*.json -text

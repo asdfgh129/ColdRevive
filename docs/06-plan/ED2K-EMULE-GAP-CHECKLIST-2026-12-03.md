@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.1
+version: 1.2
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -30,14 +30,19 @@ updated: 2026-12-03
 >
 > `CLI 接线 + 真机观测` = 已接生产 CLI 并在真实 server / 真 eMule 上收到对应 opcode 的真实应答且解析成功；**仍不等于功能判 pass、可达性或公网普遍可用**。
 
-### 0.1.1 已真机观测的两项（2026-12-03）
+### 0.1.1 已真机观测的五项（2026-12-03）
 
 | ID | CLI | 真机观测 | 证据 |
 |---|---|---|---|
 | P0-01 | `coldrevive-ed2k get-sources --host 85.121.5.137:4232 --file-id <32HEX> --size N --public [--obfu]` | 真实 server 0x40 登录；0x19→0x42、0x23→0x44；0x44 的 `crypt_options=0x81` 与 userhash 按源码位解析；候选 IP:port 与 server-search 交叉一致 | `tests/e2e/w25-daemon/reports/ed2k-get-sources-real-server-20261203.json` |
 | P1-01 | `coldrevive-ed2k shared-browse --host 192.168.1.209:31969 [--dirs \| --dir <伪目录>]` | 真 eMule 0.60d 0x4C 握手；0x4A→0x4B（2 条真实文件）、0x5D→0x5F（2 个目录）、0x5E→0x60（真实 client_id/port）、0x61 denied；fileID 与既有 AICH/SX2 证据一致 | `tests/e2e/w25-daemon/reports/ed2k-shared-browse-real-emule-20261203.json` |
+| P0-09 | `coldrevive-ed2k udp-server stat\|search --host 85.121.5.137:4232 --udp-port 4244 --term mp4 --public` | 真实 UDP 0x96 challenge 匹配的 0x97（flags `0x0010473b`，obf 端口 4246/4232）；按 flags 自动选 v3/0x90，0x99 十帧解析十条结果 | `tests/e2e/w25-daemon/reports/ed2k-udp-server-real-20261203.json` |
+| P0-06 | `coldrevive-ed2k offer-files --host 85.121.5.137:4232 --file <路径> --port 4662 --known-met <路径> --public` | 真实本地文件扫描/hash、known.met `0x0e` 往返；登录真实 server 发 0x15（按压缩位用 `0xFBFBFBFB/0xFBFB`）；一次发布被独立连接 0x42 见到并持续，另一次干净 A/B 未复现登记 | `tests/e2e/w25-daemon/reports/ed2k-offer-files-real-20261203.json` |
+| P0-05 | `coldrevive-ed2k obfuscated-handshake --host 192.168.1.209:31969` | 明文 0x4C 取真 userhash；新连接非 DH basic obfuscation 的 marker+randomKeyPart+RC4 hello 被真 eMule 接受，sync 应答完成状态机，加密 0x01 得到加密应答 | `tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-20261203.json` |
 
 > 209 的 `SeeShare` 为验证非空解码临时从 2（vsfaNobody）改为 0（vsfaEverybody），测试后已按备份原字节恢复并复测为空；两份配置 sha256 与恢复核验记在上表证据中。
+> P0-09 的 UDP 端点 4244 = TCP 4232 + 12（`ServerList.cpp:305` 规则）；P0-06 的公告注册观测正反不一致，如实保留；P0-05 只覆盖 client↔client basic obfuscation，client↔server DH 的 S 仍是注入。
+> 五项均只记录真实观测：**不判 pass、不报可达率、不外推公网普遍可用**。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
@@ -67,11 +72,11 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 无真实 UDP/ACK/可检索闭环 |
 | P0-03 | `callback.rs` | 10 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin | 未接入连接状态机；UDP tail 字段保持 opaque |
 | P0-04 | `secure_ident.rs` | 10 | 0x85/0x86/0x87、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定、challenge/badguy 按源码 pin | 384-bit keygen 用注入熵；非 CSPRNG `cryptkey.dat`；未真机 credit 互认 |
-| P0-05 | `obfuscation.rs` | 14 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手与 fallback 按源码 pin | 768-bit DH 私钥/模幂注入；未接 socket |
-| P0-06 | `shared_publish.rs` | 11 | 扫描/单 hash 互斥/懒 hashset/known 库/0x15 发布包按源码 pin | known.met/known2.64 为字节兼容子集；未真机发布 |
+| P0-05 | `obfuscation.rs` | 14 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手与 fallback 按源码 pin | CLI 接线 + 真 eMule basic obfuscation 握手观测完成；768-bit DH 私钥/模幂仍注入，client↔server 路径未闭合 |
+| P0-06 | `shared_publish.rs` | 11 | 扫描/单 hash 互斥/懒 hashset/known 库/0x15 发布包按源码 pin | CLI 接线 + 真实 server 0x15 与 known.met 往返观测完成；注册正反不一致、known2.64 未落盘、未判 pass |
 | P0-07 | `emule_queue.rs` | 10 | score 公式、friend slot、15 分钟 bonus、LowID=0、动态 slot、QueueRank 12B 按源码 pin | 未替换 `stack.rs::UploadQueue`；未真机排队对拍 |
 | P0-08 | `i64wire.rs` | 7 | 0xA1/0xA2/0xA3、FileIdentifier、0xA9/0xB0 与 u64 边界按源码 pin | 未接入下载/上传状态机；无 >4 GiB 真机传输 |
-| P0-09 | `server_list.rs` | 10 | server.met 0x0E/0x0F、dynIP、UDP key/obf port、0x98/0x92/0x90、0x21 上限 5、0x96/0x97 按源码 pin | 未接 UDP socket；未多 server 真机搜索 |
+| P0-09 | `server_list.rs` | 10 | server.met 0x0E/0x0F、dynIP、UDP key/obf port、0x98/0x92/0x90、0x21 上限 5、0x96/0x97 按源码 pin | CLI 接线 + 真实 server UDP 0x97/0x99 观测完成；多 server / server.met 自动更新、dynIP 未闭合 |
 | P1-01 | `shared_browse.rs` | 9 | 0x4A/0x4B/0x5D/0x5F/0x5E/0x60/0x61、pseudo-dir、tag 顺序按源码 pin | CLI 接线 + 真机三臂观测已完成；pseudo-name 生成本地侧未实现、未判 pass |
 | P1-02 | `a4af.rs` | 10 | A4AF 触发/评分/DoSwap、sources 参数、hostname 保留按源码 pin | 无真实 DNS；IP filter/crypt 协商简化 |
 | P1-03 | `comments.rs` | 12 | rating 打包（HIBYTE=percent）、spam threshold、notes tag 顺序按源码 pin | 持久化学习循环简化；未真机 KAD notes |
@@ -95,11 +100,11 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | 部分：编解码与 CLI 已有，无真机 ACK/命中闭环，路由维护不完整 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索，归档 JSON |
 | P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 未实现；仅 `is_low_id()` 判定与 SX2 低 ID 过滤 | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 双机 LowID 场景真机闭环 |
 | P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 未实现；`codecs.rs` 返回 `Unsupported` | 384-bit RSA 密钥生成、PKCS#1 v1.5 SHA-1 签名、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | 真 eMule credit 互认：改 IP 后 score 仍归属同一 userhash |
-| P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 未实现；KAD UDP 混淆已有但不能外推 | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 真 eMule 强制加密连接与 UDP 包 |
-| P0-06 | 共享目录扫描、后台 hash、hash 库持久化与主动发布 `OP_OFFERFILES 0x15` | `SharedFileList.cpp:412,753,791,1215,1377`；`KnownFile.cpp:348,497,943`；`AICHSyncThread.cpp:48`；`Opcodes.h:161` | 部分：serve 使用显式 `SharedFile`，无扫描/持久化/发布 | `.met`/`known.met`/`known2.64` 兼容、单 hash 线程互斥、懒生成 hashset、发布包 tag 顺序一致 | 重启后共享集与 hashset 保持，真 server 收到 `0x15` |
+| P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 源码 pin + CLI `obfuscated-handshake`；真 eMule 0.60d 接受 client↔client basic 握手（见 §0.1.1）；client↔server DH 仍为注入 S | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 真 eMule 强制加密连接与 UDP 包；本轮只闭合 basic client↔client 握手 |
+| P0-06 | 共享目录扫描、后台 hash、hash 库持久化与主动发布 `OP_OFFERFILES 0x15` | `SharedFileList.cpp:412,753,791,1215,1377`；`KnownFile.cpp:348,497,943`；`AICHSyncThread.cpp:48`；`Opcodes.h:161` | 源码 pin + CLI `offer-files`；真实文件扫描/hash、known.met 往返、真实 server 0x15 已观测（见 §0.1.1）；一次登记被独立连接看到、另一次 A/B 未复现 | `.met`/`known.met`/`known2.64` 兼容、单 hash 线程互斥、懒生成 hashset、发布包 tag 顺序一致 | 重启后共享集与 hashset 保持；已知发布登记不稳定，未闭合 |
 | P0-07 | 完整上传队列：QueueScore、好友槽、文件优先级、动态槽位、QueueRank | `UploadQueue.cpp:307,388,423,538,693,807,868,1080`；`UploadClient.cpp:144,157,193`；`UploadBandwidthThrottler.cpp:312` | 部分：N 槽 + FIFO/本地 credit，无好友槽/文件优先级/完整 QueueRank | score = 等待秒数 × credit ratio × file-prio 因子、15 分钟 bonus cap、friend slot `0x0FFFFFFF`、LowID offline=0、动态 slot 公式一致 | 真 eMule 排队位置与本项目计算值逐项对拍 |
 | P0-08 | >4 GiB：I64 包 `0xA1/0xA2/0xA3`、FileIdentifier `0xA9/0xB0`、64-bit tag | `Opcodes.h:277-286`；`ListenSocket.cpp:544-584,930-1128`；`PartFile.cpp` | 未实现；`lib.rs:12` 明确排除 | 64-bit offset 字节序、FileIdentifier(MD4+size+AICH)、multipacket 嵌套与边界一致 | >4 GiB 测试文件真机双向传输 |
-| P0-09 | server.met 自动更新、dynIP、UDP global search `0x98/0x92/0x90`、Search More `0x21`、UDP ping/UDP key | `ServerList.cpp:66,104,128,258,599,778,926`；`ServerSocket.cpp:71,206-233,408,475`；`UDPSocket.cpp:224,314,420,432,557`；`SearchResultsWnd.cpp:271-311,1278` | 部分：手工 server + 单次 TCP 搜索 | server.met v0x0E/0x0F tags、dynIP 解析、UDP 三 opcode 选择、challenge、0x21 最多 5 次一致 | 多 server 真机搜索，归档结果数与解析树 |
+| P0-09 | server.met 自动更新、dynIP、UDP global search `0x98/0x92/0x90`、Search More `0x21`、UDP ping/UDP key | `ServerList.cpp:66,104,128,258,599,778,926`；`ServerSocket.cpp:71,206-233,408,475`；`UDPSocket.cpp:224,314,420,432,557`；`SearchResultsWnd.cpp:271-311,1278` | 源码 pin + CLI `udp-server`；真实 server UDP 0x97/0x99 与版本自动选择已观测（见 §0.1.1）；server.met 自动更新/dynIP/0x21 仍未闭合 | server.met v0x0E/0x0F tags、dynIP 解析、UDP 三 opcode 选择、challenge、0x21 最多 5 次一致 | 多 server 真机搜索，归档结果数与解析树 |
 
 ## P1：协议完整性与来源管理
 
