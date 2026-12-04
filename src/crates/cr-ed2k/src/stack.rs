@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::aich::{self, AichHashSet};
+use crate::callback as cb;
 use crate::credit::CreditLedger;
 use crate::kad::{ed2k_hash, ed2k_part_hashes, ED2K_PART_SIZE};
 use crate::source_exchange::{self as sx, SourceRecord};
@@ -265,6 +266,138 @@ impl UploadQueue {
     }
     pub fn queued(&self) -> usize {
         self.waiting.len()
+    }
+}
+
+/// P0-03: a connection-level view of a low-ID callback event.
+///
+/// This is deliberately a *hint*, not a claim that `TryToConnect()` succeeded:
+/// eMule still checks the transfer state, file hash, buddy verification and
+/// connect options before it opens a socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallbackConnectionHint {
+    /// Which eMule callback branch produced this hint.
+    pub kind: &'static str,
+    /// Peer TCP address carried by the frame. `None` for `0x95`, where the
+    /// peer IP must be supplied by the UDP socket that received the request.
+    pub ip: Option<[u8; 4]>,
+    pub port: u16,
+    /// Requested file, when the callback frame names one.
+    pub file_hash: Option<Hash16>,
+    /// Peer userhash / client ID hash, for `0x95` where no file is named.
+    pub identity: Option<Hash16>,
+}
+
+/// Runtime adapter that turns callback wire frames into connection hints.
+///
+/// [`cb::CallbackSession`] owns the wire decode/state transition; this wrapper
+/// adds the stack-level decision surface used by the CLI socket probes. It is
+/// intentionally separate from [`serve`]/[`download`]: server `0x35/0x36` and
+/// buddy `0x99/0x9A/0x94/0x95` arrive on different sockets and are driven by
+/// the CLI probe paths, not by the upload/download loop.
+#[derive(Debug, Clone)]
+pub struct CallbackController {
+    session: cb::CallbackSession,
+    our_kad_id: Option<Hash16>,
+}
+
+impl CallbackController {
+    pub fn new(low_id: u32) -> Self {
+        Self { session: cb::CallbackSession::new(low_id), our_kad_id: None }
+    }
+
+    /// A `0x99` buddy callback is only actionable after the `check_hash` XOR
+    /// check; callers that know their Kad ID should supply it here.
+    pub fn with_kad_id(low_id: u32, our_kad_id: Hash16) -> Self {
+        Self { session: cb::CallbackSession::new(low_id), our_kad_id: Some(our_kad_id) }
+    }
+
+    pub fn session(&self) -> &cb::CallbackSession {
+        &self.session
+    }
+
+    pub fn state(&self) -> &cb::CallbackState {
+        self.session.state()
+    }
+
+    pub fn events(&self) -> &[cb::CallbackEvent] {
+        self.session.events()
+    }
+
+    /// `0x1C` payload; the caller adds the eD2k TCP frame header.
+    pub fn request_payload(&mut self) -> Vec<u8> {
+        self.session.request_payload()
+    }
+
+    /// Complete `0xE3 1C <len> <body>` frame for socket-level probes.
+    pub fn request_frame(&mut self) -> Vec<u8> {
+        let payload = self.request_payload();
+        w::frame(w::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &payload)
+    }
+
+    /// Feed one already-framed eD2k packet into the callback state machine.
+    /// Unrelated opcodes are recorded as `Ignored` rather than treated as
+    /// callback success.
+    pub fn observe(&mut self, packet: &w::Packet) -> Result<cb::CallbackEvent, String> {
+        self.session
+            .on_frame(packet.opcode, &packet.payload)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Translate the latest state into the connection attempt eMule would
+    /// consider. `None` means there is no actionable callback yet.
+    pub fn connection_hint(&self) -> Option<CallbackConnectionHint> {
+        match self.state() {
+            cb::CallbackState::ServerCallbackRequested(req) => {
+                Some(CallbackConnectionHint {
+                    kind: "server-callback",
+                    ip: Some(req.ip),
+                    port: req.port,
+                    file_hash: None,
+                    identity: None,
+                })
+            }
+            cb::CallbackState::BuddyCallback(c) => {
+                let verified = match self.our_kad_id {
+                    Some(id) => cb::check_hash_matches_kad_id(&c.check_hash, &id),
+                    None => false,
+                };
+                if !verified {
+                    return Some(CallbackConnectionHint {
+                        kind: "buddy-callback-check-hash-unverified",
+                        ip: Some(c.ip),
+                        port: c.tcp_port,
+                        file_hash: Some(c.file_hash),
+                        identity: None,
+                    });
+                }
+                Some(CallbackConnectionHint {
+                    kind: "kad-buddy-callback",
+                    ip: Some(c.ip),
+                    port: c.tcp_port,
+                    file_hash: Some(c.file_hash),
+                    identity: None,
+                })
+            }
+            cb::CallbackState::BuddyReaskTcp(r) => Some(CallbackConnectionHint {
+                kind: "buddy-reask-tcp",
+                ip: Some(r.dest_ip),
+                port: r.dest_port,
+                file_hash: Some(r.file_hash),
+                identity: None,
+            }),
+            cb::CallbackState::DirectCallback(d) => Some(CallbackConnectionHint {
+                kind: "direct-callback-udp",
+                ip: None,
+                port: d.tcp_port,
+                file_hash: None,
+                identity: Some(d.userhash),
+            }),
+            cb::CallbackState::Idle
+            | cb::CallbackState::LowIdRequestSent { .. }
+            | cb::CallbackState::ServerCallbackFailed
+            | cb::CallbackState::BuddyReaskUdp(_) => None,
+        }
     }
 }
 
@@ -1451,5 +1584,102 @@ mod tests {
         assert_eq!(turn_budget(&gated), w::BLOCKSIZE as usize);
         let unlimited = ServeConfig { max_in_flight_bytes: None, ..d };
         assert_eq!(turn_budget(&unlimited), usize::MAX);
+    }
+
+    #[test]
+    fn callback_controller_turns_server_requested_into_connection_hint() {
+        let mut c = CallbackController::new(0x001a_6850);
+        let frame = c.request_frame();
+        let parsed = w::parse_frame(&frame).unwrap();
+        assert_eq!(parsed.protocol, w::PROT_EDONKEY);
+        assert_eq!(parsed.opcode, cb::OP_CALLBACKREQUEST);
+        assert_eq!(cb::parse_callback_request(&parsed.payload).unwrap(), 0x001a_6850);
+
+        let body = cb::build_callback_requested([192, 168, 1, 209], 4662, None, None).unwrap();
+        let event = c
+            .observe(&w::Packet {
+                protocol: w::PROT_EDONKEY,
+                opcode: cb::OP_CALLBACKREQUESTED,
+                payload: body,
+            })
+            .unwrap();
+        assert!(matches!(event, cb::CallbackEvent::ServerCallbackRequested(_)));
+        let hint = c.connection_hint().unwrap();
+        assert_eq!(hint.kind, "server-callback");
+        assert_eq!(hint.ip, Some([192, 168, 1, 209]));
+        assert_eq!(hint.port, 4662);
+        assert_eq!(hint.file_hash, None);
+    }
+
+    #[test]
+    fn callback_controller_rejects_failed_and_unverified_buddy_hints() {
+        let mut failed = CallbackController::new(0x001a_6850);
+        failed
+            .observe(&w::Packet {
+                protocol: w::PROT_EDONKEY,
+                opcode: cb::OP_CALLBACK_FAIL,
+                payload: Vec::new(),
+            })
+            .unwrap();
+        assert!(failed.connection_hint().is_none());
+
+        let kad_id = [0x11u8; 16];
+        let check_hash = kad_id.map(|b| b ^ 0xff);
+        let file_hash = [0x22u8; 16];
+        let body = cb::build_callback(&check_hash, &file_hash, [192, 168, 1, 209], 4662);
+        let verified = CallbackController::with_kad_id(0x001a_6850, kad_id);
+        let mut verified = verified;
+        verified
+            .observe(&w::Packet {
+                protocol: w::PROT_EDONKEY,
+                opcode: cb::OP_CALLBACK,
+                payload: body.clone(),
+            })
+            .unwrap();
+        assert_eq!(verified.connection_hint().unwrap().kind, "kad-buddy-callback");
+
+        let mut unverified = CallbackController::new(0x001a_6850);
+        unverified
+            .observe(&w::Packet {
+                protocol: w::PROT_EDONKEY,
+                opcode: cb::OP_CALLBACK,
+                payload: body,
+            })
+            .unwrap();
+        assert_eq!(
+            unverified.connection_hint().unwrap().kind,
+            "buddy-callback-check-hash-unverified"
+        );
+    }
+
+    #[test]
+    fn callback_controller_keeps_reask_and_direct_callback_distinct() {
+        let mut c = CallbackController::new(0x001a_6850);
+        let file_hash = [0x33u8; 16];
+        let reask = cb::build_reask_callback_tcp([192, 168, 1, 210], 4663, &file_hash, &[]);
+        c.observe(&w::Packet {
+            protocol: w::PROT_EDONKEY,
+            opcode: cb::OP_REASKCALLBACKTCP,
+            payload: reask,
+        })
+        .unwrap();
+        let hint = c.connection_hint().unwrap();
+        assert_eq!(hint.kind, "buddy-reask-tcp");
+        assert_eq!(hint.ip, Some([192, 168, 1, 210]));
+        assert_eq!(hint.file_hash, Some(file_hash));
+
+        let userhash = [0x44u8; 16];
+        let direct = cb::build_direct_callback_req(4664, &userhash, cb::DIRECT_UDP_CALLBACK);
+        c.observe(&w::Packet {
+            protocol: w::PROT_EDONKEY,
+            opcode: cb::OP_DIRECTCALLBACKREQ,
+            payload: direct,
+        })
+        .unwrap();
+        let hint = c.connection_hint().unwrap();
+        assert_eq!(hint.kind, "direct-callback-udp");
+        assert_eq!(hint.ip, None);
+        assert_eq!(hint.port, 4664);
+        assert_eq!(hint.identity, Some(userhash));
     }
 }

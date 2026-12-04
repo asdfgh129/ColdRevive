@@ -29,7 +29,9 @@
   - K-03：首轮因同宿主压测造成 123 个 >2 s 采样间隔（最大 72 s）已作废，证据
     `kpi-k03-contaminated-20261201T024500Z/`；量具加 `gap_sec`/`read_ms`。
     干净窗口在 221 `k03-soak-v2`（`/opt/cr-k03-72h-v2`），12-01T02:42Z 起、
-    约 12-04T10:42Z 结束；自动化改到 12-04 23:00 +08 收口，勿提前判定。
+    约 12-04T02:42Z 结束（=10:42 +08；此前写成 10:42Z 是时区混写）。`report.json` 已于
+    12-04T02:43Z 生成，`window_complete=true`、`gaps_gt_2s=0`、`crashes=0`（仅观测）；
+    自动化 12-04 23:00 +08 收口，勿提前判定 pass。
   - K-04：已用只读 `seed-tasks` 逐任务计数隔离后台上行（守护进程新增命令），
     1 基准 + 3×10 min：劣化 0.18/0.69/1.99%，配置 QoS 上限 20 MB/s 逐点越限 0 次；
     `foreground_full_window=false` 与更严格代理的突发点如实保留，脚本不置 pass。
@@ -86,11 +88,17 @@
 - 2026-12-04 KAD E4 帧修复：生产 `publish-source/search-source` 曾把 KAD UDP 误套 eD2k TCP
   `<E3><len32>`；改 `<E4><opcode>` 后，209 真 eMule 0.60d 与 222 真 aMule 源字典均取得
   `0x4B` ACK + 反向 `0x3B` 命中（source_id 与声明 ID 一致）；209 在责任区 `--key-hex` 下
-  关键词 `0x43/0x33` 闭合；222 关键词与 119 公网 aMule 仍负面（119 有 AddContact2 断言）。
+  关键词 `0x43/0x33` 闭合；222 关键词随后在 v2.4.213 也闭合（见下）。
   `TAG_SOURCEIP` 实测 `0xFE`，`candidate_host` 用它而非节点 IP。**不写公网普遍可用，不判 pass**；
   P0-04/P0-07/P0-08/P1-01/P1-02/P1-03/P1-06 真闭环仍未做。
+- 2026-12-04 v2.4.213：HELLO_REQ 的 `<tcp u16>` 必须非零且等于对外 TCP 端口；**不得置
+  `TAG_KADMISCOPTIONS=0x04`**，因 aMule 2.3.3 `Process2HelloRequest → AddContact2(outRequestsACK=NULL)`
+  会 wxFAIL（日志 `KademliaUDPListener.cpp:AddContact2:410`）。生产 CLI 已改；222/119 断言计数归零，
+  222 关键词 `0x43/0x33` 命中；119 仍 firewalled 且源发布/检索无 ACK，公网 KAD 仍 BLOCKED。
+  P0-03 增加 `cr_ed2k::stack::CallbackController`，CLI probe-server/harness 都经它解析 callback 帧并给连接提示，
+  真 server 仍只回 `0x34/0x38`，未闭合。`scripts/monitor_running_tests.py` 的 221 SSH 用户是 `root`。
 - 2026-12-03 20:50 WebUI：`cr-api::webui` 已扩为八页（搜索/传输/共享/KAD/服务器/连接端口/目录/限速设置，无消息/IRC），数据走 `coldrevived::ui_api` 的 `coldrevive.ui*` 只读 JSON-RPC；`uiAction` 是唯一写方法且纳入 mutating 鉴权。`uiServerSearch` 复用真 server 登录/搜索，公网 server 必须显式 allow_public。页面完成 ≠ eMule 功能完备，DOC-49 §0.2 已逐页列出 P0-06/P2-02 等未闭合项；WebUI 冒烟不判 pass。
-- 回归历史 905/0/0（2026-12-04 v2.4.211，KAD E4 帧修复后；869/0/0 为 2026-12-03 v2.4.207，P0-05/06/09 CLI 接线后；865/0/0 为 v2.4.206 WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
+- 回归历史 909/0/0（2026-12-04 v2.4.213，callback controller + HELLO ACK 修复后；905/0/0 为 v2.4.211，KAD E4 帧修复后；869/0/0 为 2026-12-03 v2.4.207，P0-05/06/09 CLI 接线后；865/0/0 为 v2.4.206 WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
   `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
   隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。

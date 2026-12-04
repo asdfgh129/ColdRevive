@@ -53,3 +53,12 @@ tests/e2e/w25-daemon/reports/compat-*.json -text
 
 # 2026-12-03/04 KAD 源/关键词对真 eMule 0.60d 与真 aMule 的握手、无应答与闭环观测。
 tests/e2e/w25-daemon/reports/kad-*.json -text
+
+# 2026-12-04 callback controller、HELLO TCP/ACK 修复、长跑监控与回归日志。
+tests/e2e/w25-daemon/reports/compat-p0-callback-*-controller-20261204.json -text
+tests/e2e/w25-daemon/reports/running-tests-monitor-*.json -text
+tests/e2e/w25-daemon/reports/regression-callback-controller-*.log -text
+tests/e2e/w25-daemon/reports/regression-hello-misc-fix-*.log -text
+tests/e2e/w25-daemon/reports/build-hello-*-20261204.log -text
+tests/e2e/w25-daemon/reports/build-callback-controller-20261204.log -text
+tests/e2e/w25-daemon/reports/regression-full-20261204-ackfix.log -text

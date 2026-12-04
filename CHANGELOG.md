@@ -1,3 +1,37 @@
+## [2.4.213] - 2026-12-04 — callback 连接提示与 KAD HELLO 真机修复
+
+> 修复真机发现的两个具体问题：callback 只停在编解码层、HELLO_REQ 触发 aMule AddContact2 断言。
+> 不判 pass，G4 / R-02 / 六字段门禁不变，K-03/K-08 未触碰。
+
+- `cr_ed2k::stack::CallbackController` 把 `0x35/0x36/0x99/0x9A/0x94/0x95` 解析为连接提示，
+  0x99 额外做 `check_hash XOR 0xFF == KadID` 校验；`compat callback probe-server/probe-harness`
+  改走该控制器。真实 server 仍只回 `0x34/0x38`，P0-03 未闭合。
+- `kad_hello` 的 HELLO_REQ 改为写入真实 `--tcp-port`，并停止置 `TAG_KADMISCOPTIONS=0x04`；
+  keyword CLI 新增 `--tcp-port` 并输出 `tcp_port_advertised`。aMule 2.3.3 的
+  `Process2HelloRequest → AddContact2(outRequestsACK=NULL)` 不再触发 `wxFAIL`，222/119 断言计数归零。
+- 222 aMule 关键词 `0x43` ACK + `0x33` 反向命中；119 公网 aMule HELLO try2 成功但源发布/检索仍无
+  `0x4B/0x3B`，如实归档负面观测。209 eMule 源保持闭环，关键词本轮两次 bootstrap 超时另归档。
+- 修复 `scripts/monitor_running_tests.py` 读 K-03 report 的 SSH 用户；五节点与 K-03 监控六项均 ok，
+  K-03 `window_complete=true`、`gaps_gt_2s=0`、`crashes=0`、`sample_count=259041`，不替所有者判 pass。
+- 文档：PROTO v2.16、DOC-49 v1.7；证据归档 `TEST-RUNS-2026-12-04.md`
+  （CALLBACK-CONTROLLER / KAD-HELLO-ACKFIX / RUNNING-TESTS-MONITOR / REGRESSION）。
+- 验证：全工作区回归 909 passed / 0 failed，`scripts/build_docs.py --check` 通过。
+
+## [2.4.212] - 2026-12-04 — 运行中测试只读异常监控
+
+> 新增脚本与每小时自动化，尽早发现 72 h 窗口里的进程/单元/事件停滞，不判 pass。
+
+- 新增 `scripts/monitor_running_tests.py`：只读检查 BETA-P01～P05 的 events.jsonl 时间戳与行数、
+  systemd 单元、`coldrevived --node-id` 进程，以及 221 上 K-03 `report.json`；
+  不读 config.json，不输出 `node_salt` / `rpc_secret`，不修改远端状态。
+- 异常口径：事件文件缺失、超过 2.5 h 未增长、单元非 active、目标节点进程缺失或 SSH 不可达；
+  只输出观测，不生成成功率或可达率，六字段门禁不动。
+- 首次基线（2026-12-04T03:19Z）：P01～P05 与 K-03 均 ok；K-03报告复核
+  `window_complete=true`、`gaps_gt_2s=0`、`crashes=0`。此前「12-04T10:42Z 结束」是 UTC/+08 混写，
+  实际为 10:42 +08（02:42Z），soak 已正常结束，不是异常。
+- 每小时监控自动化有效期至 2026-12-07T12:00 +08；不替代 K-03/K-08 的一次性收口导出。
+  验证：异常阈值调至 0.01 h 时五节点全部正确报 anomaly；`scripts/build_docs.py --check` 通过。
+
 ## [2.4.211] - 2026-12-04 — KAD E4 帧修复、真机闭环与剩余模块诊断
 
 > 修复生产 CLI 的 KAD UDP 帧头误用；取得真 eMule/aMule 源字典闭环与真 eMule 关键词闭环。

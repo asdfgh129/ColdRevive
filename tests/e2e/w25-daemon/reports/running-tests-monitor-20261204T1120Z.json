@@ -1,0 +1,88 @@
+{
+  "schema": "coldrevive.running-tests-monitor/v1",
+  "checked_at_utc": "2026-12-04T03:19:33.867241Z",
+  "stale_after_hours": 2.5,
+  "nodes": [
+    {
+      "node": "BETA-P01",
+      "location": "local-windows",
+      "events_path": "C:\\Users\\bemin\\AppData\\Local\\Temp\\cr-k08-p01\\events.jsonl",
+      "window_end_utc": "2026-12-04T06:55:48Z",
+      "anomalies": [],
+      "window_complete_by_clock": false,
+      "last_event_mtime_utc": "2026-12-04T02:55:52Z",
+      "event_lines": 69,
+      "event_age_hours": 0.39,
+      "process_check": "not_available_on_local_windows",
+      "state": "ok"
+    },
+    {
+      "node": "BETA-P02",
+      "location": "192.168.1.221",
+      "events_path": "/opt/cr-k08-P02/events.jsonl",
+      "window_end_utc": "2026-12-07T03:02:03Z",
+      "anomalies": [],
+      "window_complete_by_clock": false,
+      "last_event_mtime_utc": "2026-12-04T03:02:03Z",
+      "event_lines": 1,
+      "event_age_hours": 0.29,
+      "process_seen": true,
+      "state": "ok"
+    },
+    {
+      "node": "BETA-P03",
+      "location": "192.168.1.222",
+      "events_path": "/opt/cr-k08-P03/events.jsonl",
+      "window_end_utc": "2026-12-04T08:26:17Z",
+      "anomalies": [],
+      "window_complete_by_clock": false,
+      "last_event_mtime_utc": "2026-12-04T02:26:17Z",
+      "event_lines": 67,
+      "event_age_hours": 0.89,
+      "process_seen": true,
+      "state": "ok"
+    },
+    {
+      "node": "BETA-P04",
+      "location": "119.29.150.254",
+      "events_path": "/opt/cr-k08-P04/events.jsonl",
+      "window_end_utc": "2026-12-04T07:08:13Z",
+      "anomalies": [],
+      "window_complete_by_clock": false,
+      "last_event_mtime_utc": "2026-12-04T03:08:14Z",
+      "event_lines": 69,
+      "event_age_hours": 0.19,
+      "process_seen": true,
+      "state": "ok"
+    },
+    {
+      "node": "BETA-P05",
+      "location": "82.157.68.159",
+      "events_path": "/opt/cr-k08-P05/events.jsonl",
+      "window_end_utc": "2026-12-04T07:08:14Z",
+      "anomalies": [],
+      "window_complete_by_clock": false,
+      "last_event_mtime_utc": "2026-12-04T03:08:15Z",
+      "event_lines": 69,
+      "event_age_hours": 0.19,
+      "process_seen": true,
+      "state": "ok"
+    }
+  ],
+  "k03": {
+    "report_path": "/opt/cr-k03-72h-v2/report.json",
+    "window_complete": "True",
+    "gaps_gt_2s": "0",
+    "crashes": "0",
+    "sample_count": "259041",
+    "anomalies": [],
+    "state": "ok"
+  },
+  "verdict": "observation_only: no pass, no success rate, no reachability rate",
+  "summary": {
+    "ok": 6,
+    "anomaly": 0,
+    "blocked": 0,
+    "complete_observation_window": 0
+  }
+}

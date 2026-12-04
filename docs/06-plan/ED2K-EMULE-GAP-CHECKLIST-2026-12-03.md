@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.6
+version: 1.7
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -109,6 +109,9 @@ updated: 2026-12-04
 > 证据：`tests/e2e/w25-daemon/reports/compat-p0-callback-*.json`（2026-12-04），
 > 已归档到 `tests/ARCHIVE/TEST-RUNS-2026-12-04.md`（CALLBACK-P0，INFO）。
 > P0-03 仍未闭合；`probe-server` 的 `--login` 会在有 `--low-id` 时尊重显式值，否则使用 server 刚分配的 ID。
+> 2026-12-04 后续补上 `cr_ed2k::stack::CallbackController`：CLI 的 `probe-server` 与
+> `probe-harness` 均通过它把 `0x35/0x36/0x99/0x9A/0x94/0x95` 解析为连接提示
+> （含 0x99 的 `check_hash` XOR 校验），但真实 server 仍无 `0x35/0x36`，未取得双机 LowID 闭环，不判 pass。
 
 ### 0.1.5 KAD E4 帧修复与真机闭环（2026-12-04）
 
@@ -121,14 +124,32 @@ updated: 2026-12-04
 | 真 eMule 源字典 | 209 `192.168.1.209:41296`，132 B 文件，`--hello-try2` | `0x44` 回 `0x4B`（`ack=true`, `load=0/1`）；`0x34` 回 `0x3B`，`answers=1`，`source_id=8b16f5d52b1255dc09b7439cda389c23` 等于发布时声明的 sourceID（MD4 复核一致） | 单一 LAN 真 eMule；candidate 未做 TCP 下载验证 |
 | 真 aMule 源字典 | 222 `192.168.1.222:4672`（已用真 eMule `nodes.dat` 播种），1 MiB 文件 | `0x4B` `load=1`；`0x34` 命中 1 条，tag `0xFE=192.168.1.210`、`0xFD=4662`、`0xFC=46710` | aMule 自报 `Kad: Connected (firewalled)`；不外推其防火墙/路由完备 |
 | 真 eMule 关键词 | 209，`--key-hex ddbb80f9…`（top_chunk=1，责任区内），`--publish-file` + 随后 `search` | `0x43` ACK=1；`0x33` 回 1 条，fileID/文件名/大小与已发布文件一致 | key 是显式 hex 覆盖（`key_source=hex_override`），不是自然 MD4(term) 的公网命中 |
-| 真 aMule 关键词 | 222，`--key-hex fb1ae88c…`（top_chunk=7） | 未收到 `0x4B`/`0x3B` | 负面观测如实归档；aMule 关键词索引仍未闭合 |
-| 公网 aMule | 119 `119.29.150.254:6881`，STUN 映射 + 责任区内文件ID 重采 | HELLO try2 成功，但源发布/检索均超时；aMule 日志出现 `AddContact2` 断言 | 公网 KAD 仍 BLOCKED，不写「公网普遍可用」；无成功率/可达率 |
+| 真 aMule 关键词 | 222，`--key-hex fb1ae88c…`（top_chunk=7），HELLO 填非零 TCP 端口且不置 ACK 位 | `0x43` ACK=1；`0x33` 回 1 条，fileID/文件名/大小与已发布文件一致；`AddContact2` 断言计数 0 | 修复前的负面观测仍归档作前后对照；当前只证明单一 LAN aMule 节点 |
+| 公网 aMule | 119 `119.29.150.254:6881`，STUN 映射 + 责任区内文件ID 重采，HELLO 修复后 | HELLO try2 成功、`requests_ack=false`、`AddContact2` 断言计数 0；源发布/检索仍超时，无 `0x4B/0x3B` | 公网 KAD 仍 BLOCKED，不写「公网普遍可用」；无成功率/可达率 |
 
 > 证据：`tests/e2e/w25-daemon/reports/kad-source-*-framefix-20261204.json`、
 > `kad-keyword-*-real-*-tolerance-20261204.json`、`kad-source-publish-public-amule-119-tolerance-*.json`、
 > `kad-firewall-assist-amule-119-20261204.json`，已归档 `TEST-RUNS-2026-12-04.md`（KAD-FRAMEFIX，INFO）。
 > 同时 19 条 `compat` 本地诊断与 5 GiB `i64wire check` 全部执行并归档（COMPAT-LOCAL，INFO）；
 > 全量回归 905 passed / 0 failed，docs `--check` 通过（REGRESSION）。六字段门禁与 G4/R-02 不变。
+
+### 0.1.6 HELLO TCP 端口与 ACK 位修复（2026-12-04）
+
+> 第二个真机根因：`kad_hello` 曾把 `HELLO_REQ` 的 TCP 端口写 0，并置
+> `TAG_KADMISCOPTIONS=0x04`。aMule 2.3.3 `Process2HelloRequest → AddContact2(..., outRequestsACK=NULL)`
+> 对 0x04 执行 `wxFAIL`，日志中反复出现 `KademliaUDPListener.cpp:AddContact2:410` 断言。
+> 生产 CLI 现在把 `--tcp-port` 写入 HELLO_REQ，并且**不请求** HELLO_RES_ACK；
+> 对端在 HELLO_RES 里主动请求 ACK 时仍会回 `0xE4 0x03`。加单测锁死此行为。
+
+| 观测 | 结果 | 边界 |
+|---|---|---|
+| 222 aMule 关键词 | 修复后 `0x43` ACK=1、`0x33` 命中 1 条；`AddContact2` 计数 0 | 单一 LAN aMule 节点，不外推公网 |
+| 119 公网 aMule | `requests_ack=false`、断言计数 0，HELLO try2 成功；源发布/检索仍无 `0x4B/0x3B` | 公网 KAD 仍 BLOCKED；aMule 自报 firewalled |
+| 209 eMule 源字典 | 修复后 `0x44` ACK、`0x34` 命中均保持 | 关键词两次 bootstrap 超时，另作负面/瞬态观测归档 |
+
+> 证据：`tests/e2e/w25-daemon/reports/kad-keyword-*-ackfix-20261204.json`、
+> `kad-source-*-ackfix-20261204.json`、`TEST-RUNS-2026-12-04.md`（KAD-HELLO-ACKFIX，INFO）。
+> 回归 909 passed / 0 failed，docs `--check` 通过。门禁与 G4/R-02 不变。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 

@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.15
+version: 2.16
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.15 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
+> 编号 DOC-09 · 版本 2.16 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -122,6 +122,12 @@ RC4 信封、`udp_verify_key(kad_udp_key, 对端可见 IP)` 派生与 `HELLO_REQ
 **实测校正**：aMule KAD 混淆的 KadID key base 是线上 16 字节原序（不是逐 4 字节反转），
 try-2 key base 用 `PokeUInt32` 的主机小端字节，只有 crypt header 里的 verify key 是 BE。
 `BOOTSTRAP` / `0x21` 问路仍保持明文（实测可应答）；索引帧是否混淆按目标能力选择。
+**HELLO_REQ 生产约束（v2.4.213 真机校正）**：`HELLO_REQ` 的 `<tcp u16>` 必须是非零且与该节点对外公布的
+TCP 端口一致；同时不得在该请求里置 `TAG_KADMISCOPTIONS=0x04`（REQUEST_ACK）。aMule 2.3.3
+`Process2HelloRequest → AddContact2(..., outRequestsACK=NULL)` 会对该 bit 执行 `wxFAIL`
+（`KademliaUDPListener.cpp:AddContact2:410`），而 `HELLO_RES` 路径传入非 NULL 时可以合法请求 ACK。
+生产 CLI 修复后 222/119 的断言计数归零，222 aMule 关键词 `0x43/0x33` 闭环；119 仍为 firewalled
+负面观测，不得外推公网普遍可用。
 
 | 项 | 规定 |
 | :--- | :--- |

@@ -393,14 +393,20 @@ fn bootstrap(sock: &UdpSocket, dest: SocketAddr, timeout: Duration, pacer: &mut 
 /// aMule 只接受 try-2（2026-11-23）。若 HELLO_RES 要求 ACK，则用回包里的
 /// senderVerifyKey 回 HELLO_RES_ACK。拿不到对方 KadUDPKey 时不谎称验证通过。
 fn kad_hello(sock: &UdpSocket, dest: SocketAddr, target_id: &[u8; 16],
-             peer_key: Option<u32>, our_ip: Option<[u8; 4]>, udp_port: u16,
+             peer_key: Option<u32>, our_ip: Option<[u8; 4]>, tcp_port: u16, udp_port: u16,
              use_try2: bool, use_plain: bool, timeout: Duration, pacer: &mut Pacer) -> Result<Json, String> {
     let receiver_key = match (peer_key, our_ip) {
         (Some(k), Some(ip)) => kad_obfuscate::udp_verify_key(k, ip),
         _ => 0,
     };
     let our_id = kad_obfuscate::our_node_id();
-    let req = hello_req(&our_id, 0, udp_port, KAD_MISCOPT_REQUEST_ACK);
+    // aMule `AddContact2` reads the TCP port from HELLO_REQ and rejects zero.
+    // Publishing already advertises `--tcp-port`; the HELLO handshake must match it.
+    // Do NOT set KAD_MISCOPT_REQUEST_ACK in HELLO_REQ: aMule 2.3.3
+    // `Process2HelloRequest` calls AddContact2 with outRequestsACK == NULL and
+    // hits wxFAIL whenever bit 0x04 is present. We still honour an ACK bit in
+    // HELLO_RES from peers that use the three-way handshake.
+    let req = hello_req(&our_id, tcp_port, udp_port, 0);
     let envelope = if use_plain {
         KadEnvelope::Plain
     } else if use_try2 && receiver_key != 0 {
@@ -424,6 +430,7 @@ fn kad_hello(sock: &UdpSocket, dest: SocketAddr, target_id: &[u8; 16],
     };
     Ok(Json::obj(vec![
         ("hello_envelope", Json::s(if use_plain { "plain" } else if use_try2 && receiver_key != 0 { "try2" } else { "try0" })),
+        ("requests_ack", Json::b(false)),
         ("receiver_verify_key", Json::n(receiver_key as f64)),
         ("rtt_ms", Json::n(ms as f64)),
         ("obfuscated_response", Json::b(obfuscated)),
@@ -1146,7 +1153,7 @@ fn run_kad_source(args: &[String], publish: bool) -> Result<Json, String> {
         envelopes.insert(key.clone(), env);
         if do_hello && t.id != [0u8; 16] {
             let rec = match kad_hello(&sock, t.addr.into(), &t.id, peer_udp_key, our_public_ip,
-                                      advertised_udp_port, hello_try2, hello_plain,
+                                      tcp_port, advertised_udp_port, hello_try2, hello_plain,
                                       Duration::from_millis(timeout_ms), &mut pacer) {
                 Ok(h) => {
                     let mut fields: Vec<(String, Json)> = vec![
@@ -2284,6 +2291,10 @@ fn run() -> Result<Json, String> {
     let mut our_public_port: Option<u16> = opt("--our-public-port").and_then(|s| s.parse().ok());
     let stun_server: Option<SocketAddr> = opt("--stun").and_then(|s| s.parse().ok());
     let index_envelope = opt("--index-envelope").unwrap_or_else(|| "auto".into());
+    let tcp_port: u16 = opt("--tcp-port").and_then(|s| s.parse().ok()).unwrap_or(4662);
+    if tcp_port == 0 {
+        return Err("--tcp-port 必须非零（aMule AddContact2 会拒绝 HELLO 中的 0 端口）".into());
+    }
     if !matches!(index_envelope.as_str(), "auto" | "try2" | "try0" | "plain") {
         return Err(format!("--index-envelope 只能是 auto/try2/try0/plain: {index_envelope}"));
     }
@@ -2439,7 +2450,7 @@ fn run() -> Result<Json, String> {
         envelopes.insert(key.clone(), envelope);
         if do_hello && t.id != [0u8; 16] {
             let rec = match kad_hello(&sock, t.addr.into(), &t.id, peer_udp_key, our_public_ip,
-                                      advertised_udp_port, hello_try2, hello_plain,
+                                      tcp_port, advertised_udp_port, hello_try2, hello_plain,
                                       Duration::from_millis(timeout_ms), &mut pacer) {
                 Ok(h) => {
                     let mut fields: Vec<(String, Json)> = vec![
@@ -2597,6 +2608,7 @@ fn run() -> Result<Json, String> {
         ("public_kad_contacted", Json::b(is_public_run)),
         ("local_udp_port", Json::n(local_udp_port as f64)),
         ("advertised_udp_port", Json::n(advertised_udp_port as f64)),
+        ("tcp_port_advertised", Json::n(tcp_port as f64)),
         ("index_envelope", Json::s(&index_envelope)),
         ("stun_mapped", Json::s(&stun_mapped)),
         ("lookup", lookup_json),
@@ -2864,5 +2876,18 @@ mod tests {
         assert_eq!(parsed.results.len(), 2);
         assert_eq!(parsed.results[0].name(), Some("a.mp4"));
         assert_eq!(parsed.results[1].name(), Some("b.mp4"));
+    }
+
+    #[test]
+    fn production_hello_req_never_sets_amule_asserting_misc_bit() {
+        // aMule 2.3.3 Process2HelloRequest -> AddContact2(..., outRequestsACK=NULL)
+        // executes wxFAIL when TAG_KADMISCOPTIONS has bit 0x04. The production
+        // CLI must therefore send no misc-options tag in HELLO_REQ.
+        let frame = hello_req(&[0x11; 16], 4662, 4672, 0);
+        let (opcode, payload) = unpack_frame(&frame).unwrap();
+        assert_eq!(opcode, 0x11); // KADEMLIA2_HELLO_REQ
+        assert_eq!(payload.len(), 26);
+        assert_eq!(payload[19], 1); // only TAG_SOURCEUPORT
+        assert!(!payload.windows(5).any(|w| w == [0x09, 0x01, 0x00, 0xf2, 0x04]));
     }
 }

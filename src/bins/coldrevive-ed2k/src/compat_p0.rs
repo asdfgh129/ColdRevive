@@ -16,6 +16,7 @@ use cr_ed2k::i64wire as iw;
 use cr_ed2k::kad_source as kad;
 use cr_ed2k::secure_ident as si;
 use cr_ed2k::server as srv;
+use cr_ed2k::stack as stack;
 use cr_ed2k::wire as ewire;
 use crate::compat::{has, module_json, opt};
 use std::fmt;
@@ -44,6 +45,29 @@ fn ip_quad(bytes: &[u8; 4]) -> String {
 
 fn ipv4_u32(ip: u32) -> String {
     Ipv4Addr::from(ip).to_string()
+}
+
+fn callback_hint_json(hint: Option<stack::CallbackConnectionHint>) -> Json {
+    match hint {
+        None => Json::Null,
+        Some(h) => Json::obj(vec![
+            ("kind", Json::s(h.kind)),
+            ("ip", Json::s(h.ip.map(|v| ip_quad(&v)).unwrap_or_default())),
+            ("port", Json::n(h.port as f64)),
+            (
+                "file_hash",
+                Json::s(h.file_hash.map(|v| hex(&v)).unwrap_or_default()),
+            ),
+            (
+                "identity",
+                Json::s(h.identity.map(|v| hex(&v)).unwrap_or_default()),
+            ),
+            (
+                "note",
+                Json::s("连接提示只表示 callback 帧字段已解析；不等于 TryToConnect 成功或源可达"),
+            ),
+        ]),
+    }
 }
 
 fn checked<T, E: fmt::Display>(label: &str, result: Result<T, E>) -> Result<T, String> {
@@ -969,22 +993,35 @@ fn callback_probe_server(args: &[String]) -> Result<Json, String> {
             .ok_or("--login 已开启但未从 OP_IDCHANGE 取得 server 分配的 client ID")?,
         None => 0x00be_ef01u32,
     };
-    let body = cb::build_callback_request(low_id);
+    let mut controller = stack::CallbackController::new(low_id);
+    let body = controller.request_payload();
     let sent_frame = ewire::frame(ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &body);
     ewire::send_packet(&mut stream, ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &body)?;
 
     let mut pending = Vec::new();
     let mut responses = Vec::new();
+    let mut callback_events = Vec::new();
     let mut read_error = None;
     for _ in 0..max_responses {
         match ewire::read_packet_pending(&mut stream, &mut pending) {
-            Ok(packet) => responses.push(cb_response_json(&packet)),
+            Ok(packet) => {
+                let event = match controller.observe(&packet) {
+                    Ok(e) => Json::s(&format!("{e:?}")),
+                    Err(e) => {
+                        read_error = Some(format!("CallbackController: {e}"));
+                        break;
+                    }
+                };
+                callback_events.push(event);
+                responses.push(cb_response_json(&packet));
+            }
             Err(e) => {
                 read_error = Some(e);
                 break;
             }
         }
     }
+    let connection_hint = callback_hint_json(controller.connection_hint());
 
     let mut pairs = vec![
         (
@@ -1002,6 +1039,12 @@ fn callback_probe_server(args: &[String]) -> Result<Json, String> {
         ("request_id_is_low_id", Json::b(cb::is_low_id(low_id))),
         ("response_count", Json::n(responses.len() as f64)),
         ("responses", Json::arr(responses)),
+        ("callback_events", Json::arr(callback_events)),
+        ("connection_hint", connection_hint),
+        (
+            "controller_state",
+            Json::s(&format!("{:?}", controller.state())),
+        ),
     ];
     if let Some(e) = read_error {
         pairs.push(("read_stopped", Json::s(e)));
@@ -1206,8 +1249,8 @@ fn callback_probe_harness(args: &[String]) -> Result<Json, String> {
         Ok(request.payload)
     });
 
-    let mut session = cb::CallbackSession::new(low_id);
-    let payload = session.request_payload();
+    let mut controller = stack::CallbackController::new(low_id);
+    let payload = controller.request_payload();
     let mut stream = TcpStream::connect(listen_addr)
         .map_err(|e| format!("连接回环 harness: {e}"))?;
     stream.set_read_timeout(Some(budget))
@@ -1215,21 +1258,23 @@ fn callback_probe_harness(args: &[String]) -> Result<Json, String> {
     ewire::send_packet(&mut stream, ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &payload)?;
     let answer = ewire::read_packet(&mut stream)
         .map_err(|e| format!("读取 harness 应答: {e}"))?;
-    let event = session.on_frame(answer.opcode, &answer.payload)
-        .map_err(|e| format!("CallbackSession 解析应答: {e}"))?;
+    let event = controller.observe(&answer)
+        .map_err(|e| format!("CallbackController 解析应答: {e}"))?;
+    let connection_hint = callback_hint_json(controller.connection_hint());
     let server_saw = server.join()
         .map_err(|_| "harness 线程 panic".to_string())??;
 
     Ok(module_json("callback", "P0-03", "probe-harness", vec![
-        ("source", Json::s("本机真实 TCP socket + CallbackSession 状态迁移；非 eMule 真机闭环")),
+        ("source", Json::s("本机真实 TCP socket + stack::CallbackController 状态迁移；非 eMule 真机闭环")),
         ("mode", Json::s(mode)),
         ("low_id", Json::s(format!("0x{low_id:08x}"))),
         ("request_payload_hex", Json::s(&hex(&payload))),
         ("server_received_payload_hex", Json::s(&hex(&server_saw))),
         ("answer", cb_response_json(&answer)),
         ("event", Json::s(&format!("{event:?}"))),
-        ("state", Json::s(&format!("{:?}", session.state()))),
-        ("event_count", Json::n(session.events().len() as f64)),
+        ("state", Json::s(&format!("{:?}", controller.state()))),
+        ("event_count", Json::n(controller.events().len() as f64)),
+        ("connection_hint", connection_hint),
         ("boundary_note", Json::s(concat!(
             "0x35/0x36 被解析并记录状态，不等于 TryToConnect 成功；",
             "回环 harness 不能证明服务器或 eMule 的 callback 行为。"))),
