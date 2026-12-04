@@ -34,10 +34,19 @@
 - v2.4.217：`0x94/0x95` UDP 头修正为 `[0xC5][opcode]`（旧 TCP `0xE3+len32` 不会被 eMule UDP socket 路由）；
   `callback-live reask-buddy|reask-client|direct-peer|direct-client` 在 209↔210 真 UDP+TCP 受控走通；
   真 eMule 随机 buddyID 的 `0x94` 复探无回连，如实归档。P0-03 真 server `0x35` 与真 eMule buddy 仍未闭合。
+- v2.4.218 P1-01：生产 `serve --shared-browse nobody|everybody` 接管 `0x4A/0x5D/0x5E`；
+  nobody 臂与 209 `SeeShare=2` 一致（`0x4B` count=0 + 两条 `0x61`），everybody 臂与
+  `SeeShare=0` 一致。请求端是本项目受控探针，真 eMule/aMule GUI 主动浏览我方未闭合。
+- v2.4.219 P1-02：`compat a4af-live swap-probe` 用 OS 解析器真实解析 hostname，同一 IP:port
+  source 走 `Reused → decide_swap → apply_swap`；`www.qq.com` 解析两 IP、受控 peer 回 0x4C。
+  未接生产下载调度、无多文件同源真机下载。
 - 未闭环：P0-03 真 server/KAD buddy；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
-  P0-08 生产状态机/双向真机；P1-01/02/03/06；公网 119 KAD BLOCKED。WebUI 八页已接（无消息/IRC），
-  页面完成≠功能完备。
-- 回归 912/0/3 ignored（v2.4.217）；`server_satisfies_amule_style_sliding_window` 为历史 flaky，不隐藏。
+  P0-08 生产状态机/双向真机；P1-01 真 eMule GUI 反向浏览、P1-02 生产下载调度/多文件同源真机、
+  P1-03 KAD notes 真机发布/读取、P1-06 包分发器接线；公网 119 KAD BLOCKED。WebUI 八页已接
+  （无消息/IRC），页面完成≠功能完备。
+- 回归 918/0/0（v2.4.218/219）；v2.4.218 首轮两条 `loopback_transfer` 因 Windows os error 10060
+  flaky，隔离 8/8 通过、干净重跑通过，两轮均归档。`server_satisfies_amule_style_sliding_window`
+  为历史 flaky，不隐藏。
   卡点权威：`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。
 
 ## 环境与操作坑
