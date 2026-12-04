@@ -12,6 +12,9 @@
   在验签后发 `0x48` 并只记录 opcode/长度。真 eMule 回 `0x55 len=0` 后超时；
   `clients.met` 前后均无新鲜 userhash，日志目录修正为 `eMule\logs` 后仍只有
   startup 行。credit 持久化未证明。
+- P0-07：`compat queue-live serve-probe` 对 209 eMule 的 `0x48` 观测：首次连接
+  在 `HELLOANSWER` 前被关闭；重启 eMule 后收到 `0x4C`、`0x55 len=0` 后超时，
+  `rank_opcode` 为空。真 eMule 排队位次对拍仍未闭合。
 - P1-01：从 eMule 0.60d 源码确认 `MP_SHOWLIST=10106` / `IDC_CLIENTLIST=2630`，
   用 Win32 跨进程 `LVITEM` 选中客户端行并发出 `WM_COMMAND`；菜单命令可送达，
   但编排观测中 eMule 在 `HELLOANSWER` 前关闭探针连接（`os error 10054`），

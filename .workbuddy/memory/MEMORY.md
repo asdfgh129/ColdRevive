@@ -51,7 +51,8 @@
   `0x34/0x38`，210 无 UDP callback。P0-04 `emule-probe --request-file` 验签后发 `0x48`，真 eMule
   回 `0x55 len=0` 后超时，`clients.met` 与 `eMule\logs` 均无 credit 持久化证据。P1-01 源码确认
   `MP_SHOWLIST=10106` / `IDC_CLIENTLIST=2630`，跨进程送 `WM_COMMAND` 可送达，但编排连接先被
-  eMule 关闭（`os error 10054`），无 browse opcode/counter。三项仍 `evidence_valid_for_pass=false`。
+  eMule 关闭（`os error 10054`），无 browse opcode/counter。P0-07 对真 eMule 发 `0x48`：
+  重启后收到 `0x4C`、`0x55 len=0` 后超时，`rank_opcode` 为空。四项仍 `evidence_valid_for_pass=false`。
 - 未闭环：P0-03 真 server/KAD buddy；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
   P0-08 生产状态机/双向真机；P1-01 真 eMule GUI 反向浏览、P1-02 生产下载调度/多文件同源真机、
   P1-03 GUI 评论持久化/生产 notes、P1-06 生产 daemon 通用 UDP 分发器；公网 119 KAD BLOCKED。

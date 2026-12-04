@@ -70,3 +70,6 @@ p0-03-p0-04-p1-01-20261204T1430Z/* -text
 
 # Full regression with historical loopback flaky (2026-12-04)
 regression-20261204T2235/* -text
+
+# P0-07 real eMule rank probe (2026-12-04)
+p0-07-real-emule-rank-20261204T1437Z/* -text

@@ -311,6 +311,7 @@ updated: 2026-12-04
 |---|---|---|---|
 | P0-03 | 用 209 eMule `preferences.dat` 的 userhash 登录真 server；210 侧起 UDP 抓帧 | 209 得 HighID `0x043c0570`，210 得 LowID `0x001eb920`；`0x1C` 后都只有 `0x34/0x38`，无 UDP callback 帧 | 真 server `0x35/0x36`、真 eMule buddy 回连 |
 | P0-04 | `emule-probe --request-file` 在验签后发 `0x48`；209 eMule 优雅关闭后核对 `clients.met` 与日志 | `peer_signature_verified=true`、`file_request_sent=true`；eMule 回 `0x55 len=0` 后超时；`clients.met` 无新 userhash | eMule 侧 credit 持久化；`0x55` 不解释为接受 |
+| P0-07 | `compat queue-live serve-probe` 对 209 eMule 发 HELLO + `0x48` | 首次连接在 `HELLOANSWER` 前关闭；重启后收到 `0x4C`、`0x55 len=0` 后超时，`rank_opcode` 为空 | 真 eMule 排队位次对拍 |
 | P1-01 | 从源码确认 `MP_SHOWLIST=10106`/`IDC_CLIENTLIST=2630`，跨进程 `LVITEM` 选中行并送 `WM_COMMAND` | `BROWSE_SENT=1|TARGET=0`；编排观测中 eMule 在 `HELLOANSWER` 前关闭连接（`os error 10054`），无 browse opcode/counter | GUI 主动浏览我方 share 的真实帧 |
 
 > 证据：`tests/ARCHIVE/evidence/p0-03-p0-04-p1-01-20261204T1430Z/`（含 MANIFEST），
