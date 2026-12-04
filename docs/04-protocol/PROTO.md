@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.22
+version: 2.23
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.22 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
+> 编号 DOC-09 · 版本 2.23 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -311,6 +311,7 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | Client↔server DH obfuscation（v2.18 闭环） | 客户端首帧 `<marker 1><g^a 96><padlen 1><padding>`，服务端回 `<g^b 96>`（**无 marker/padlen**），随后是 RC4 加密的 `MAGICVALUE_SYNC`/methods/padding；`a` 为 OS CSPRNG 128-bit，`S=(g^b)^a mod dh768_p` 编成 96 B，`MD5(S\|\|34)` 发 / `MD5(S\|\|203)` 收，延迟应答随首个加密帧回送。真实 server `85.121.5.137:4232` 上加密 `0x01` 登录并解析 `0x40` LowID | `EncryptedStreamSocket.cpp:378-434,570-637`, `Opcodes.h` |
 | Server UDP obfuscation（v2.18 闭环） | `0x97` 提供 `udp_key` 与 `ST_UDPPORTOBFUSCATION`；client→server 头 `<marker 1><rnd u16><0x13EF24D5 RC4><padlen 1><padding>`，密钥 `MD5(baseKey\|\|0x6B\|\|rnd)`；server→client 用 `0xA5`。真实 server UDP 4244 取 key `0x9297f91d`、4246 发 v3/0x90，10 帧 `0x99` 解密并解析 10 条 | `EncryptedDatagramSocket.cpp:375-463`, `ServerList.cpp`, `Opcodes.h` |
 | A4AF 同源换任务（v2.22 运行时观测） | 同一 IP:port source 同时被两个任务需要时，`SourceManager::check_and_add_source` 返回 `Reused{existing_file, swap}`；`decide_swap` 按 `SwapToAnotherFile` 的 save-cpu / reask / 空队列 / 状态闸门与 `SwapToRightFile` 评分决定，`apply_swap` 把 source 从 A 的 `srclist` 移到 B 的 `srclist`、在 A 保留 A4AF 记录。hostname 由本机 OS 解析器（`ToSocketAddrs`）解析后再交给源码 pin 管理器；`www.qq.com:80` 实解析到两条 IPv4。未接生产下载调度，未做多文件同源真机下载 | `DownloadQueue.cpp:267,285,297-302,460,547,1531`, `BaseClient.cpp:1596,1851`, `SourceHostnameResolveWnd.cpp` |
+| KAD notes 真机发布/读取（v2.23 运行时观测） | `KADEMLIA2_PUBLISH_NOTES_REQ (0x45)` body = `<target 16><publisher 16><tag count u8><tags>`，tag 顺序固定 `TAG_FILENAME(0x01)`、`TAG_FILERATING(0xF7)?`、`TAG_DESCRIPTION(0x0B)?`、`TAG_FILESIZE(0x02)`；责任区内 `0x4B` 回显 target+load。`KADEMLIA2_SEARCH_NOTES_REQ (0x35)` body = `<target 16><file size u64 LE>`，`0x3B` 返回 note answer tag 列表。209 eMule 0.60d 上 try-2 握手后合成 target 的 `0x45` ACK 与 `0x35→0x3B` 读回均观测到，comment/rating/size/publisher 字段一致；未接生产 notes 发布/持久化，未外推公网 | `Search.cpp:764-814,975-1032`, `KademliaUDPListener.cpp:1464,1520-1585`, `Indexed.cpp:768-839` |
 | I64 >4 GiB（v2.19 wire/runtime 观测） | `OP_REQUESTPARTS_I64 (0xA3)` extended 帧 body = `<hash16><start u64 ×3><end u64 ×3>`（未用槽 0）；`OP_SENDINGPART_I64 (0xA2)` = `<hash16><start u64><end u64><data>`，end 为 exclusive。5 GiB 稀疏文件在 `0x100001000` 写 4096 B marker，真实 TCP 上 0xA3→0xA2 落地同偏移，两端 SHA-256 一致；使用合成 16 B file ID，未接生产下载/上传状态机 | `Opcodes.h`, `ListenSocket.cpp`, `PartFile.cpp` |
 
 > **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的

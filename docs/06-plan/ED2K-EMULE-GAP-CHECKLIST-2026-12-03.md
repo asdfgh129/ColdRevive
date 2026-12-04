@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.3
+version: 2.4
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -61,7 +61,7 @@ updated: 2026-12-04
 | `emule_queue` | P0-07 | `compat emule-queue simulate`；`queue-live rank-server\|rank-client\|serve-probe`；`serve --emule-queue [--seed-uploaders N]` | score/friend slot/bonus/dynamic slot/QueueRank 真实计算；生产 `serve` 已使用 `EmuleUploadQueue` 并真实回 12 B `0x60` rank 1（§0.1.9） | `--seed-uploaders` 是受控夹具；未与真 eMule `UploadQueue` 排队位置对拍 |
 | `i64wire`（P0-08/P1-04） | P0-08 / P1-04 | `compat i64wire check --size N\|transfer-server\|transfer-client` | 0xA1/0xA2/0xA3、FileIdentifier、multipacket 字节自检；真实 TCP 上 4 GiB+4096 偏移 `0xA3→0xA2` 落地 SHA-256 一致（§0.1.9） | 未接生产下载/上传状态机；非双向真机传输；不判 pass |
 | `a4af` | P1-02 | `compat a4af parse-link\|simulate`；`compat a4af-live swap-probe` | 链接/source/hostname 解析与 swap 评分真实计算；OS 解析器真实解析 hostname 后，同源复用走 `decide_swap`+`apply_swap` 并核对 source 归属迁移 | 未接生产下载调度；无多文件同源真机下载；`www.qq.com` 仅解析不发包 |
-| `comments` | P1-03 | `compat comments check` | rating/spam/notes tag 编解码自检 | KAD notes 真机发布/读取未闭合 |
+| `comments` | P1-03 | `compat comments check`；`compat comments-live notes-probe` | rating/spam/notes tag 编解码自检；真实 UDP 对 209 eMule 发 `0x45` STORENOTES 并由 `0x4B` 回显 ACK，随后 `0x35→0x3B` 读回 note tag 并聚合评分/评论（§0.1.13） | 合成责任区内 target；未接生产 notes 发布/持久化；eMule GUI 评论读写与公网 KAD 未闭合 |
 | `kad_keyword` | P1-05 | `compat kad-keyword check\|probe` | get_words/表达式树/publish/search/results 编解码自检；`probe` 明确标记模块无 socket API、不发包 | 未接现有 KAD 搜索状态机；真实关键词对拍未做 |
 | `declared_unused` | P1-06 | `compat declared-unused policy` | 按域列出 send-only/declared-unused/live 策略表 | 未接包分发器；仅防止擅自扩展语义 |
 | `partmet` | P2-01 | `compat partmet check\|inspect\|write` | 三种版本头/gap/unknown tag/64-bit size 解析与显式文件生成 | 未接断点续传运行时；无真 eMule part.met 交换 |
@@ -264,6 +264,25 @@ updated: 2026-12-04
 > `TEST-RUNS-2026-12-04.md`（P1-02-LIVE，INFO）。输出
 > `evidence_valid_for_pass=false`；未接生产下载调度，多文件同源真机下载未闭合。
 
+### 0.1.13 P1-03 KAD notes 真机发布/读取（2026-12-04）
+
+> `compat comments-live notes-probe` 把源码 pin 的 `comments::NotesPublish`
+> 编成 `E4 45` STORENOTES 帧，真实 UDP 发到 209 eMule 0.60d；目标默认是
+> 由 bootstrap 自报 KadID 派生的 2^24 责任区内合成 ID（首 4 字节 xor=1），
+> 不是公网真实文件 hash。try-2 HELLO 复用既有 verify key，索引操作也用
+> try-2 信封。发布获得 `0x4B` target 回显与 load；随后发 `E4 35`
+> `<target 16><file_size u64 LE>`，收 `0x3B` 并按 `CSearch::ProcessResultNotes`
+> 的 tag 规则解码/聚合。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| STORENOTES | 209 `192.168.1.209:41296`，`--peer-udp-key 1906084797 --our-public-ip 192.168.1.210` | `receiver_key_verified=true`；`0x45` payload 109 B，tag 顺序 `0x01/0xF7/0x0B/0x02`；`0x4B` 回显同一 target，`load=1`，rtt 15 ms | 责任区内 target `dddb80f943522d50312d30334e4f5445` 为合成 ID |
+| notes 读回 | 同一节点随后 `0x35` | `0x3B` 1 条 answer，answer_id 等于 publisher `e95a736e6e3ef1095221043f1c1bb5ff`；tag `0x01` filename、`0x02` size=132、`0xF7` rating=4、`0x0B` comment 全部匹配；`aggregate_notes` → `has_comment=true`/`rated_count=1`/`Good` | 请求端是本项目 harness；eMule GUI 评论写入/持久化与公网 KAD 未验证 |
+
+> 证据：`p1-03-kad-notes-real-emule-20261204.json`，归档
+> `TEST-RUNS-2026-12-04.md`（P1-03-LIVE，INFO）。输出
+> `evidence_valid_for_pass=false`；未接生产 notes 发布/持久化，不判 pass。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -332,7 +351,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 |---|---|---|---|---|---|
 | P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 源码 pin + CLI `shared-browse` 接线；真 eMule 0.60d 三臂观测（见 §0.1.1）；生产 `serve --shared-browse` 已按源码 pin 应答三 opcode（见 §0.1.11） | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 单向浏览已对拍；反向由本项目受控 TCP 探针对生产 serve 验证两臂线格式，**真 eMule/aMule GUI 主动浏览我方仍未闭合** |
 | P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 源码 pin `a4af.rs` + `compat a4af-live swap-probe`：真实 OS 解析 + 同源 `Reused → SwapTo → apply_swap`（见 §0.1.12） | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 未接生产下载调度；多文件同源真机下载仍未闭合 |
-| P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 未实现 | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | KAD notes 真机发布/读取 |
+| P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 源码 pin `comments.rs`；`compat comments-live notes-probe` 对真 eMule 完成 `0x45` STORENOTES ACK 与 `0x35→0x3B` 读回，note tag 解码后 `aggregate_notes` 得 `has_comment=true`/`rated_count=1`/`user_rating=Good`（§0.1.13） | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | 真机发布/读取已归档；eMule GUI 写入评论/评分、持久化学习循环与公网 KAD notes 仍未闭合 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |
 | P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据；209 真 eMule 责任区内 key-hex 闭环已归档（§0.1.5），自然 term/表达式树/notes 仍未闭合 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍（key 覆盖臂）；公网自然 term 命中仍需独立证据 |
 | P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 未实现/未对齐 | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 |

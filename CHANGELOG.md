@@ -1,3 +1,13 @@
+## [2.4.220] - 2026-12-04 — P1-03 KAD notes 真机发布/读取
+
+> 按建议顺序推进 P1-03：新增 `compat comments-live notes-probe`，真实 UDP
+> 对 209 eMule 0.60d 发 `0x45` STORENOTES 并由 `0x4B` 回显 ACK，随后用
+> `0x35` 检索并由 `0x3B` 读回 note tag；filename/rating/comment/size/publisher
+> 与发布值逐项一致，源码 pin 聚合得到 `has_comment=true`/`rated_count=1`/`Good`。
+> 输出 `evidence_valid_for_pass=false`：target 是责任区内合成 ID，未接生产
+> notes 发布/持久化，未验 eMule GUI 评论写入与公网 KAD，不判 pass。
+> G4 / R-02 / 六字段与 K-03 / K-08 窗口不变。
+
 ## [2.4.219] - 2026-12-04 — P1-02 A4AF 同源换任务运行时推进
 
 > 按剩余模块顺序推进到 P1-02：hostname 由本机真实解析器解析，解析结果交给

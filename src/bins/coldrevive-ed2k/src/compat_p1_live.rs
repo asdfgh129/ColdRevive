@@ -8,12 +8,18 @@
 //! 所有输出经 `module_json` 带 `evidence_valid_for_pass=false`：
 //! 只记录真实观测，不判 pass、不报成功率/可达率、不外推公网多文件下载。
 
-use crate::compat::{module_json, opt};
+use crate::compat::{has, module_json, opt};
+use crate::{KadEnvelope, Pacer};
 use cr_core::Json;
 use cr_ed2k::a4af;
+use cr_ed2k::comments as cmt;
 use cr_ed2k::wire as ewire;
+use cr_kad::kad_ed2k::{
+    in_tolerance_zone, parse_publish_res, top_chunk, OP_PUBLISH_RES, OP_SEARCH_RES,
+};
+use cr_kad::kad_obfuscate;
 use std::io::Write;
-use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
 
 fn hex(bytes: &[u8]) -> String {
@@ -177,5 +183,396 @@ pub fn run_a4af_live(args: &[String]) -> Result<Json, String> {
         Some("swap-probe") => a4af_swap_probe(args),
         Some(other) => Err(format!("未知 a4af-live 子命令 {other}；可用: swap-probe")),
         None => Err("用法: compat a4af-live swap-probe [--host-name localhost] [--port 4662] [--peer IP:PORT]".into()),
+    }
+}
+
+// ------------------------------------------------------- P1-03 KAD notes live --
+
+const KAD_OP_SEARCH_NOTES_REQ: u8 = 0x35;
+
+/// Default synthetic file ID: keep the observed peer's first three bytes and
+/// flip the fourth by one. That puts the target inside `SEARCHTOLERANCE`
+/// (2^24) while making it obvious this is a probe, not a real shared file.
+fn notes_target_from_peer(peer_id: &[u8; 16]) -> [u8; 16] {
+    let mut target = *peer_id;
+    target[3] ^= 0x01;
+    let marker = b"CR-P1-03NOTE";
+    for (slot, byte) in target.iter_mut().skip(4).zip(marker) {
+        *slot = *byte;
+    }
+    target
+}
+
+fn tag_num(tags: &[crate::Tag], id: u8) -> Option<u64> {
+    tags.iter()
+        .find(|t| t.name.len() == 1 && t.name[0] == id)
+        .and_then(|t| t.num)
+}
+
+fn tag_str(tags: &[crate::Tag], id: u8) -> Option<String> {
+    tags.iter()
+        .find(|t| t.name.len() == 1 && t.name[0] == id && t.kind == 0x02)
+        .map(|t| t.value.clone())
+}
+
+/// Real UDP against a KAD node: `0x45` STORENOTES, then `0x35` notes search
+/// and `0x3B` readback. The note is decoded by the source-pinned `comments`
+/// codec and aggregated with `UpdateFileRatingCommentAvail` semantics.
+fn notes_probe(args: &[String]) -> Result<Json, String> {
+    let bootstrap = opt(args, "--bootstrap")
+        .ok_or("用法: compat comments-live notes-probe --bootstrap ip:port [--target 32HEX] [--peer-udp-key u32] [--our-public-ip ip]")?;
+    let dest: SocketAddr = bootstrap
+        .parse()
+        .map_err(|e| format!("非法 --bootstrap {bootstrap}: {e}"))?;
+    if let SocketAddr::V4(v) = dest {
+        if crate::is_public(*v.ip()) && !has(args, "--public") {
+            return Err(format!("{} 是公网 KAD 节点；请联系时显式加 --public", dest));
+        }
+    }
+    let timeout = Duration::from_millis(
+        opt(args, "--timeout-ms")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(2500)
+            .min(30_000),
+    );
+    let tcp_port: u16 = opt(args, "--tcp-port")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(4662);
+    if tcp_port == 0 {
+        return Err("--tcp-port 必须非零".into());
+    }
+    let peer_udp_key: Option<u32> = match opt(args, "--peer-udp-key") {
+        Some(raw) => Some(
+            raw.parse()
+                .map_err(|e| format!("--peer-udp-key 非法: {e}"))?,
+        ),
+        None => None,
+    };
+    let our_public_ip: Option<[u8; 4]> = match opt(args, "--our-public-ip") {
+        Some(raw) => Some(
+            raw.parse::<Ipv4Addr>()
+                .map_err(|e| format!("--our-public-ip 非法: {e}"))?
+                .octets(),
+        ),
+        None => None,
+    };
+    let advertised_udp_port: u16 = opt(args, "--our-public-port")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let rate_pps: f64 = opt(args, "--rate-limit-pps")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.0);
+    let envelope_mode = opt(args, "--index-envelope").unwrap_or("auto");
+    if !matches!(envelope_mode, "auto" | "try2" | "try0" | "plain") {
+        return Err("--index-envelope 只能是 auto|try2|try0|plain".into());
+    }
+
+    let sock = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
+        .map_err(|e| format!("bind UDP: {e}"))?;
+    let local_udp_port = sock.local_addr().map(|a| a.port()).unwrap_or(0);
+    let udp_port = if advertised_udp_port == 0 {
+        local_udp_port
+    } else {
+        advertised_udp_port
+    };
+    let mut pacer = Pacer::new(rate_pps);
+
+    let (boot_ms, peer_id, contacts) = crate::bootstrap(&sock, dest, timeout, &mut pacer)?;
+    let target = match opt(args, "--target") {
+        Some(raw) => hash16_arg(&raw, "--target")?,
+        None => notes_target_from_peer(&peer_id),
+    };
+    let publisher = kad_obfuscate::our_node_id();
+    let distance = top_chunk(&peer_id, &target);
+    let in_zone = in_tolerance_zone(&peer_id, &target);
+
+    let receiver_key = match (peer_udp_key, our_public_ip) {
+        (Some(k), Some(ip)) => kad_obfuscate::udp_verify_key(k, ip),
+        _ => 0,
+    };
+    let hello = if peer_udp_key.is_some() && our_public_ip.is_some() {
+        crate::kad_hello(
+            &sock,
+            dest,
+            &peer_id,
+            peer_udp_key,
+            our_public_ip,
+            tcp_port,
+            udp_port,
+            true,
+            false,
+            timeout,
+            &mut pacer,
+        )
+    } else {
+        crate::kad_hello(
+            &sock, dest, &peer_id, None, None, tcp_port, udp_port, false, false, timeout,
+            &mut pacer,
+        )
+    };
+    let envelope = match envelope_mode {
+        "plain" => KadEnvelope::Plain,
+        "try0" => KadEnvelope::Try0 {
+            id: peer_id,
+            receiver_key: 0,
+        },
+        "try2" => KadEnvelope::Try2(receiver_key),
+        _ if receiver_key != 0 => KadEnvelope::Try2(receiver_key),
+        _ => KadEnvelope::Try0 {
+            id: peer_id,
+            receiver_key: 0,
+        },
+    };
+
+    let file_name = opt(args, "--file-name")
+        .unwrap_or("coldrevive-p1-03-notes.bin")
+        .to_string();
+    let description = opt(args, "--comment")
+        .unwrap_or("ColdRevive P1-03 notes probe")
+        .to_string();
+    let file_size: u64 = opt(args, "--file-size")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(132);
+    let rating = cmt::FileRating::new(
+        opt(args, "--rating")
+            .and_then(|s| s.parse::<u8>().ok())
+            .unwrap_or(4),
+    )
+    .map_err(|e| e.to_string())?;
+    let notes = cmt::NotesPublish {
+        file_name: file_name.clone(),
+        rating,
+        comment: cmt::Comment::checked(&description).map_err(|e| e.to_string())?,
+        file_size,
+    };
+    let payload = cmt::encode_notes_publish_payload(target, publisher, &notes, true)
+        .map_err(|e| e.to_string())?;
+    let decoded = cmt::decode_notes_publish_payload(&payload).map_err(|e| e.to_string())?;
+    let mut tag_order = vec!["TAG_FILENAME"];
+    if !rating.is_none() {
+        tag_order.push("TAG_FILERATING");
+    }
+    if !description.is_empty() {
+        tag_order.push("TAG_DESCRIPTION");
+    }
+    tag_order.push("TAG_FILESIZE");
+
+    let publish_frame = crate::kad_source_frame(cmt::KADEMLIA2_PUBLISH_NOTES_REQ, &payload);
+    let (publish_body, publish_ms, publish_obfuscated, _) = crate::kad_exchange(
+        &sock,
+        dest,
+        &publish_frame,
+        OP_PUBLISH_RES,
+        timeout,
+        &mut pacer,
+        envelope,
+    )?;
+    let (echo, load) = parse_publish_res(&publish_body)?;
+
+    let mut search_payload = Vec::with_capacity(24);
+    search_payload.extend_from_slice(&target);
+    search_payload.extend_from_slice(&file_size.to_le_bytes());
+    let search_frame = crate::kad_source_frame(KAD_OP_SEARCH_NOTES_REQ, &search_payload);
+    let (search_body, search_ms, search_obfuscated, _) = crate::kad_exchange(
+        &sock,
+        dest,
+        &search_frame,
+        OP_SEARCH_RES,
+        timeout,
+        &mut pacer,
+        envelope,
+    )?;
+    let (res_sender, res_target, answers) = crate::parse_search_res(&search_body)?;
+
+    let mut decoded_notes = Vec::new();
+    let mut raw_answers = Vec::new();
+    for answer in &answers {
+        let tags = answer
+            .tags
+            .iter()
+            .map(|t| {
+                Json::obj(vec![
+                    (
+                        "name",
+                        Json::s(&format!(
+                            "num:0x{:02x}",
+                            t.name.first().copied().unwrap_or(0)
+                        )),
+                    ),
+                    ("type", Json::n(t.kind as f64)),
+                    ("value", Json::s(&t.value)),
+                ])
+            })
+            .collect();
+        decoded_notes.push(cmt::KadNote {
+            file_name: tag_str(&answer.tags, 0x01).unwrap_or_default(),
+            rating: match tag_num(&answer.tags, 0xF7) {
+                Some(v) => Some(cmt::FileRating::new(v.min(5) as u8).map_err(|e| e.to_string())?),
+                None => None,
+            },
+            description: tag_str(&answer.tags, 0x0B).map(|s| cmt::Comment::new(&s)),
+            file_size: tag_num(&answer.tags, 0x02).unwrap_or(0),
+            source_ip: tag_num(&answer.tags, 0xFE).map(|v| v as u32),
+            source_tcp_port: tag_num(&answer.tags, 0xFD).map(|v| v as u16),
+        });
+        raw_answers.push(Json::obj(vec![
+            ("answer_id", Json::s(&hex(&answer.file_id))),
+            ("tags", Json::arr(tags)),
+        ]));
+    }
+    let aggregate = cmt::aggregate_notes(&decoded_notes);
+    let first = decoded_notes.first();
+    let match_json = Json::obj(vec![
+        (
+            "answer_id_is_publisher",
+            Json::b(answers.first().is_some_and(|a| a.file_id == publisher)),
+        ),
+        (
+            "file_name",
+            Json::b(first.is_some_and(|n| n.file_name == file_name)),
+        ),
+        (
+            "rating",
+            Json::b(
+                first
+                    .and_then(|n| n.rating)
+                    .is_some_and(|r| r.get() == rating.get()),
+            ),
+        ),
+        (
+            "description",
+            Json::b(
+                first
+                    .and_then(|n| n.description.as_ref())
+                    .is_some_and(|d| d.as_str() == description),
+            ),
+        ),
+        (
+            "file_size",
+            Json::b(first.is_some_and(|n| n.file_size == file_size)),
+        ),
+    ]);
+
+    Ok(module_json(
+        "comments",
+        "P1-03",
+        "notes-live",
+        vec![
+            (
+                "bootstrap",
+                Json::obj(vec![
+                    ("target", Json::s(&dest.to_string())),
+                    ("rtt_ms", Json::n(boot_ms as f64)),
+                    ("peer_id", Json::s(&hex(&peer_id))),
+                    ("contacts", Json::n(contacts.len() as f64)),
+                ]),
+            ),
+            ("target", Json::s(&hex(&target))),
+            ("publisher", Json::s(&hex(&publisher))),
+            (
+                "responsibility_zone",
+                Json::obj(vec![
+                    ("in_zone", Json::b(in_zone)),
+                    ("top_chunk", Json::n(distance as f64)),
+                    ("search_tolerance", Json::n(16_777_216f64)),
+                ]),
+            ),
+            (
+                "handshake",
+                hello.unwrap_or_else(|e| {
+                    Json::obj(vec![("ok", Json::b(false)), ("error", Json::s(&e))])
+                }),
+            ),
+            (
+                "index_envelope",
+                Json::s(match envelope {
+                    KadEnvelope::Plain => "plain",
+                    KadEnvelope::Try0 { .. } => "try0",
+                    KadEnvelope::Try2(_) => "try2",
+                }),
+            ),
+            (
+                "publish",
+                Json::obj(vec![
+                    ("opcode", Json::s("0x45")),
+                    ("payload_len", Json::n(payload.len() as f64)),
+                    (
+                        "tag_order",
+                        Json::arr(tag_order.into_iter().map(Json::s).collect()),
+                    ),
+                    (
+                        "local_roundtrip_matched",
+                        Json::b(
+                            decoded.target == target
+                                && decoded.source == publisher
+                                && decoded.notes.file_name == file_name
+                                && decoded.notes.comment.as_str() == description
+                                && decoded.notes.rating.get() == rating.get()
+                                && decoded.notes.file_size == file_size,
+                        ),
+                    ),
+                    ("ack", Json::b(echo == target)),
+                    ("echo", Json::s(&hex(&echo))),
+                    ("load", Json::n(load as f64)),
+                    ("rtt_ms", Json::n(publish_ms as f64)),
+                    ("obfuscated_response", Json::b(publish_obfuscated)),
+                ]),
+            ),
+            (
+                "readback",
+                Json::obj(vec![
+                    ("request_opcode", Json::s("0x35")),
+                    ("response_opcode", Json::s("0x3b")),
+                    ("sender", Json::s(&hex(&res_sender))),
+                    ("target", Json::s(&hex(&res_target))),
+                    ("target_matches", Json::b(res_target == target)),
+                    ("answer_count", Json::n(answers.len() as f64)),
+                    ("answers", Json::arr(raw_answers)),
+                    (
+                        "aggregated",
+                        Json::obj(vec![
+                            ("has_comment", Json::b(aggregate.has_comment)),
+                            ("rated_count", Json::n(aggregate.rated_count as f64)),
+                            ("user_rating", Json::s(aggregate.user_rating.label())),
+                        ]),
+                    ),
+                    ("matches", match_json),
+                    ("rtt_ms", Json::n(search_ms as f64)),
+                    ("obfuscated_response", Json::b(search_obfuscated)),
+                ]),
+            ),
+            (
+                "boundary_note",
+                Json::s(concat!(
+                    "真实 UDP 对单一 LAN eMule 节点发 0x45/0x35 并解码 0x3B；",
+                    "目标是责任区内合成 ID，不是公网 STORENOTES 覆盖，不判 pass。"
+                )),
+            ),
+        ],
+    ))
+}
+
+pub fn run_comments_live(args: &[String]) -> Result<Json, String> {
+    match args.first().map(String::as_str) {
+        Some("notes-probe") => notes_probe(args),
+        Some(other) => Err(format!("未知 comments-live 子命令 {other}；可用: notes-probe")),
+        None => Err("用法: compat comments-live notes-probe --bootstrap ip:port [--target 32HEX] [--peer-udp-key u32] [--our-public-ip ip]".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_default_target_is_inside_peer_tolerance_zone() {
+        let peer = [
+            0xdd, 0xdb, 0x80, 0xf8, 0x3a, 0x3b, 0xaf, 0x42, 0x6e, 0xc3, 0x05, 0x26, 0xb4, 0x76,
+            0x0b, 0x3,
+        ];
+        let target = notes_target_from_peer(&peer);
+        assert_eq!(top_chunk(&peer, &target), 1);
+        assert!(in_tolerance_zone(&peer, &target));
+        assert_eq!(&target[4..], b"CR-P1-03NOTE");
     }
 }
