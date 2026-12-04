@@ -1,3 +1,22 @@
+## [2.4.218] - 2026-12-04 — P1-01 反向共享浏览接线
+
+> 按剩余模块顺序推进到 P1-01：生产 `serve` 已能应答 `0x4A/0x5D/0x5E`。
+> 两臂都经真实 TCP 用源码 pin 解码器对拍 209 eMule 的三臂证据；输出仍为
+> `evidence_valid_for_pass=false`，请求端是本项目受控探针而非真 eMule GUI，
+> 不判 pass、不外推公网可见性。G4 / R-02 / 六字段与 K-03 / K-08 窗口不变。
+
+- `shared_browse.rs` 新增 `ShareVisibility` / `SharedBrowseConfig`、目录归属、
+  >4 GiB `FT_FILESIZE_HI` 条目构造，以及 `0x5E` 请求解析；保持纯 codec，
+  不打开 socket。
+- `stack.rs::ServeConfig.shared_browse` 接管共享浏览应答。`Nobody`（默认）
+  按 209 `SeeShare=2` 回 `0x4B` count=0 与两条 `0x61`；`Everybody` 回真实
+  `0x4B`/`0x5F`/`0x60`，目录列表为真实目录去重后跟 `!Incomplete Files`，
+  `0x60` 回显收到的目录字节。`UploadResult` 增加五个 browse 计数。
+- `serve` 新增 `--shared-browse nobody|everybody --browse-client-id --browse-tcp-port`；
+  新增 `compat shared-browse-live serve-probe`，真实 TCP 发 HELLO 后依次请求
+  三个 opcode 并用源码 pin 解码器解析。
+- 证据归档 P1-01-REVERSE；PROTO v2.21、DOC-49 v2.2。
+
 ## [2.4.217] - 2026-12-04 — P0-03 UDP callback 路径补齐
 
 > 修正 `0x94/0x95` 的 UDP 头并在 209↔210 受控对端上走通 UDP+TCP 两条 callback 路径。

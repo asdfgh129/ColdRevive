@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.1
+version: 2.2
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -37,7 +37,7 @@ updated: 2026-12-04
 | ID | CLI | 真机观测 | 证据 |
 |---|---|---|---|
 | P0-01 | `coldrevive-ed2k get-sources --host 85.121.5.137:4232 --file-id <32HEX> --size N --public [--obfu]` | 真实 server 0x40 登录；0x19→0x42、0x23→0x44；0x44 的 `crypt_options=0x81` 与 userhash 按源码位解析；候选 IP:port 与 server-search 交叉一致 | `tests/e2e/w25-daemon/reports/ed2k-get-sources-real-server-20261203.json` |
-| P1-01 | `coldrevive-ed2k shared-browse --host 192.168.1.209:31969 [--dirs \| --dir <伪目录>]` | 真 eMule 0.60d 0x4C 握手；0x4A→0x4B（2 条真实文件）、0x5D→0x5F（2 个目录）、0x5E→0x60（真实 client_id/port）、0x61 denied；fileID 与既有 AICH/SX2 证据一致 | `tests/e2e/w25-daemon/reports/ed2k-shared-browse-real-emule-20261203.json` |
+| P1-01 | `coldrevive-ed2k shared-browse --host 192.168.1.209:31969 [--dirs \| --dir <伪目录>]`；反向：`serve --shared-browse everybody\|nobody` + `compat shared-browse-live serve-probe` | 正向：真 eMule 0.60d 0x4C 握手；0x4A→0x4B（2 条真实文件）、0x5D→0x5F（2 个目录）、0x5E→0x60（真实 client_id/port）、0x61 denied；fileID 与既有 AICH/SX2 证据一致。反向：生产 serve 两臂线格式与 209 三臂一致（everybody 1 条/2 目录/1 条；nobody count=0/0x61/0x61） | `tests/e2e/w25-daemon/reports/ed2k-shared-browse-real-emule-20261203.json`；`p1-01-browse-serve-probe-{everybody,nobody}-20261204.json` |
 | P0-09 | `coldrevive-ed2k udp-server stat\|search --host 85.121.5.137:4232 --udp-port 4244 --term mp4 --public` | 真实 UDP 0x96 challenge 匹配的 0x97（flags `0x0010473b`，obf 端口 4246/4232）；按 flags 自动选 v3/0x90，0x99 十帧解析十条结果 | `tests/e2e/w25-daemon/reports/ed2k-udp-server-real-20261203.json` |
 | P0-06 | `coldrevive-ed2k offer-files --host 85.121.5.137:4232 --file <路径> --port 4662 --known-met <路径> --public` | 真实本地文件扫描/hash、known.met `0x0e` 往返；登录真实 server 发 0x15（按压缩位用 `0xFBFBFBFB/0xFBFB`）；一次发布被独立连接 0x42 见到并持续，另一次干净 A/B 未复现登记 | `tests/e2e/w25-daemon/reports/ed2k-offer-files-real-20261203.json` |
 | P0-05 | `coldrevive-ed2k obfuscated-handshake --host 192.168.1.209:31969` | 明文 0x4C 取真 userhash；非 DH basic obfuscation 的 marker+randomKeyPart+RC4 hello 被真 eMule 接受，sync 应答完成状态机，加密 0x01 得到加密应答；2026-12-04 random key part/marker 改用 OS CSPRNG 后重采仍接受 | `tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-20261203.json`、`ed2k-obfuscation-real-emule-osrng-20261204-20261204T081922Z.json` |
@@ -230,6 +230,23 @@ updated: 2026-12-04
 > `TEST-RUNS-2026-12-04.md`（P0-03-REASK / P0-03-DIRECT / P0-03-FRAMING，INFO）。
 > P0-03 的「真实 server 发 0x35」与「真 eMule buddy」仍未闭合。
 
+### 0.1.11 P1-01 反向共享浏览接线（2026-12-04）
+
+> 生产 `serve` 的 `ServeConfig.shared_browse` 接管 `0x4A/0x5D/0x5E`：
+> `None` / `Nobody` 按 209 eMule `SeeShare=2` 的线格式（`0x4A -> 0x4B` count=0、
+> `0x5D/0x5E -> 0x61`）；`Everybody` 按 `SeeShare=0` 回真实条目、目录列表与目录文件。
+> 条目 client_id/port 来自显式配置，不冒充 server 分配的 LowID；`FT_FILESIZE_HI`
+> 只在 >4 GiB 时出现。目录列表顺序为真实目录去重后跟 `!Incomplete Files`。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| everybody 臂 | `serve --file … --name incoming/cr-browse-probe.bin --port 4671 --shared-browse everybody --browse-client-id 0x043c1234`，随后 `compat shared-browse-live serve-probe --host 127.0.0.1:4671 --dir incoming` | 真 TCP 上 `0x4C` 握手后 `0x4B` 1 条、`0x5F` 目录 `["incoming","!Incomplete Files"]`、`0x60` 回显 `incoming` 1 条；serve 侧 `browse_requests=3`、三类应答各 1 | 请求端是本项目受控探针，不是 209 eMule GUI |
+| nobody 臂 | 同文件改 `--port 4672`，不加 `--shared-browse` | `0x4B` count=0、`0x61`、`0x61`；serve 侧 `browse_denied_answers=2` | 与 209 `SeeShare=2` 一致，但未在真 eMule 上重放我方 serve |
+
+> 证据：`p1-01-browse-serve-probe-{everybody,nobody}(-serve)-20261204.json`，归档
+> `TEST-RUNS-2026-12-04.md`（P1-01-REVERSE，INFO）。两臂都是
+> `evidence_valid_for_pass=false`；不判 pass，不外推公网可见性。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -296,7 +313,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 
 | ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
 |---|---|---|---|---|---|
-| P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 源码 pin + CLI `shared-browse` 接线；真 eMule 0.60d 三臂观测（见 §0.1.1） | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 单向浏览已对拍；双向（我方作为被浏览方）尚未闭合 |
+| P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 源码 pin + CLI `shared-browse` 接线；真 eMule 0.60d 三臂观测（见 §0.1.1）；生产 `serve --shared-browse` 已按源码 pin 应答三 opcode（见 §0.1.11） | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 单向浏览已对拍；反向由本项目受控 TCP 探针对生产 serve 验证两臂线格式，**真 eMule/aMule GUI 主动浏览我方仍未闭合** |
 | P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 未实现 | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 多文件同源真机下载 |
 | P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 未实现 | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | KAD notes 真机发布/读取 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |

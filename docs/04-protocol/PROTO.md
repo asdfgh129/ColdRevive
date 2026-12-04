@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.20
+version: 2.21
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.20 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
+> 编号 DOC-09 · 版本 2.21 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -299,6 +299,7 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | server 搜索 | `OP_SEARCHREQUEST (0x16)` 单关键词查询树 = `<0x01><u16 UTF-8 byte_len><term bytes>`，不带 NUL；`OP_SEARCHRESULT (0x33)` = `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)[count]`，末尾可跟 1 B `more`；旧式 tag 特殊 ID 写 `<u16 1><u8 id>`，字符串值写 `<u16 byte_len><bytes>` | `SearchResultsWnd.cpp`, `SearchList.cpp`, `SearchFile.cpp` |
 | server 源发现（v2.12 接线） | `OP_GETSOURCES (0x19)` / `OP_GETSOURCES_OBFU (0x23)` 请求体同为 `<hash16><size u32 LE>`（大文件 `<u32 0><u64 size>`）；`0x42` 应答 `<hash16><count u8>(<id u32 LE><port u16 LE>)[count]`；`0x44` 每条再带 `<crypt_options u8>`，bit `0x80` 时跟 `<userhash16>`（以 `PartFile.cpp:2490-2492` 代码为准，头注释的 `0x08` 是错的）。2026-12-03 已在真实 server 收到两种应答 | `DownloadQueue.cpp`, `ServerSocket.cpp`, `PartFile.cpp`, `Opcodes.h` |
 | 共享浏览（v2.12 接线） | `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61`：HELLO `0x01`→`0x4C` 后发请求；`0x4B` = `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)[count]`；`0x5E` 目录字符串 `<len u16><bytes>`；`0x5F` 目录列表；`0x60` 首字段回显收到的目录字符串。209 真 eMule 0.60d 三臂观测已归档 | `ListenSocket.cpp`, `BaseClient.cpp`, `SharedFileList.cpp`, `Opcodes.h` |
+| 共享浏览应答侧（v2.21 运行时观测） | 我方作为被浏览方时，`ServeConfig.shared_browse` 决定 `0x4A/0x5D/0x5E` 的应答。`Nobody`（默认，等同 209 eMule `SeeShare=2`）对 `0x4A` 仍回 `0x4B` 但 count=0，对 `0x5D/0x5E` 回空 `0x61`；`Everybody`（`SeeShare=0`）回真实 `0x4B` 条目、`0x5F` 目录（真实目录去重后跟 `!Incomplete Files`）与 `0x60`（回显**收到的**目录字节、只按规范化目录名筛选）。条目 ID/port 取 `SharedBrowseConfig` 显式值，不冒充 server 分配的 LowID。生产 `serve` 真实 TCP 探针两臂线格式与 209 三臂证据一致；请求端是本项目受控探针，真 eMule/aMule GUI 主动浏览我方仍未闭合 | `ListenSocket.cpp:703-888`, `BaseClient.cpp:2997-3035`, `SharedFileList.cpp:918-1115`, `Opcodes.h` |
 | UDP server 统计/全局搜索（v2.13 接线） | eD2k server UDP 帧 `<0xE3><opcode><payload>`（无长度域）；`0x96` 请求体 `<u32 0x55AA0000\|random_u16 LE>`，`0x97` 应答前 12 B 为 challenge/users/files，之后的 flags/端口/UDP key 按长度存在；UDP 端点常为 TCP 端口 + 12（`ServerList.cpp:305`）。`0x98/0x92/0x90` 请求体为查询树，v3 前加 `<u32 1><0x89><0x0E><0x01>`；`0x99` 结果可跨数据报，记录间以 `<E3 99>` 分隔。flags bit `EXT_GETFILES`/`LARGEFILES` 决定 opcode。2026-12-03 真实 server 0x97 + v3/0x90 十帧已归档 | `ServerList.cpp`, `UDPSocket.cpp`, `SearchResultsWnd.cpp`, `Opcodes.h` |
 | 共享发布（v2.13 接线） | `OP_OFFERFILES (0x15)` TCP 帧 `<0xE3><u32 payload_len+1><0x15><payload>`；payload `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)`，tag 顺序 filename → filesize (+hi)。server 支持 TCP 压缩（`SRV_TCPFLG_COMPRESSION=0x01`）时 clientID/port 用 `0xFBFBFBFB/0xFBFB`（完整），否则 HighID 用真实 IP/port，LowID 用 0。`known.met` = `<0x0E><count u32>(<date u32><hash16><partcount u16><parts><tagcount u32><tags>)`；本项目为字节兼容子集。0x15 无帧应答，2026-12-03 真实 server 登记观测正反不一致 | `SharedFileList.cpp`, `KnownFile.cpp`, `KnownFileList.cpp`, `Server.h`, `Opcodes.h` |
 | TCP basic obfuscation（v2.13 接线） | client A→B：`<non-protocol marker 1 clear><randomKeyPart u32 clear><MAGICVALUE_SYNC 0x835E6FC4 RC4><methods u8><preferred u8><padlen u8><padding>`；发送密钥 `MD5(userhashB\|\|34\|\|randomKeyPart)`、接收 `MD5(userhashB\|\|203\|\|randomKeyPart)`，RC4 丢弃前 1024 字节。2026-12-03 真 eMule 0.60d 接受握手并回 RC4 sync，加密 0x01 得到加密应答；2026-12-04 random key part / marker 改用 OS CSPRNG 后重采仍被真 eMule 接受 | `EncryptedStreamSocket.cpp`, `OtherFunctions.cpp`, `Opcodes.h` |

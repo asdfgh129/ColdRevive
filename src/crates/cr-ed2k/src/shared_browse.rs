@@ -57,8 +57,10 @@
 //! side strips one trailing separator (`PathRemoveBackslash`, line 870).
 //!
 //! # Scope
-//! Pure payload codec: no sockets, no local filesystem and no share-visibility policy.
-//! The denial response is decoded as a typed marker, not as a list.
+//! Pure payload codec plus a passive serve-side policy value object: no sockets and
+//! no local filesystem. [`SharedBrowseConfig`] only describes what an owning stack
+//! should answer; this module never opens a connection. The denial response is
+//! decoded as a typed marker, not as a list.
 
 use std::fmt;
 
@@ -95,6 +97,50 @@ pub const FT_MEDIA_LENGTH: u8 = 0xD3;
 pub const FT_MEDIA_BITRATE: u8 = 0xD4;
 pub const FT_MEDIA_CODEC: u8 = 0xD5;
 pub const FT_FILERATING: u8 = 0xF7;
+
+/// eMule `Preferences.h:21-25` `ViewShareFiles` (`SeeShare`) values.
+///
+/// Only the two arms that were actually observed on 209 eMule 0.60d are modelled
+/// here. `vsfaFriends` is deliberately absent: without a real friend list it
+/// cannot be honoured, and pretending it were `Everybody` would leak shares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareVisibility {
+    /// `SeeShare=2` (`vsfaNobody`). On the wire: `0x4A -> 0x4B` with count 0,
+    /// `0x5D/0x5E -> 0x61`. This asymmetry is taken from the 2026-12-03 A/B.
+    Nobody = 2,
+    /// `SeeShare=0` (`vsfaEverybody`): answer with the real share list.
+    Everybody = 0,
+}
+
+/// Passive serve-side answer policy for `OP_ASKSHARED*`.
+///
+/// The owning stack decides when a connection is allowed; this value only
+/// carries the preference and the identity fields that eMule writes into every
+/// `0x4B`/`0x60` file entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedBrowseConfig {
+    pub visibility: ShareVisibility,
+    /// Client ID written into offered-file entries (not the server's LowID
+    /// marker unless the caller explicitly chooses that value).
+    pub local_client_id: u32,
+    pub local_tcp_port: u16,
+}
+
+impl SharedBrowseConfig {
+    pub fn new(visibility: ShareVisibility, local_client_id: u32, local_tcp_port: u16) -> Self {
+        Self {
+            visibility,
+            local_client_id,
+            local_tcp_port,
+        }
+    }
+}
+
+impl Default for SharedBrowseConfig {
+    fn default() -> Self {
+        Self::new(ShareVisibility::Nobody, 0, 0)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -530,6 +576,16 @@ pub fn ask_shared_files_dir_request(directory: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Answering side of [`ask_shared_files_dir_request`]: the raw directory bytes
+/// as received, without the trailing-separator normalisation the requester may
+/// apply later (`ListenSocket.cpp:811` echoes the incoming string unchanged).
+pub fn parse_ask_shared_files_dir(payload: &[u8]) -> Result<Vec<u8>> {
+    let mut c = Cursor::new(payload);
+    let dir = read_string(&mut c)?;
+    c.finish()?;
+    Ok(dir)
+}
+
 /// `OP_ASKSHAREDDENIEDANS` payload: null.
 pub fn denied_answer() -> Vec<u8> {
     Vec::new()
@@ -618,6 +674,41 @@ pub fn remove_trailing_separator(directory: &mut Vec<u8>) {
     if matches!(directory.last(), Some(b'\\' | b'/')) {
         directory.pop();
     }
+}
+
+/// `Path::parent` equivalent on the raw path bytes eMule puts in `FT_FILENAME`.
+/// A file with no separator belongs to the single "incoming" bucket used by
+/// the serve harness; it is not a claim about the real local filesystem.
+pub fn directory_of(name: &[u8]) -> Vec<u8> {
+    let cut = name
+        .iter()
+        .rposition(|b| matches!(b, b'\\' | b'/'))
+        .map(|i| i + 1);
+    match cut {
+        Some(end) if end > 1 && end < name.len() => name[..end - 1].to_vec(),
+        _ => b"incoming".to_vec(),
+    }
+}
+
+/// Build one `0x4B`/`0x60` file entry for a locally served file.
+///
+/// eMule writes `FT_FILESIZE` as u32 plus `FT_FILESIZE_HI` for >4 GiB files
+/// (`SharedFileList.cpp::CreateOfferedFilePacket`). Emitting both for large
+/// sizes keeps this codec consistent with the I64 work without pretending
+/// the size fits in 32 bits.
+pub fn local_file_entry(
+    hash: Hash16,
+    client_id: u32,
+    port: u16,
+    name: &[u8],
+    size: u64,
+) -> Result<SharedFileEntry> {
+    let mut tags = vec![Tag::filename(name)];
+    tags.push(Tag::filesize_u32(size as u32));
+    if size > u32::MAX as u64 {
+        tags.push(Tag::special(FT_FILESIZE_HI, TagValue::Uint32((size >> 32) as u32)));
+    }
+    Ok(SharedFileEntry::new(hash, client_id, port, tags))
 }
 
 #[cfg(test)]
@@ -838,5 +929,43 @@ mod tests {
         );
         assert_eq!(entry.file_size(), Some(1 << 32 | 42));
         assert_eq!(entry.file_name(), None);
+    }
+
+    #[test]
+    fn serve_policy_defaults_to_nobody_without_leaking_identity() {
+        let cfg = SharedBrowseConfig::default();
+        assert_eq!(cfg.visibility, ShareVisibility::Nobody);
+        assert_eq!(cfg.local_client_id, 0);
+        assert_eq!(cfg.local_tcp_port, 0);
+    }
+
+    #[test]
+    fn directory_of_uses_parent_or_incoming_bucket() {
+        assert_eq!(directory_of(b"incoming/a.bin"), b"incoming".to_vec());
+        assert_eq!(directory_of(b"a\\b\\c.bin"), b"a\\b".to_vec());
+        assert_eq!(directory_of(b"loose.bin"), b"incoming".to_vec());
+        assert_eq!(directory_of(b"/rooted.bin"), b"incoming".to_vec());
+    }
+
+    #[test]
+    fn ask_shared_files_dir_round_trips_raw_bytes() {
+        let req = ask_shared_files_dir_request(b"incoming").unwrap();
+        assert_eq!(
+            parse_ask_shared_files_dir(&req).unwrap(),
+            b"incoming".to_vec()
+        );
+        assert_eq!(req[..2], [8, 0]);
+    }
+
+    #[test]
+    fn local_file_entry_round_trips_large_size() {
+        let entry =
+            local_file_entry([0x33; 16], 71042416, 31969, b"big.bin", 0x1_0000_0001).unwrap();
+        assert_eq!(entry.file_size(), Some(0x1_0000_0001));
+        assert_eq!(entry.file_name(), Some(&b"big.bin"[..]));
+        assert_eq!(entry.client_id, 71042416);
+        assert_eq!(entry.port, 31969);
+        let payload = shared_files_answer(&[entry.clone()]).unwrap();
+        assert_eq!(parse_shared_files_answer(&payload).unwrap(), vec![entry]);
     }
 }

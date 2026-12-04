@@ -88,3 +88,6 @@ tests/e2e/w25-daemon/reports/compat-p0-03-reask-*.json -text
 tests/e2e/w25-daemon/reports/compat-p0-03-reask-*.err.log -text
 tests/e2e/w25-daemon/reports/compat-p0-03-direct-*.json -text
 tests/e2e/w25-daemon/reports/compat-p0-03-direct-*.err.log -text
+
+# 2026-12-04 P1-01 reverse shared-browse evidence; sha256 archived in TEST-RUNS.
+tests/e2e/w25-daemon/reports/p1-01-browse-serve-probe-*.json -text

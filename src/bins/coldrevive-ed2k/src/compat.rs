@@ -18,7 +18,7 @@ mod compat_p2_net;
 
 pub fn run(args: &[String]) -> Result<Json, String> {
     let sub = args.first().ok_or_else(|| {
-        "用法: coldrevive-ed2k compat <模块> [参数]\n模块: kad-source, callback, callback-live, secure-ident, secure-ident-live, emule-queue, queue-live, i64wire, a4af, comments, kad-keyword, declared-unused, partmet, throttle, proxy, upnp, categories, preview, batch-import, corrupted"
+        "用法: coldrevive-ed2k compat <模块> [参数]\n模块: kad-source, callback, callback-live, secure-ident, secure-ident-live, emule-queue, queue-live, shared-browse-live, i64wire, a4af, comments, kad-keyword, declared-unused, partmet, throttle, proxy, upnp, categories, preview, batch-import, corrupted"
             .to_string()
     })?.as_str();
     let rest = &args[1..];
@@ -30,6 +30,7 @@ pub fn run(args: &[String]) -> Result<Json, String> {
         "callback-live" => compat_p0_live::run_callback_live(rest),
         "secure-ident-live" => compat_p0_live::run_secure_ident_live(rest),
         "queue-live" => compat_p0_live::run_queue_live(rest),
+        "shared-browse-live" => compat_p0_live::run_shared_browse_live(rest),
         "i64wire" => compat_p0::run_i64wire(rest),
         "a4af" => compat_p1::run_a4af(rest),
         "comments" => compat_p1::run_comments(rest),

@@ -19,6 +19,7 @@ use cr_ed2k::callback as cb;
 use cr_ed2k::emule_queue as qmod;
 use cr_ed2k::secure_ident as si;
 use cr_ed2k::server as srv;
+use cr_ed2k::shared_browse as sb;
 use cr_ed2k::stack;
 use cr_ed2k::wire as ewire;
 use std::io::Write;
@@ -1555,5 +1556,189 @@ pub fn run_queue_live(args: &[String]) -> Result<Json, String> {
             "未知 queue-live 子命令 {other}；可用: rank-server | rank-client | serve-probe"
         )),
         None => Err("用法: compat queue-live <rank-server|rank-client|serve-probe> ...".into()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// P1-01 shared-browse reverse arm
+
+fn browse_exchange(
+    stream: &mut TcpStream,
+    req_op: u8,
+    req_payload: &[u8],
+    expected: &[u8],
+    budget: Duration,
+) -> Result<(u8, Vec<u8>), String> {
+    let deadline = Instant::now() + budget;
+    ewire::send_packet(stream, ewire::PROT_EDONKEY, req_op, req_payload)
+        .map_err(|e| format!("发 0x{req_op:02x}: {e}"))?;
+    while Instant::now() < deadline {
+        let pkt = ewire::read_packet(stream).map_err(|e| format!("读 0x{req_op:02x} 应答: {e}"))?;
+        if expected.contains(&pkt.opcode) {
+            return Ok((pkt.opcode, pkt.payload));
+        }
+    }
+    Err(format!("0x{req_op:02x} 应答超时"))
+}
+
+/// 我方作为**被浏览方**的运行时探针：真实 TCP 连到生产 `serve
+/// --shared-browse everybody|nobody`，按 eMule 0.60d 顺序发 HELLO 后依次
+/// 请求 0x4A/0x5D/0x5E，并用源码 pin 解码器解析应答。
+///
+/// 请求端是本项目受控探针，不是 209 eMule 的 GUI 浏览动作；本证据只说明
+/// 生产 serve 的连接处理与线格式，不判 pass、不外推真 eMule 会这样浏览。
+fn shared_browse_serve_probe(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--host")
+        .ok_or("用法: compat shared-browse-live serve-probe --host IP:PORT [--dir 目录] [--user-hash 32HEX]")?;
+    let addr = parse_endpoint(raw)?;
+    let dir = opt(args, "--dir").unwrap_or_else(|| "incoming".into());
+    let user_hash = match opt(args, "--user-hash") {
+        None => [0x42u8; 16],
+        Some(raw) => {
+            let s = raw.strip_prefix("0x").unwrap_or(&raw);
+            if s.len() != 32 {
+                return Err("--user-hash 必须是 32 个十六进制字符".into());
+            }
+            let mut out = [0u8; 16];
+            for (i, slot) in out.iter_mut().enumerate() {
+                *slot = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16)
+                    .map_err(|e| format!("--user-hash 非法: {e}"))?;
+            }
+            out
+        }
+    };
+    let budget = timeout_ms(args)?;
+    let mut stream = TcpStream::connect(addr).map_err(|e| format!("连接 {addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(budget))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(budget))
+        .map_err(|e| e.to_string())?;
+    let hello = ewire::default_hello(user_hash, 4662, 0, 0, "cr-browse-live");
+    stream
+        .write_all(&ewire::hello_frame(&hello))
+        .map_err(|e| format!("发 HELLO: {e}"))?;
+    let hello_answer =
+        ewire::read_packet(&mut stream).map_err(|e| format!("读 HELLOANSWER: {e}"))?;
+    if hello_answer.opcode != ewire::op::HELLOANSWER {
+        return Err(format!("首帧不是 0x4C 而是 0x{:02x}", hello_answer.opcode));
+    }
+
+    let mut arms = Vec::new();
+    let (op, payload) = browse_exchange(
+        &mut stream,
+        sb::OP_ASKSHAREDFILES,
+        &[],
+        &[sb::OP_ASKSHAREDFILESANSWER, sb::OP_ASKSHAREDDENIEDANS],
+        budget,
+    )?;
+    let denied = op == sb::OP_ASKSHAREDDENIEDANS;
+    let (entries, file_names) = if denied {
+        sb::parse_denied_answer(&payload).map_err(|e| e.to_string())?;
+        (0usize, Vec::new())
+    } else {
+        let parsed = sb::parse_shared_files_answer(&payload).map_err(|e| e.to_string())?;
+        let names = parsed
+            .iter()
+            .map(|e| String::from_utf8_lossy(e.file_name().unwrap_or_default()).into_owned())
+            .collect();
+        (parsed.len(), names)
+    };
+    arms.push(Json::obj(vec![
+        ("request_opcode", Json::s("0x4a")),
+        ("answer_opcode", Json::s(&format!("0x{op:02x}"))),
+        ("payload_len", Json::n(payload.len() as f64)),
+        ("denied", Json::b(denied)),
+        ("entry_count", Json::n(entries as f64)),
+        (
+            "file_names",
+            Json::arr(file_names.into_iter().map(Json::s).collect()),
+        ),
+    ]));
+
+    let (op, payload) = browse_exchange(
+        &mut stream,
+        sb::OP_ASKSHAREDDIRS,
+        &[],
+        &[sb::OP_ASKSHAREDDIRSANS, sb::OP_ASKSHAREDDENIEDANS],
+        budget,
+    )?;
+    let denied = op == sb::OP_ASKSHAREDDENIEDANS;
+    let directories = if denied {
+        sb::parse_denied_answer(&payload).map_err(|e| e.to_string())?;
+        Vec::new()
+    } else {
+        sb::parse_shared_dirs_answer(&payload)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|d| String::from_utf8_lossy(&d).into_owned())
+            .collect()
+    };
+    arms.push(Json::obj(vec![
+        ("request_opcode", Json::s("0x5d")),
+        ("answer_opcode", Json::s(&format!("0x{op:02x}"))),
+        ("payload_len", Json::n(payload.len() as f64)),
+        ("denied", Json::b(denied)),
+        ("directory_count", Json::n(directories.len() as f64)),
+        (
+            "directories",
+            Json::arr(directories.into_iter().map(Json::s).collect()),
+        ),
+    ]));
+
+    let dir_req = sb::ask_shared_files_dir_request(dir.as_bytes()).map_err(|e| e.to_string())?;
+    let (op, payload) = browse_exchange(
+        &mut stream,
+        sb::OP_ASKSHAREDFILESDIR,
+        &dir_req,
+        &[sb::OP_ASKSHAREDFILESDIRANS, sb::OP_ASKSHAREDDENIEDANS],
+        budget,
+    )?;
+    let denied = op == sb::OP_ASKSHAREDDENIEDANS;
+    let (entry_count, echoed_dir) = if denied {
+        sb::parse_denied_answer(&payload).map_err(|e| e.to_string())?;
+        (0usize, String::new())
+    } else {
+        let answer = sb::parse_shared_files_dir_answer(&payload).map_err(|e| e.to_string())?;
+        (
+            answer.entries.len(),
+            String::from_utf8_lossy(&answer.directory).into_owned(),
+        )
+    };
+    arms.push(Json::obj(vec![
+        ("request_opcode", Json::s("0x5e")),
+        ("request_directory", Json::s(dir)),
+        ("answer_opcode", Json::s(&format!("0x{op:02x}"))),
+        ("payload_len", Json::n(payload.len() as f64)),
+        ("denied", Json::b(denied)),
+        ("entry_count", Json::n(entry_count as f64)),
+        ("echoed_directory", Json::s(&echoed_dir)),
+    ]));
+
+    Ok(module_json(
+        "shared-browse",
+        "P1-01",
+        "serve-probe",
+        vec![
+            ("host", Json::s(raw)),
+            ("user_hash", Json::s(&hex(&user_hash))),
+            ("hello_answer_opcode", Json::s(&format!("0x{:02x}", hello_answer.opcode))),
+            ("arms", Json::arr(arms)),
+            (
+                "boundary_note",
+                Json::s("真实 TCP 对生产 serve --shared-browse；请求端为本项目受控探针而非 209 eMule GUI 浏览，不判 pass、不外推公网可见性"),
+            ),
+        ],
+    ))
+}
+
+pub fn run_shared_browse_live(args: &[String]) -> Result<Json, String> {
+    match args.first().map(String::as_str) {
+        Some("serve-probe") => shared_browse_serve_probe(args),
+        Some(other) => Err(format!(
+            "未知 shared-browse-live 子命令 {other}；可用: serve-probe"
+        )),
+        None => Err("用法: compat shared-browse-live serve-probe --host IP:PORT ...".into()),
     }
 }

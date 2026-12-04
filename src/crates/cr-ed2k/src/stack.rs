@@ -32,6 +32,7 @@ use crate::credit::CreditLedger;
 use crate::emule_queue::{self as qmod, EmuleUploadQueue};
 use crate::kad::{ed2k_hash, ed2k_part_hashes, ED2K_PART_SIZE};
 use crate::secure_ident as si;
+use crate::shared_browse as sb;
 use crate::source_exchange::{self as sx, SourceRecord};
 use crate::wire::{self as w, Hash16, Hello};
 
@@ -976,6 +977,13 @@ pub struct UploadResult {
     pub secure_ident_peer_key_len: Option<u8>,
     /// P0-07: production serve used full EmuleUploadQueue ranking.
     pub emule_queue_used: bool,
+    /// P1-01: `0x4A`/`0x5D`/`0x5E` requests seen by the production serve path.
+    pub browse_requests: usize,
+    /// P1-01: answers actually written for each browse opcode.
+    pub browse_files_answers: usize,
+    pub browse_dirs_answers: usize,
+    pub browse_dir_files_answers: usize,
+    pub browse_denied_answers: usize,
     pub log: Vec<LogEntry>,
     pub error: Option<String>,
 }
@@ -1049,6 +1057,9 @@ pub struct ServeConfig {
     /// P0-07：设置后生产 serve 的 STARTUPLOADREQ 由完整
     /// `EmuleUploadQueue` 评分/排序，而不是简化 FIFO/rank。
     pub emule_queue: Option<EmuleUploadQueue>,
+    /// P1-01：设置后生产 serve 应答 `0x4A/0x5D/0x5E`。`None` 与
+    /// `ShareVisibility::Nobody` 都按 209 eMule 默认 `SeeShare=2` 的线格式拒绝。
+    pub shared_browse: Option<sb::SharedBrowseConfig>,
 }
 
 impl Default for ServeConfig {
@@ -1062,6 +1073,7 @@ impl Default for ServeConfig {
             credit_ledger: None,
             secure_ident: None,
             emule_queue: None,
+            shared_browse: None,
         }
     }
 }
@@ -1224,6 +1236,104 @@ fn send_ident_actions(
     Ok(())
 }
 
+/// P1-01: turn the locally served files into the `0x4B`/`0x60` entry layout
+/// pinned from `SharedFileList.cpp::CreateOfferedFilePacket`.
+fn browse_entries(files: &[SharedFile], cfg: &sb::SharedBrowseConfig) -> Vec<sb::SharedFileEntry> {
+    files
+        .iter()
+        .filter_map(|f| {
+            sb::local_file_entry(
+                f.hash(),
+                cfg.local_client_id,
+                cfg.local_tcp_port,
+                f.name.as_bytes(),
+                f.data.len() as u64,
+            )
+            .ok()
+        })
+        .collect()
+}
+
+/// P1-01: directory answer order follows the 209 eMule 0.60d observation
+/// (`incoming`, then `!Incomplete Files`). Real directories are deduplicated in
+/// first-seen order; the pseudo directory is protocol-level, not a real path.
+fn browse_directories(files: &[SharedFile]) -> Vec<Vec<u8>> {
+    let mut dirs: Vec<Vec<u8>> = Vec::new();
+    for f in files {
+        let dir = sb::directory_of(f.name.as_bytes());
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs.push(sb::OP_INCOMPLETE_SHARED_FILES.as_bytes().to_vec());
+    dirs
+}
+
+/// P1-01 answer builder used by the production serve loop. Every branch has a
+/// wire-level counterpart in the 2026-12-03 eMule A/B evidence; `Nobody` files
+/// is count 0 rather than `0x61`, matching `SeeShare=2`.
+fn browse_answer(
+    opcode: u8,
+    payload: &[u8],
+    files: &[SharedFile],
+    cfg: Option<&sb::SharedBrowseConfig>,
+) -> Result<(u8, Vec<u8>, bool), String> {
+    let denied = cfg.map(|c| c.visibility == sb::ShareVisibility::Nobody).unwrap_or(true);
+    if denied {
+        return match opcode {
+            sb::OP_ASKSHAREDFILES => Ok((
+                sb::OP_ASKSHAREDFILESANSWER,
+                sb::shared_files_answer(&[]).map_err(|e| format!("empty browse answer: {e}"))?,
+                false,
+            )),
+            sb::OP_ASKSHAREDDIRS | sb::OP_ASKSHAREDFILESDIR => {
+                Ok((sb::OP_ASKSHAREDDENIEDANS, sb::denied_answer(), true))
+            }
+            _ => Err(format!("unexpected browse opcode 0x{opcode:02x}")),
+        };
+    }
+    let cfg = cfg.ok_or("shared browse config missing")?;
+    match opcode {
+        sb::OP_ASKSHAREDFILES => Ok((
+            sb::OP_ASKSHAREDFILESANSWER,
+            sb::shared_files_answer(&browse_entries(files, cfg))
+                .map_err(|e| format!("browse files answer: {e}"))?,
+            false,
+        )),
+        sb::OP_ASKSHAREDDIRS => Ok((
+            sb::OP_ASKSHAREDDIRSANS,
+            sb::shared_dirs_answer(&browse_directories(files))
+                .map_err(|e| format!("browse dirs answer: {e}"))?,
+            false,
+        )),
+        sb::OP_ASKSHAREDFILESDIR => {
+            let raw_dir = sb::parse_ask_shared_files_dir(payload)
+                .map_err(|e| format!("browse dir request: {e}"))?;
+            let mut dir = raw_dir.clone();
+            sb::remove_trailing_separator(&mut dir);
+            let entries = if dir == sb::OP_INCOMPLETE_SHARED_FILES.as_bytes() {
+                Vec::new()
+            } else {
+                browse_entries(files, cfg)
+                    .into_iter()
+                    .filter(|e| {
+                        e.file_name()
+                            .map(|n| sb::directory_of(n) == dir)
+                            .unwrap_or(false)
+                    })
+                    .collect()
+            };
+            Ok((
+                sb::OP_ASKSHAREDFILESDIRANS,
+                sb::shared_files_dir_answer(&raw_dir, &entries)
+                    .map_err(|e| format!("browse dir files answer: {e}"))?,
+                false,
+            ))
+        }
+        _ => Err(format!("unexpected browse opcode 0x{opcode:02x}")),
+    }
+}
+
 /// Uses [`ServeConfig::default`]; call [`serve_with_config`] to opt into the
 /// experimental pacing hypothesis.
 pub fn serve(stream: TcpStream, files: &[SharedFile], our_hello: &Hello, queue: &Arc<Mutex<UploadQueue>>, timeout: Duration) -> UploadResult {
@@ -1349,6 +1459,29 @@ pub fn serve_with_config(
                     }
                     out.peer_hello = Some(h);
                     link.send_frame(&w::hello_answer_frame(our_hello))?;
+                }
+                sb::OP_ASKSHAREDFILES | sb::OP_ASKSHAREDDIRS | sb::OP_ASKSHAREDFILESDIR => {
+                    // P1-01: eMule sends these only after HELLO; answer from the
+                    // same `files` slice the upload side serves. A peer that
+                    // asks before HELLO still gets the configured policy, but
+                    // no identity is inferred from the request.
+                    out.browse_requests += 1;
+                    let (answer_op, payload, _) = browse_answer(
+                        packet.opcode,
+                        &packet.payload,
+                        files,
+                        config.shared_browse.as_ref(),
+                    )?;
+                    match answer_op {
+                        sb::OP_ASKSHAREDFILESANSWER => out.browse_files_answers += 1,
+                        sb::OP_ASKSHAREDDIRSANS => out.browse_dirs_answers += 1,
+                        sb::OP_ASKSHAREDFILESDIRANS => out.browse_dir_files_answers += 1,
+                        sb::OP_ASKSHAREDDENIEDANS => out.browse_denied_answers += 1,
+                        _ => {}
+                    }
+                    // `0x61` carries a null payload; all answers use the
+                    // standard eD2k TCP envelope, same as the eMule sender.
+                    link.send(w::PROT_EDONKEY, answer_op, &payload)?;
                 }
                 w::op::REQUESTFILENAME => {
                     if packet.payload.len() < 16 {
@@ -1848,5 +1981,71 @@ mod tests {
         assert_eq!(hint.ip, None);
         assert_eq!(hint.port, 4664);
         assert_eq!(hint.identity, Some(userhash));
+    }
+
+    #[test]
+    fn browse_answer_nobody_matches_emule_seeshare2() {
+        let files = [SharedFile::new("incoming/a.bin", vec![1, 2, 3])];
+        let (op, payload, denied) =
+            browse_answer(sb::OP_ASKSHAREDFILES, &[], &files, None).unwrap();
+        assert_eq!(op, sb::OP_ASKSHAREDFILESANSWER);
+        assert_eq!(payload, vec![0, 0, 0, 0]);
+        assert!(!denied);
+        for req_op in [sb::OP_ASKSHAREDDIRS, sb::OP_ASKSHAREDFILESDIR] {
+            let req = if req_op == sb::OP_ASKSHAREDFILESDIR {
+                sb::ask_shared_files_dir_request(b"incoming").unwrap()
+            } else {
+                Vec::new()
+            };
+            let (op, payload, denied) = browse_answer(req_op, &req, &files, None).unwrap();
+            assert_eq!(op, sb::OP_ASKSHAREDDENIEDANS);
+            assert!(payload.is_empty());
+            assert!(denied);
+        }
+    }
+
+    #[test]
+    fn browse_answer_everybody_decodes_back_to_served_files() {
+        let files = [
+            SharedFile::new("incoming/a.bin", vec![1, 2, 3]),
+            SharedFile::new("incoming/b.bin", vec![4, 5, 6, 7]),
+        ];
+        let cfg = sb::SharedBrowseConfig::new(sb::ShareVisibility::Everybody, 71042416, 31969);
+        let (op, payload, _) =
+            browse_answer(sb::OP_ASKSHAREDFILES, &[], &files, Some(&cfg)).unwrap();
+        assert_eq!(op, sb::OP_ASKSHAREDFILESANSWER);
+        let entries = sb::parse_shared_files_answer(&payload).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].file_name(), Some(&b"incoming/a.bin"[..]));
+        assert_eq!(entries[0].client_id, 71042416);
+        assert_eq!(entries[0].port, 31969);
+
+        let (op, payload, _) =
+            browse_answer(sb::OP_ASKSHAREDDIRS, &[], &files, Some(&cfg)).unwrap();
+        assert_eq!(op, sb::OP_ASKSHAREDDIRSANS);
+        assert_eq!(
+            sb::parse_shared_dirs_answer(&payload).unwrap(),
+            vec![
+                b"incoming".to_vec(),
+                sb::OP_INCOMPLETE_SHARED_FILES.as_bytes().to_vec()
+            ]
+        );
+
+        let req = sb::ask_shared_files_dir_request(b"incoming").unwrap();
+        let (op, payload, _) =
+            browse_answer(sb::OP_ASKSHAREDFILESDIR, &req, &files, Some(&cfg)).unwrap();
+        assert_eq!(op, sb::OP_ASKSHAREDFILESDIRANS);
+        let answer = sb::parse_shared_files_dir_answer(&payload).unwrap();
+        assert_eq!(answer.directory, b"incoming".to_vec());
+        assert_eq!(answer.entries.len(), 2);
+
+        let req =
+            sb::ask_shared_files_dir_request(sb::OP_INCOMPLETE_SHARED_FILES.as_bytes()).unwrap();
+        let (_, payload, _) =
+            browse_answer(sb::OP_ASKSHAREDFILESDIR, &req, &files, Some(&cfg)).unwrap();
+        assert!(sb::parse_shared_files_dir_answer(&payload)
+            .unwrap()
+            .entries
+            .is_empty());
     }
 }

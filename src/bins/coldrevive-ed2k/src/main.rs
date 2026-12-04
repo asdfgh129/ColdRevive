@@ -591,6 +591,31 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     let seed_uploaders: usize = opt("--seed-uploaders")
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
+    // P1-01：服务端的共享浏览可见性。默认不设置 = Nobody，与 209 eMule
+    // SeeShare=2 的默认臂一致；everybody 才回真实分享列表。
+    let browse_visibility = match opt("--shared-browse").map(|v| v.to_ascii_lowercase()).as_deref() {
+        None | Some("nobody") => None,
+        Some("everybody") => {
+            let client_id = opt("--browse-client-id")
+                .map(|s| {
+                    let s = s.trim_start_matches("0x").trim_start_matches("0X");
+                    u64::from_str_radix(s, 16).map(|v| v as u32).map_err(|e| format!("--browse-client-id: {e}"))
+                })
+                .transpose()?
+                .unwrap_or(0);
+            let tcp_port = opt("--browse-tcp-port")
+                .map(|s| s.parse::<u16>().map_err(|e| format!("--browse-tcp-port: {e}")))
+                .transpose()?
+                .unwrap_or(port);
+            Some(cr_ed2k::shared_browse::SharedBrowseConfig::new(
+                cr_ed2k::shared_browse::ShareVisibility::Everybody,
+                client_id,
+                tcp_port,
+            ))
+        }
+        Some(other) => return Err(format!("--shared-browse 只支持 nobody|everybody，got {other}")),
+    };
+    serve_config.shared_browse = browse_visibility;
     if args.iter().any(|a| a == "--emule-queue") {
         let mut q = qmod::EmuleUploadQueue::new(qmod::QueueConfig::default());
         // 受控证据用：预置若干正在上传的槽位，使后续请求真的进入队列并回
@@ -688,6 +713,11 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
         ("cryptkey_loaded", Json::b(cryptkey_loaded)),
         ("emule_queue_used", Json::b(out.emule_queue_used)),
         ("emule_queue_seed_uploaders", Json::n(seed_uploaders as f64)),
+        ("browse_requests", Json::n(out.browse_requests as f64)),
+        ("browse_files_answers", Json::n(out.browse_files_answers as f64)),
+        ("browse_dirs_answers", Json::n(out.browse_dirs_answers as f64)),
+        ("browse_dir_files_answers", Json::n(out.browse_dir_files_answers as f64)),
+        ("browse_denied_answers", Json::n(out.browse_denied_answers as f64)),
         ("request_gated_pacing", Json::b(request_gated_pacing)),
         ("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }),
         ("log_tail", Json::arr(out.log.iter().rev().take(12).map(|e| Json::s(&format!("{:?}", e))).collect())),
