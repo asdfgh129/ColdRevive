@@ -463,6 +463,131 @@ pub fn parse_direct_callback_req(payload: &[u8]) -> Result<DirectCallbackReq> {
     })
 }
 
+// ------------------------------------------------------- runtime session ----
+
+/// Observable callback state. This is deliberately a recording state machine:
+/// receiving `0x35` means "server asked us to call back", not "callback worked".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallbackState {
+    Idle,
+    LowIdRequestSent { low_id: u32 },
+    ServerCallbackRequested(CallbackRequested),
+    ServerCallbackFailed,
+    BuddyCallback(Callback),
+    BuddyReaskTcp(ReaskCallbackTcp),
+    BuddyReaskUdp(ReaskCallbackUdp),
+    DirectCallback(DirectCallbackReq),
+}
+
+/// One parsed callback frame delivered to [`CallbackSession::on_frame`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallbackEvent {
+    ServerCallbackRequested(CallbackRequested),
+    ServerCallbackFailed,
+    BuddyCallback(Callback),
+    BuddyReaskTcp(ReaskCallbackTcp),
+    BuddyReaskUdp(ReaskCallbackUdp),
+    DirectCallback(DirectCallbackReq),
+    Ignored { opcode: u8 },
+}
+
+/// Minimal runtime-facing callback state machine used by the CLI socket probes.
+/// It never marks a callback "successful": eMule only reaches `TryToConnect()`
+/// after the outer client/transfer state machine accepts the event.
+#[derive(Debug, Clone)]
+pub struct CallbackSession {
+    low_id: u32,
+    state: CallbackState,
+    events: Vec<CallbackEvent>,
+}
+
+impl CallbackSession {
+    pub fn new(low_id: u32) -> Self {
+        Self { low_id, state: CallbackState::Idle, events: Vec::new() }
+    }
+
+    pub fn low_id(&self) -> u32 {
+        self.low_id
+    }
+
+    pub fn state(&self) -> &CallbackState {
+        &self.state
+    }
+
+    pub fn events(&self) -> &[CallbackEvent] {
+        &self.events
+    }
+
+    /// `BaseClient.cpp::TryToConnect` server-callback branch, `0x1C` body.
+    /// The eD2k `0xE3` header is added by the socket layer, not this codec.
+    pub fn request_payload(&mut self) -> Vec<u8> {
+        self.state = CallbackState::LowIdRequestSent { low_id: self.low_id };
+        build_callback_request(self.low_id)
+    }
+
+    /// Feed one already-framed callback-family payload into the session.
+    pub fn on_frame(&mut self, opcode: u8, payload: &[u8]) -> Result<CallbackEvent> {
+        let event = match opcode {
+            OP_CALLBACKREQUEST => {
+                let id = parse_callback_request(payload)?;
+                CallbackEvent::Ignored { opcode: id_to_event_opcode(id) }
+            }
+            OP_CALLBACKREQUESTED => {
+                let value = parse_callback_requested(payload)?;
+                self.state = CallbackState::ServerCallbackRequested(value.clone());
+                CallbackEvent::ServerCallbackRequested(value)
+            }
+            OP_CALLBACK_FAIL => {
+                parse_callback_fail(payload)?;
+                self.state = CallbackState::ServerCallbackFailed;
+                CallbackEvent::ServerCallbackFailed
+            }
+            OP_CALLBACK => {
+                let value = parse_callback(payload)?;
+                self.state = CallbackState::BuddyCallback(value.clone());
+                CallbackEvent::BuddyCallback(value)
+            }
+            OP_REASKCALLBACKTCP => {
+                let value = parse_reask_callback_tcp(payload)?;
+                self.state = CallbackState::BuddyReaskTcp(value.clone());
+                CallbackEvent::BuddyReaskTcp(value)
+            }
+            OP_REASKCALLBACKUDP => {
+                let value = parse_reask_callback_udp(payload)?;
+                self.state = CallbackState::BuddyReaskUdp(value.clone());
+                CallbackEvent::BuddyReaskUdp(value)
+            }
+            OP_DIRECTCALLBACKREQ => {
+                let value = parse_direct_callback_req(payload)?;
+                self.state = CallbackState::DirectCallback(value.clone());
+                CallbackEvent::DirectCallback(value)
+            }
+            other => CallbackEvent::Ignored { opcode: other },
+        };
+        self.events.push(event.clone());
+        Ok(event)
+    }
+
+    /// `DownloadClient.cpp::SendUDPReask`, payload only (UDP header added by caller).
+    pub fn buddy_reask_payload(
+        buddy_id: &[u8; 16],
+        file_hash: &[u8; 16],
+        tail: &[u8],
+    ) -> Vec<u8> {
+        build_reask_callback_udp(buddy_id, file_hash, tail)
+    }
+
+    /// `BaseClient.cpp::TryToConnect` direct-UDP-callback branch, payload only.
+    pub fn direct_callback_payload(port: u16, userhash: &[u8; 16], connect_options: u8) -> Vec<u8> {
+        build_direct_callback_req(port, userhash, connect_options)
+    }
+}
+
+fn id_to_event_opcode(_id: u32) -> u8 {
+    // Keep the parsed value observable without pretending a request is a reply.
+    OP_CALLBACKREQUEST
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,5 +791,42 @@ mod tests {
             OP_DIRECTCALLBACKREQ,
         ];
         assert_eq!(ops, [0x1C, 0x35, 0x36, 0x99, 0x9A, 0x94, 0x95]);
+    }
+
+    #[test]
+    fn session_records_server_callback_and_failure_without_success_claim() {
+        let mut session = CallbackSession::new(0x010203);
+        assert_eq!(session.request_payload(), vec![0x03, 0x02, 0x01, 0x00]);
+        assert_eq!(
+            session.state(),
+            &CallbackState::LowIdRequestSent { low_id: 0x010203 }
+        );
+
+        let requested = build_callback_requested(IP, PORT, Some(CRYPT_SUPPORT), Some(H1)).unwrap();
+        let event = session.on_frame(OP_CALLBACKREQUESTED, &requested).unwrap();
+        assert_eq!(event, CallbackEvent::ServerCallbackRequested(
+            parse_callback_requested(&requested).unwrap()
+        ));
+        assert!(matches!(session.state(), CallbackState::ServerCallbackRequested(_)));
+
+        session.on_frame(OP_CALLBACK_FAIL, &[]).unwrap();
+        assert_eq!(session.state(), &CallbackState::ServerCallbackFailed);
+        assert_eq!(session.events().len(), 2);
+    }
+
+    #[test]
+    fn session_records_buddy_reask_and_direct_callback_payloads() {
+        let mut session = CallbackSession::new(1);
+        let reask = CallbackSession::buddy_reask_payload(&H1, &H2, &[0x07]);
+        let event = session.on_frame(OP_REASKCALLBACKUDP, &reask).unwrap();
+        assert!(matches!(event, CallbackEvent::BuddyReaskUdp(_)));
+        assert!(matches!(session.state(), CallbackState::BuddyReaskUdp(_)));
+
+        let direct = CallbackSession::direct_callback_payload(PORT, &H1, DIRECT_UDP_CALLBACK);
+        let event = session.on_frame(OP_DIRECTCALLBACKREQ, &direct).unwrap();
+        assert_eq!(event, CallbackEvent::DirectCallback(
+            parse_direct_callback_req(&direct).unwrap()
+        ));
+        assert!(matches!(session.state(), CallbackState::DirectCallback(_)));
     }
 }

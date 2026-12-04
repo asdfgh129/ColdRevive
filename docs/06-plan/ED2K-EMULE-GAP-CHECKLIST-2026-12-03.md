@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.4
+version: 1.5
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-03
@@ -56,7 +56,7 @@ updated: 2026-12-03
 | 模块 | GAP ID | 已接命令（子命令） | 当前证据层级 | 仍未闭合边界 |
 |---|---|---|---|---|
 | `kad_source` | P0-02 | `compat kad-source check\|nodes\|probe` | 本地编解码/routing/nodes.dat 自检；可选真实 UDP 帧观测 | 未替换既有 KAD 客户端，ACK/反向可检索闭环未验证 |
-| `callback` | P0-03 | `compat callback check\|probe-server` | 七种 opcode 全帧自检；本地 eMule 0x1C 探针未收到 0x35/0x36 | 未接连接状态机；低 ID 双机 callback 未闭合 |
+| `callback` | P0-03 | `compat callback check\|probe-server\|probe-harness\|reask-probe` | 七种 opcode 全帧自检；`CallbackSession` 状态迁移；回环 0x35/0x36 三模式；真 server 低 ID 登录与 0x1C 无 0x35/0x36；真 eMule 0x94 无 0x9A 回连 | 未接 `stack.rs` 连接状态机；低 ID 双机 callback 未闭合 |
 | `secure_ident` | P0-04 | `compat secure-ident check\|inspect-key` | 固定 seed 签名/验签、v1/v2 IP 绑定、0x85/0x86/0x87 往返 | keygen 仍为注入熵；真 eMule credit 互认未闭合 |
 | `emule_queue` | P0-07 | `compat emule-queue simulate` | score/friend slot/bonus/dynamic slot/QueueRank 真实计算 | 未替换 `stack.rs::UploadQueue`；真机排队对拍未做 |
 | `i64wire`（P0-08/P1-04） | P0-08 / P1-04 | `compat i64wire check --size N` | 0xA1/0xA2/0xA3、FileIdentifier、multipacket 字节自检 | 未接下载/上传状态机；>4 GiB 真机双向传输未做 |
@@ -94,6 +94,21 @@ updated: 2026-12-03
 > `kad-source-search-real-emule-20261203.json`、`kad-keyword-search-real-emule-20261203.json`；
 > 已归档到 `tests/ARCHIVE/TEST-RUNS-2026-12-03.md`（KAD-P0-P1）。
 > 221 的 aMuleD 因 K-03 干净 72 h soak 未收口，本轮未触碰；P0-02/P1-05 保持 BLOCKED，不判 pass。
+
+### 0.1.4 P0-03 callback 运行时推进（2026-12-04）
+
+> 新增 `CallbackSession`（`callback.rs`）：`0x1C → 0x35/0x36/0x99/0x9A/0x94/0x95` 的记录型状态机。
+> `0x35` 只表示“服务器要求回连”，**不表示 `TryToConnect` 成功**；仍未接 `stack.rs` 的连接状态机。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| 回环状态机 | `compat callback probe-harness --mode extended\|legacy\|fail` | 真实 TCP socket 上 `0x1C → 0x35`（23B/6B）与 `0x1C → 0x36`，session 分别进入 `ServerCallbackRequested` / `ServerCallbackFailed` | 本机 fake server，不是 eMule 真机闭环 |
+| 真 server 低 ID | `compat callback probe-server --host 85.121.5.137:4232 --login --public` | 登录拿到 `0x40`，server 分配 `client_id=0x001a6850`、`high_id=false`、可见 IP `112.5.60.4`；随后用该 ID 发 `0x1C`，仅见 `0x34/0x38` 服务器消息，未收 `0x35/0x36` | 真实 server 往返，但 callback 未发生；不判 pass |
+| 真 eMule buddy reask | `compat callback reask-probe --target 192.168.1.209:41296 --buddy-id <KadID> --file-hash <真实共享文件>` | UDP `0x94` 已发，4 s 内无 TCP `0x9A` 回连、无 UDP 应答 | 209 可能未把我方视为已验证 buddy 或非 firewalled；不等于模块失败/成功 |
+
+> 证据：`tests/e2e/w25-daemon/reports/compat-p0-callback-*.json`（2026-12-04），
+> 已归档到 `tests/ARCHIVE/TEST-RUNS-2026-12-04.md`（CALLBACK-P0，INFO）。
+> P0-03 仍未闭合；`probe-server` 的 `--login` 会在有 `--low-id` 时尊重显式值，否则使用 server 刚分配的 ID。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 

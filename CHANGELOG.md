@@ -1,3 +1,19 @@
+## [2.4.210] - 2026-12-04 — P0-03 callback 运行时会话与真机/真 server 探测
+
+> 新增记录型状态机与真实 socket 探针；未接 `stack.rs` 连接状态机，不判 pass。
+
+- `cr_ed2k::callback` 新增 `CallbackSession` / `CallbackState` / `CallbackEvent`，把
+  `0x1C → 0x35/0x36/0x99/0x9A/0x94/0x95` 的解析结果记录为状态迁移；明确 `0x35`
+  只表示服务器要求回连，不等于 `TryToConnect` 成功。
+- `coldrevive-ed2k compat callback` 新增 `probe-harness`（本机真实 TCP 回环，
+  extended/legacy/fail 三模式）与 `reask-probe`（UDP `0x94` + TCP `0x9A` 回连观测）；
+  `probe-server` 支持 `--login`，未显式给 `--low-id` 时使用 `0x40 IDCHANGE` 刚分配的 ID。
+- 真观测：回环三模式状态迁移成功；真实 server `85.121.5.137:4232` 分配 LowID
+  `0x001a6850` 后 `0x1C` 未收到 `0x35/0x36`；209 真 eMule KAD UDP 的 `0x94`
+  未触发 `0x9A` 回连。全部 INFO 归档，P0-03 仍 BLOCKED。
+- 文档：DOC-49 v1.5 新增 §0.1.4；证据归档 `TEST-RUNS-2026-12-04.md`。
+  G4 / R-02 / 六字段门禁不变，K-03/K-08 未触碰。
+
 ## [2.4.209] - 2026-12-03 — 剩余 10 个模块排期与 KAD try2 先行观测
 
 > 仅排期与证据更新，不新增功能字节；G4 / R-02 / 六字段门禁不变，不判 pass。

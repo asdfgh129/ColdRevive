@@ -15,12 +15,15 @@ use cr_ed2k::emule_queue as qmod;
 use cr_ed2k::i64wire as iw;
 use cr_ed2k::kad_source as kad;
 use cr_ed2k::secure_ident as si;
+use cr_ed2k::server as srv;
 use cr_ed2k::wire as ewire;
 use crate::compat::{has, module_json, opt};
 use std::fmt;
+use std::io::Write;
 use std::fs;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
-use std::time::Duration;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
+use std::thread;
+use std::time::{Duration, Instant};
 
 const DEFAULT_TIMEOUT_MS: u64 = 3000;
 const DEFAULT_SEED: u64 = 0x5eed_1234_5678_9abc;
@@ -60,6 +63,17 @@ fn parse_id32(raw: &str) -> Result<[u8; 16], String> {
         return Err(format!("ID 必须是 32 位十六进制: {raw}"));
     }
     checked("解析 32HEX ID", kad::id_from_hex(raw))
+}
+
+fn parse_hex_bytes(raw: &str) -> Result<Vec<u8>, String> {
+    if raw.len() % 2 != 0 {
+        return Err(format!("HEX 字节串长度必须为偶数: {raw}"));
+    }
+    (0..raw.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&raw[i..i + 2], 16)
+            .map_err(|e| format!("非法 HEX 字节串 {raw}: {e}")))
+        .collect()
 }
 
 fn parse_u64(raw: &str) -> Result<u64, String> {
@@ -786,14 +800,11 @@ fn callback_check() -> Result<Json, String> {
 
 fn callback_probe_server(args: &[String]) -> Result<Json, String> {
     let raw = opt(args, "--host")
-        .ok_or_else(|| "用法: coldrevive-ed2k compat callback probe-server --host ip:port --low-id N [--public] [--timeout-ms N] [--max-responses N]".to_string())?;
+        .ok_or_else(|| "用法: coldrevive-ed2k compat callback probe-server --host ip:port --low-id N [--login] [--public] [--timeout-ms N] [--max-responses N]".to_string())?;
     let addr = parse_endpoint(raw, "--host")?;
     gate_public(addr, args)?;
     let read_timeout = timeout(args)?;
-    let low_id = match opt(args, "--low-id") {
-        Some(v) => v.parse::<u32>().map_err(|e| format!("--low-id 非法: {e}"))?,
-        None => 0x00be_ef01u32,
-    };
+    let explicit_low_id = opt(args, "--low-id");
     let max_responses = match opt(args, "--max-responses") {
         Some(v) => v.parse::<usize>().map_err(|e| format!("--max-responses 非法: {e}"))?,
         None => 3,
@@ -802,13 +813,90 @@ fn callback_probe_server(args: &[String]) -> Result<Json, String> {
         return Err("--max-responses 必须在 1..=16".into());
     }
 
-    let body = cb::build_callback_request(low_id);
-    let sent_frame = ewire::frame(ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &body);
     let mut stream = TcpStream::connect_timeout(&SocketAddr::V4(addr), read_timeout)
         .map_err(|e| format!("连接 {addr} 失败: {e}"))?;
     stream
         .set_read_timeout(Some(read_timeout))
         .map_err(|e| format!("设置 TCP 超时失败: {e}"))?;
+    stream
+        .set_write_timeout(Some(read_timeout))
+        .map_err(|e| format!("设置 TCP 写超时失败: {e}"))?;
+
+    // 可选的真实 server 登录：先拿 0x40 IDCHANGE，再发 0x1C。
+    // 不登录时沿用旧的直发模式（对 eMule client 监听口只会得到空观测）。
+    let mut login_json = Json::Null;
+    let mut assigned_low_id: Option<u32> = None;
+    if has(args, "--login") {
+        let user_hash = match opt(args, "--user-hash") {
+            Some(v) => parse_id32(v)?,
+            None => [0x42; 16],
+        };
+        let tcp_port: u16 = match opt(args, "--tcp-port") {
+            Some(v) => v.parse().map_err(|e| format!("--tcp-port 非法: {e}"))?,
+            None => 4662,
+        };
+        let nick = opt(args, "--nick").unwrap_or("cr-callback-probe");
+        let hello = srv::ServerHello::new(user_hash, 0, tcp_port, nick);
+        let login_frame = srv::login_frame(&hello)?;
+        stream.write_all(&login_frame)
+            .map_err(|e| format!("发送 OP_LOGINREQUEST: {e}"))?;
+        let mut seen = Vec::new();
+        let mut id_change = Json::Null;
+        let mut login_error = String::new();
+        for _ in 0..12 {
+            match srv::read_frame(&mut stream) {
+                Ok(f) => {
+                    seen.push(op_hex(f.opcode));
+                    if f.opcode == srv::OP_IDCHANGE {
+                        match srv::parse_id_change(&f.payload) {
+                            Ok(id) => {
+                                assigned_low_id = Some(id.client_id);
+                                id_change = Json::obj(vec![
+                                    ("client_id", Json::s(format!("0x{:08x}", id.client_id))),
+                                    ("high_id", Json::b(id.is_high_id())),
+                                    ("server_flags", Json::s(id.server_flags
+                                        .map(|v| format!("0x{v:08x}"))
+                                        .unwrap_or_default())),
+                                    ("client_ip", Json::s(id.client_ip_octets()
+                                        .map(|ip| ip_quad(&ip))
+                                        .unwrap_or_default())),
+                                    ("raw_len", Json::n(id.raw_len as f64)),
+                                ]);
+                                break;
+                            }
+                            Err(e) => {
+                                login_error = format!("解析 OP_IDCHANGE: {e}");
+                                break;
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    login_error = format!("登录应答读取停止: {e}");
+                    break;
+                }
+            }
+        }
+        login_json = Json::obj(vec![
+            ("enabled", Json::b(true)),
+            ("login_frame_len", Json::n(login_frame.len() as f64)),
+            ("frames_seen", Json::arr(seen.into_iter().map(Json::s).collect())),
+            ("id_change", id_change),
+            ("error", Json::s(&login_error)),
+        ]);
+    }
+
+    let low_id = match explicit_low_id {
+        Some(v) => {
+            let n = parse_u64(v)?;
+            u32::try_from(n).map_err(|_| format!("--low-id 超出 u32: {v}"))?
+        }
+        None if has(args, "--login") => assigned_low_id
+            .ok_or("--login 已开启但未从 OP_IDCHANGE 取得 server 分配的 client ID")?,
+        None => 0x00be_ef01u32,
+    };
+    let body = cb::build_callback_request(low_id);
+    let sent_frame = ewire::frame(ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &body);
     ewire::send_packet(&mut stream, ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &body)?;
 
     let mut pending = Vec::new();
@@ -832,6 +920,7 @@ fn callback_probe_server(args: &[String]) -> Result<Json, String> {
         ("host", Json::s(raw)),
         ("public_target_contacted", Json::b(!is_local(*addr.ip()))),
         ("explicit_public_flag", Json::b(has(args, "--public"))),
+        ("login", login_json),
         ("sent_opcode", Json::s(op_hex(cb::OP_CALLBACKREQUEST))),
         ("sent_frame_len", Json::n(sent_frame.len() as f64)),
         ("sent_frame_hex", Json::s(hex(&sent_frame))),
@@ -846,12 +935,241 @@ fn callback_probe_server(args: &[String]) -> Result<Json, String> {
     Ok(module_json("callback", "P0-03", "probe-server", pairs))
 }
 
+/// `0x94 REASKCALLBACKUDP` 的真实 socket 探针：本机 UDP/TCP 绑定同一端口，
+/// 向目标发 buddy reask；若目标是真 eMule 且把我方视作已验证 buddy，它会把
+/// 观察到的源 IP/port 写回包体并以 TCP `0x9A` 回连同一端口。只记录观测，
+/// 不声称 callback 成功、不判 pass。
+fn callback_reask_probe(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--target")
+        .ok_or_else(|| "用法: coldrevive-ed2k compat callback reask-probe --target ip:port --buddy-id 32HEX --file-hash 32HEX --bind-port N [--tail-hex HEX] [--public] [--timeout-ms N]".to_string())?;
+    let addr = parse_endpoint(raw, "--target")?;
+    gate_public(addr, args)?;
+    let budget = timeout(args)?;
+    let buddy_id = parse_id32(opt(args, "--buddy-id")
+        .ok_or("--buddy-id 缺 32HEX（对端 KadID / buddy ID）")?)?;
+    let file_hash = parse_id32(opt(args, "--file-hash")
+        .ok_or("--file-hash 缺 32HEX")?)?;
+    let bind_port: u16 = opt(args, "--bind-port")
+        .ok_or("--bind-port 缺端口号")?
+        .parse().map_err(|e| format!("--bind-port 非法: {e}"))?;
+    if bind_port == 0 {
+        return Err("--bind-port 必须非零：eMule 用 UDP 源端口回连 TCP".into());
+    }
+    let tail = match opt(args, "--tail-hex") {
+        Some(v) => parse_hex_bytes(v)?,
+        None => Vec::new(),
+    };
+
+    let payload = cb::build_reask_callback_udp(&buddy_id, &file_hash, &tail);
+    let frame = ewire::frame(ewire::PROT_EDONKEY, cb::OP_REASKCALLBACKUDP, &payload);
+    let bind_addr = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, bind_port);
+    let udp = UdpSocket::bind(bind_addr)
+        .map_err(|e| format!("绑定 UDP {bind_port}: {e}"))?;
+    let listener = TcpListener::bind(bind_addr)
+        .map_err(|e| format!("绑定 TCP {bind_port}: {e}"))?;
+    listener.set_nonblocking(true)
+        .map_err(|e| format!("设置 TCP 非阻塞: {e}"))?;
+    udp.send_to(&frame, addr)
+        .map_err(|e| format!("发送 0x94 到 {addr}: {e}"))?;
+    let sent_at = Instant::now();
+
+    let mut tcp_callback = Json::Null;
+    let mut tcp_peer = String::new();
+    let mut tcp_error = String::new();
+    let mut udp_replies = Vec::new();
+    udp.set_nonblocking(true)
+        .map_err(|e| format!("设置 UDP 非阻塞: {e}"))?;
+    while sent_at.elapsed() < budget {
+        if tcp_callback == Json::Null {
+            match listener.accept() {
+                Ok((mut stream, peer)) => {
+                    tcp_peer = peer.to_string();
+                    stream.set_read_timeout(Some(budget))
+                        .map_err(|e| format!("设置回连 TCP 超时: {e}"))?;
+                    match ewire::read_packet(&mut stream) {
+                        Ok(pkt) => {
+                            tcp_callback = reask_tcp_json(&pkt);
+                        }
+                        Err(e) => {
+                            tcp_error = format!("回连 TCP 首包读取失败: {e}");
+                        }
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => {
+                    tcp_error = format!("accept 失败: {e}");
+                    break;
+                }
+            }
+        }
+        let mut buf = [0u8; 4096];
+        match udp.recv_from(&mut buf) {
+            Ok((n, peer)) => {
+                let head = buf[..n.min(8)].to_vec();
+                udp_replies.push(Json::obj(vec![
+                    ("from", Json::s(&peer.to_string())),
+                    ("len", Json::n(n as f64)),
+                    ("opcode", Json::s(buf.get(1).map(|o| op_hex(*o)).unwrap_or_default())),
+                    ("hex_head", Json::s(&hex(&head))),
+                ]));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(e) => {
+                tcp_error.push_str(&format!(" UDP 读取停止: {e}"));
+                break;
+            }
+        }
+        if tcp_callback != Json::Null && !tcp_error.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    Ok(module_json("callback", "P0-03", "reask-probe", vec![
+        ("source", Json::s("真实 UDP 0x94 + TCP 0x9A 回连观测；无回连即如实记录，不判 callback 成功")),
+        ("target", Json::s(raw)),
+        ("public_target_contacted", Json::b(!is_local(*addr.ip()))),
+        ("explicit_public_flag", Json::b(has(args, "--public"))),
+        ("buddy_id", Json::s(&hex(&buddy_id))),
+        ("file_hash", Json::s(&hex(&file_hash))),
+        ("payload_len", Json::n(payload.len() as f64)),
+        ("tail_len", Json::n(tail.len() as f64)),
+        ("sent_opcode", Json::s(op_hex(cb::OP_REASKCALLBACKUDP))),
+        ("sent_frame_len", Json::n(frame.len() as f64)),
+        ("sent_frame_hex", Json::s(&hex(&frame))),
+        ("bind_port", Json::n(bind_port as f64)),
+        ("elapsed_ms", Json::n(sent_at.elapsed().as_millis() as f64)),
+        ("tcp_peer", Json::s(&tcp_peer)),
+        ("tcp_callback", tcp_callback),
+        ("udp_replies", Json::arr(udp_replies)),
+        ("read_stopped", Json::s(&tcp_error)),
+        ("boundary_note", Json::s(concat!(
+            "eMule 只在把发送方当作已验证 buddy 时才会把 0x94 转成 0x9A 回连；",
+            "无应答可能是未建立 buddy 关系或非 firewalled，不等于模块失败。"))),
+    ]))
+}
+
+fn reask_tcp_json(pkt: &ewire::Packet) -> Json {
+    let mut pairs = vec![
+        ("protocol", Json::s(op_hex(pkt.protocol))),
+        ("opcode", Json::s(op_hex(pkt.opcode))),
+        ("payload_len", Json::n(pkt.payload.len() as f64)),
+        ("payload_hex_head", Json::s(&hex(&pkt.payload[..pkt.payload.len().min(16)]))),
+    ];
+    if pkt.opcode == cb::OP_REASKCALLBACKTCP {
+        match cb::parse_reask_callback_tcp(&pkt.payload) {
+            Ok(r) => {
+                pairs.push(("dest_ip", Json::s(&ip_quad(&r.dest_ip))));
+                pairs.push(("dest_port", Json::n(r.dest_port as f64)));
+                pairs.push(("file_hash", Json::s(&hex(&r.file_hash))));
+                pairs.push(("tail_len", Json::n(r.tail.len() as f64)));
+                pairs.push(("parse_ok", Json::b(true)));
+            }
+            Err(e) => {
+                pairs.push(("parse_error", Json::s(&e.to_string())));
+                pairs.push(("parse_ok", Json::b(false)));
+            }
+        }
+    } else {
+        pairs.push(("parse_ok", Json::b(false)));
+        pairs.push(("parse_error", Json::s("回连首包不是 0x9A")));
+    }
+    Json::obj(pairs)
+}
+
+/// 本机真实 TCP harness：fake server 回 `0x35`/`0x36`，客户端用
+/// `CallbackSession` 走一遍 `0x1C → opcode → on_frame` 状态迁移。
+/// 这是回环状态机证据，不是 eMule 真机闭环，不判 pass。
+fn callback_probe_harness(args: &[String]) -> Result<Json, String> {
+    let low_id = match opt(args, "--low-id") {
+        Some(v) => {
+            let n = parse_u64(v)?;
+            u32::try_from(n).map_err(|_| format!("--low-id 超出 u32: {v}"))?
+        }
+        None => 0x010203u32,
+    };
+    let mode = opt(args, "--mode").unwrap_or("extended");
+    if !matches!(mode, "extended" | "legacy" | "fail") {
+        return Err("--mode 只能是 extended|legacy|fail".into());
+    }
+    let budget = timeout(args)?;
+    let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
+        .map_err(|e| format!("绑定回环 TCP: {e}"))?;
+    let listen_addr = listener.local_addr()
+        .map_err(|e| format!("读取回环地址: {e}"))?;
+
+    let mode_owned = mode.to_string();
+    let server = thread::spawn(move || -> Result<Vec<u8>, String> {
+        let (mut stream, peer) = listener.accept()
+            .map_err(|e| format!("harness accept: {e}"))?;
+        stream.set_read_timeout(Some(budget))
+            .map_err(|e| format!("harness 读超时: {e}"))?;
+        let request = ewire::read_packet(&mut stream)
+            .map_err(|e| format!("harness 读取 0x1C: {e}"))?;
+        if request.opcode != cb::OP_CALLBACKREQUEST {
+            return Err(format!("harness 期望 0x1C，收到 {}", op_hex(request.opcode)));
+        }
+        let (opcode, payload) = match mode_owned.as_str() {
+            "fail" => (cb::OP_CALLBACK_FAIL, Vec::new()),
+            "legacy" => (
+                cb::OP_CALLBACKREQUESTED,
+                cb::build_callback_requested([127, 0, 0, 1], 4662, None, None)
+                    .map_err(|e| e.to_string())?,
+            ),
+            _ => (
+                cb::OP_CALLBACKREQUESTED,
+                cb::build_callback_requested(
+                    [127, 0, 0, 1],
+                    4662,
+                    Some(cb::CRYPT_SUPPORT),
+                    Some([0x42; 16]),
+                ).map_err(|e| e.to_string())?,
+            ),
+        };
+        ewire::send_packet(&mut stream, ewire::PROT_EDONKEY, opcode, &payload)
+            .map_err(|e| format!("harness 发送 opcode: {e}"))?;
+        let _ = peer;
+        Ok(request.payload)
+    });
+
+    let mut session = cb::CallbackSession::new(low_id);
+    let payload = session.request_payload();
+    let mut stream = TcpStream::connect(listen_addr)
+        .map_err(|e| format!("连接回环 harness: {e}"))?;
+    stream.set_read_timeout(Some(budget))
+        .map_err(|e| format!("设置回环读超时: {e}"))?;
+    ewire::send_packet(&mut stream, ewire::PROT_EDONKEY, cb::OP_CALLBACKREQUEST, &payload)?;
+    let answer = ewire::read_packet(&mut stream)
+        .map_err(|e| format!("读取 harness 应答: {e}"))?;
+    let event = session.on_frame(answer.opcode, &answer.payload)
+        .map_err(|e| format!("CallbackSession 解析应答: {e}"))?;
+    let server_saw = server.join()
+        .map_err(|_| "harness 线程 panic".to_string())??;
+
+    Ok(module_json("callback", "P0-03", "probe-harness", vec![
+        ("source", Json::s("本机真实 TCP socket + CallbackSession 状态迁移；非 eMule 真机闭环")),
+        ("mode", Json::s(mode)),
+        ("low_id", Json::s(format!("0x{low_id:08x}"))),
+        ("request_payload_hex", Json::s(&hex(&payload))),
+        ("server_received_payload_hex", Json::s(&hex(&server_saw))),
+        ("answer", cb_response_json(&answer)),
+        ("event", Json::s(&format!("{event:?}"))),
+        ("state", Json::s(&format!("{:?}", session.state()))),
+        ("event_count", Json::n(session.events().len() as f64)),
+        ("boundary_note", Json::s(concat!(
+            "0x35/0x36 被解析并记录状态，不等于 TryToConnect 成功；",
+            "回环 harness 不能证明服务器或 eMule 的 callback 行为。"))),
+    ]))
+}
+
 pub fn run_callback(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         None | Some("check") => callback_check(),
         Some("probe-server") => callback_probe_server(args),
+        Some("reask-probe") => callback_reask_probe(args),
+        Some("probe-harness") => callback_probe_harness(args),
         Some(other) => Err(format!(
-            "未知 callback 子命令 {other}；可用: check | probe-server --host ip:port --low-id N [--public]"
+            "未知 callback 子命令 {other}；可用: check | probe-server --host ip:port [--login] [--public] | reask-probe --target ip:port --buddy-id 32HEX --file-hash 32HEX --bind-port N [--public] | probe-harness [--mode extended|legacy|fail]"
         )),
     }
 }
@@ -1579,6 +1897,25 @@ mod tests {
         ])
         .unwrap_err();
         assert!(err.contains("--public"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn reask_tcp_json_parses_callback_frame_without_pass() {
+        let ip = [192, 168, 1, 210];
+        let hash = [0xAA; 16];
+        let payload = cb::build_reask_callback_tcp(ip, 4662, &hash, &[0x01, 0x02]);
+        let pkt = ewire::Packet {
+            protocol: ewire::PROT_EDONKEY,
+            opcode: cb::OP_REASKCALLBACKTCP,
+            payload,
+        };
+        let out = reask_tcp_json(&pkt);
+        assert!(flag(&out, "parse_ok"));
+        assert_eq!(field(&out, "dest_ip").as_str(), Some("192.168.1.210"));
+        assert_eq!(field(&out, "dest_port").as_i64(), Some(4662));
+        let expected_hash = hex(&hash);
+        assert_eq!(field(&out, "file_hash").as_str(), Some(expected_hash.as_str()));
+        assert_eq!(field(&out, "tail_len").as_i64(), Some(2));
     }
 
     #[test]
