@@ -97,3 +97,6 @@ tests/e2e/w25-daemon/reports/p1-02-a4af-swap-probe-*.json -text
 
 # 2026-12-04 P1-03 KAD notes live evidence; sha256 archived in TEST-RUNS.
 tests/e2e/w25-daemon/reports/p1-03-kad-notes-real-emule-20261204.json -text
+
+# 2026-12-04 P1-06 declared-unused live evidence; sha256 archived in TEST-RUNS.
+tests/e2e/w25-daemon/reports/p1-06-declared-unused-*.json -text

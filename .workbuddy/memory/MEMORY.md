@@ -40,11 +40,18 @@
 - v2.4.219 P1-02：`compat a4af-live swap-probe` 用 OS 解析器真实解析 hostname，同一 IP:port
   source 走 `Reused → decide_swap → apply_swap`；`www.qq.com` 解析两 IP、受控 peer 回 0x4C。
   未接生产下载调度、无多文件同源真机下载。
+- v2.4.220 P1-03：`compat comments-live notes-probe` 对 209 eMule 完成真 UDP
+  `0x45` STORENOTES ACK 与 `0x35→0x3B` 读回，note tag/聚合一致；合成责任区内 target，
+  未接生产 notes 调度、GUI 持久化与公网 KAD。
+- v2.4.221 P1-06：`declared_unused::dispatch_inbound` 已接 `udp-server stat|search`
+  与 `compat declared-unused-live probe` 的真实 UDP 收包路径；本地 echo 5 帧全 `Ignore`，
+  真 public server 与 209 KAD 发 no-op 后 `reply_count=0`。生产 daemon 通用 UDP 分发器未接，
+  不生成回复、不判 pass。
 - 未闭环：P0-03 真 server/KAD buddy；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
   P0-08 生产状态机/双向真机；P1-01 真 eMule GUI 反向浏览、P1-02 生产下载调度/多文件同源真机、
-  P1-03 KAD notes 真机发布/读取、P1-06 包分发器接线；公网 119 KAD BLOCKED。WebUI 八页已接
-  （无消息/IRC），页面完成≠功能完备。
-- 回归 918/0/0（v2.4.218/219）；v2.4.218 首轮两条 `loopback_transfer` 因 Windows os error 10060
+  P1-03 GUI 评论持久化/生产 notes、P1-06 生产 daemon 通用 UDP 分发器；公网 119 KAD BLOCKED。
+  WebUI 八页已接（无消息/IRC），页面完成≠功能完备。
+- 回归 921/0/0（v2.4.221）；v2.4.218 首轮两条 `loopback_transfer` 因 Windows os error 10060
   flaky，隔离 8/8 通过、干净重跑通过，两轮均归档。`server_satisfies_amule_style_sliding_window`
   为历史 flaky，不隐藏。
   卡点权威：`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。

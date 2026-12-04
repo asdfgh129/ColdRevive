@@ -24,6 +24,7 @@ use cr_core::Json;
 mod compat;
 use cr_ed2k::aich::{self, AichHashSet};
 use cr_ed2k::credit::CreditLedger;
+use cr_ed2k::declared_unused as du;
 use cr_ed2k::emule_queue as qmod;
 use cr_ed2k::kad::{Tag as KadTag, TagValue as KadTagValue};
 use cr_ed2k::secure_ident::RsaKeyPair;
@@ -1998,6 +1999,7 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
     let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("UDP 绑定失败: {e}"))?;
     let budget = Duration::from_millis(timeout_ms);
     sock.set_read_timeout(Some(budget)).map_err(|e| e.to_string())?;
+    let mut du_stats = du::DispatchStats::default();
 
     // 0x96 challenge：低 16 位用单调时钟注入，避免用进程内伪随机冒充 eMule 的 rand()。
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
@@ -2012,6 +2014,15 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
     let mut query_addr = udp_addr;
     let mut udp_base_key = 0u32;
     for d in &stat_dgrams {
+        // P1-06：declared-but-unused 的 server UDP opcode 在此显式丢弃，不生成
+        // 任何响应；Unknown 仍留给原有 STAT 解析路径自行计数。
+        if d.len() >= 2 && d[0] == server_list::PROT_EDONKEY {
+            if du::dispatch_inbound(du::Domain::Ed2kServerUdp, d[1], &mut du_stats)
+                == du::PolicyAction::Ignore
+            {
+                continue;
+            }
+        }
         if d.len() < 3 || d[0] != server_list::PROT_EDONKEY || d[1] != server_list::OP_GLOBSERVSTATRES {
             continue;
         }
@@ -2095,6 +2106,13 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
             } else {
                 d.clone()
             };
+            if plain.len() >= 2 && plain[0] == server_list::PROT_EDONKEY {
+                if du::dispatch_inbound(du::Domain::Ed2kServerUdp, plain[1], &mut du_stats)
+                    == du::PolicyAction::Ignore
+                {
+                    continue;
+                }
+            }
             if plain.len() >= 2
                 && plain[0] == server_list::PROT_EDONKEY
                 && plain[1] == server_list::OP_GLOBSEARCHRES
@@ -2139,6 +2157,12 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
         ("stat_datagrams", Json::n(stat_dgrams.len() as f64)),
         ("stat", stat_out),
         ("search", search_out),
+        ("declared_unused_gate", Json::obj(vec![
+            ("domain", Json::s("Ed2kServerUdp")),
+            ("ignored", Json::n(du_stats.ignored as f64)),
+            ("unknown", Json::n(du_stats.unknown as f64)),
+            ("out_of_scope", Json::n(du_stats.out_of_scope as f64)),
+        ])),
         ("evidence_valid_for_pass", Json::b(false)),
         ("note", Json::s(concat!(
             "按 eMule 0.60d 的 0x96/0x97 与 0x98/0x92/0x90→0x99 UDP 线格式记录真实 server 应答；",

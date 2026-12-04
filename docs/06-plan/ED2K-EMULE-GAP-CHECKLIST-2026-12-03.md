@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.4
+version: 2.5
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -63,7 +63,7 @@ updated: 2026-12-04
 | `a4af` | P1-02 | `compat a4af parse-link\|simulate`；`compat a4af-live swap-probe` | 链接/source/hostname 解析与 swap 评分真实计算；OS 解析器真实解析 hostname 后，同源复用走 `decide_swap`+`apply_swap` 并核对 source 归属迁移 | 未接生产下载调度；无多文件同源真机下载；`www.qq.com` 仅解析不发包 |
 | `comments` | P1-03 | `compat comments check`；`compat comments-live notes-probe` | rating/spam/notes tag 编解码自检；真实 UDP 对 209 eMule 发 `0x45` STORENOTES 并由 `0x4B` 回显 ACK，随后 `0x35→0x3B` 读回 note tag 并聚合评分/评论（§0.1.13） | 合成责任区内 target；未接生产 notes 发布/持久化；eMule GUI 评论读写与公网 KAD 未闭合 |
 | `kad_keyword` | P1-05 | `compat kad-keyword check\|probe` | get_words/表达式树/publish/search/results 编解码自检；`probe` 明确标记模块无 socket API、不发包 | 未接现有 KAD 搜索状态机；真实关键词对拍未做 |
-| `declared_unused` | P1-06 | `compat declared-unused policy` | 按域列出 send-only/declared-unused/live 策略表 | 未接包分发器；仅防止擅自扩展语义 |
+| `declared_unused` | P1-06 | `compat declared-unused policy`；`compat declared-unused-live probe` | 按域列出 send-only/declared-unused/live 策略表；`dispatch_inbound` 已接 `udp-server stat|search` 与 live probe 的真实 UDP 接收路径，本地 echo 5 帧全 `Ignore`，真 server/209 KAD 发 no-op 后无回复（§0.1.14） | 未接生产 daemon 的通用 UDP 分发器；不扩展语义、不判 pass |
 | `partmet` | P2-01 | `compat partmet check\|inspect\|write` | 三种版本头/gap/unknown tag/64-bit size 解析与显式文件生成 | 未接断点续传运行时；无真 eMule part.met 交换 |
 | `throttle` | P2-02 | `compat throttle check\|measure` | token/credit/sleep/slot/download limiter 真实计算；本地 SystemClock+sink 200 ms 短时观测 | 未替换 `serve` 的发送路径；无稳态速率 A/B |
 | `proxy` | P2-03 | `compat proxy check\|connect` | SOCKS4/4a/5/HTTP CONNECT 帧与应答解析；本地 SOCKS5 握手真实达到 Established | 未接 daemon 默认路径；无各类型 live proxy 矩阵 |
@@ -283,6 +283,25 @@ updated: 2026-12-04
 > `TEST-RUNS-2026-12-04.md`（P1-03-LIVE，INFO）。输出
 > `evidence_valid_for_pass=false`；未接生产 notes 发布/持久化，不判 pass。
 
+### 0.1.14 P1-06 declared-unused 包分发接线（2026-12-04）
+
+> `declared_unused::dispatch_inbound` 按域返回 `Ignore`/`Unknown`/`OutOfScope`：
+> server UDP 与 KAD UDP 表中声明但不处理的 opcode 被显式忽略，`Ed2kClientTcp`
+> 中同字节值仍返回 `OutOfScope` 交给正常 TCP 分发，避免把 `0x9C/0xA1` 等
+> 在客户端协议中在用的 opcode 一并静默。gate 已接进 `udp-server stat|search`
+> 的收包循环与新增 `compat declared-unused-live probe`，只记录计数，
+> 不解析 payload、不生成响应。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| gate 计数 | 本地 UDP echo `127.0.0.1:47800` | 5 条 `<0xE3><opcode>` 回环帧全部 `Ignore`，`policy.ignored=5`/`unknown=0`/`out_of_scope=0` | echo 是受控夹具，只验证分发路径；不是 eMule 行为 |
+| 真 server UDP | `85.121.5.137:4232 --public` | 发 `0x9C/0x9E/0xA0/0xA1/0xA4` 后 `reply_count=0` | 无回复是 eMule 源码预期，不证明 server 可达或策略被服务端确认 |
+| 真 eMule KAD | `192.168.1.209:41296`，try-2 HELLO `receiver_key_verified=true` | 11 个 Kad1 no-op opcode 以 `try2` 信封发出后 `reply_count=0` | 单一 LAN 节点；不推公网 KAD，不生成任何 handler |
+
+> 证据：`p1-06-declared-unused-{local-echo,public-server,real-kad}-20261204.json`，
+> 归档 `TEST-RUNS-2026-12-04.md`（P1-06-LIVE，INFO）。输出
+> `evidence_valid_for_pass=false`；生产 daemon 的通用 UDP 分发器未接，不判 pass。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -321,7 +340,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P1-03 | `comments.rs` | 12 | rating 打包（HIBYTE=percent）、spam threshold、notes tag 顺序按源码 pin | 持久化学习循环简化；未真机 KAD notes |
 | P1-04 | `i64wire.rs` | 7 | 0x92/0x93/0xA4/0xA9/0xB0 选择与 payload 按源码 pin | legacy 子包 schema 未逐一展开 |
 | P1-05 | `kad_keyword.rs` | 9 | get_words、布尔表达式树、publish/search/results、notes 集成按源码 pin | 209 真 eMule 责任区内 key-hex 发布/检索闭环（§0.1.5）；自然 term 公网命中、表达式树/notes、222 aMule 仍未闭合 |
-| P1-06 | `declared_unused.rs` | 7 | 0x9C/0x9E/0xA0/0xA1/0xA4 与 Kad1 no-op 逐项核对；纠正 0x30/0x32/0x40 为 send-only | 仅策略表，未接包分发器 |
+| P1-06 | `declared_unused.rs` | 7 | 0x9C/0x9E/0xA0/0xA1/0xA4 与 Kad1 no-op 逐项核对；纠正 0x30/0x32/0x40 为 send-only；领域 gate 接入 UDP 接收路径 | 生产 daemon 通用 UDP 分发器未接；不生成回复、不判 pass |
 | P2-01 | `partmet.rs` | 10 | 三种 part.met 版本、gap、未知 tag、64-bit size 按源码 pin | 未接文件 IO；无真 eMule part.met 交换 |
 | P2-02 | `throttle.rs` | 6 | 上行 token/credit/sleep、控制包优先、下行延迟、slot limit 按源码 pin | socket 为 trait 边界；未稳态速率 A/B |
 | P2-03 | `proxy.rs` | 20 | SOCKS4/4a/5、HTTP CONNECT、错误码与状态机按源码 pin | 未接真实 TCP；无 live proxy 验证 |
@@ -354,7 +373,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 源码 pin `comments.rs`；`compat comments-live notes-probe` 对真 eMule 完成 `0x45` STORENOTES ACK 与 `0x35→0x3B` 读回，note tag 解码后 `aggregate_notes` 得 `has_comment=true`/`rated_count=1`/`user_rating=Good`（§0.1.13） | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | 真机发布/读取已归档；eMule GUI 写入评论/评分、持久化学习循环与公网 KAD notes 仍未闭合 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |
 | P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据；209 真 eMule 责任区内 key-hex 闭环已归档（§0.1.5），自然 term/表达式树/notes 仍未闭合 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍（key 覆盖臂）；公网自然 term 命中仍需独立证据 |
-| P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 未实现/未对齐 | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 |
+| P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 源码 pin + `dispatch_inbound` gate；`udp-server stat|search` 与 live probe 真实 UDP 观测（§0.1.14） | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 + 三臂真实 UDP 报告；生产 daemon 通用分发器未接，不判 pass |
 
 ## P2：本地健壮性与 UX
 

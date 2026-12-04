@@ -13,14 +13,15 @@ use crate::{KadEnvelope, Pacer};
 use cr_core::Json;
 use cr_ed2k::a4af;
 use cr_ed2k::comments as cmt;
+use cr_ed2k::declared_unused as du;
 use cr_ed2k::wire as ewire;
 use cr_kad::kad_ed2k::{
-    in_tolerance_zone, parse_publish_res, top_chunk, OP_PUBLISH_RES, OP_SEARCH_RES,
+    in_tolerance_zone, parse_publish_res, top_chunk, unpack_frame, OP_PUBLISH_RES, OP_SEARCH_RES,
 };
 use cr_kad::kad_obfuscate;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -552,6 +553,242 @@ fn notes_probe(args: &[String]) -> Result<Json, String> {
     ))
 }
 
+// --------------------------------------------- P1-06 declared-unused live --
+
+fn du_action_str(action: du::PolicyAction) -> &'static str {
+    match action {
+        du::PolicyAction::Ignore => "Ignore",
+        du::PolicyAction::OutOfScope => "OutOfScope",
+        du::PolicyAction::Unknown => "Unknown",
+    }
+}
+
+/// UDP server frames are `<0xE3><opcode>` with no payload; these opcodes have
+/// no handler in eMule 0.60d, so adding bytes would invent a semantic.
+fn du_server_probe_frames() -> Vec<Vec<u8>> {
+    du::DECLARED_UNUSED_SERVER_UDP
+        .iter()
+        .map(|e| vec![cr_ed2k::server_list::PROT_EDONKEY, e.opcode])
+        .collect()
+}
+
+/// Kad1 no-op frames are `<0xE4><opcode>` with an empty payload.
+fn du_kad_probe_frames() -> Vec<Vec<u8>> {
+    du::KAD1_IGNORED_INBOUND
+        .iter()
+        .map(|e| cr_kad::kad_ed2k::frame(e.opcode, &[]))
+        .collect()
+}
+
+fn du_stats_json(stats: &du::DispatchStats) -> Json {
+    Json::obj(vec![
+        ("ignored", Json::n(stats.ignored as f64)),
+        ("unknown", Json::n(stats.unknown as f64)),
+        ("out_of_scope", Json::n(stats.out_of_scope as f64)),
+    ])
+}
+
+fn declared_unused_server_probe(target: &str, budget: Duration, allow_public: bool) -> Result<Json, String> {
+    let dest: SocketAddr = target.parse().map_err(|e| format!("非法 --server {target}: {e}"))?;
+    if let SocketAddr::V4(v) = dest {
+        if crate::is_public(*v.ip()) && !allow_public {
+            return Err(format!("{dest} 是公网 server；请联系时显式加 --public"));
+        }
+    }
+    let sock = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
+        .map_err(|e| format!("bind UDP: {e}"))?;
+    let frames = du_server_probe_frames();
+    for frame in &frames {
+        sock.send_to(frame, dest)
+            .map_err(|e| format!("发送 server UDP 0x{:02x}: {e}", frame[1]))?;
+    }
+
+    let deadline = Instant::now() + budget;
+    let mut stats = du::DispatchStats::default();
+    let mut replies = Vec::new();
+    loop {
+        let left = deadline.checked_duration_since(Instant::now()).unwrap_or(Duration::ZERO);
+        if left.is_zero() {
+            break;
+        }
+        sock.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        let mut buf = [0u8; 65535];
+        let (n, src) = match sock.recv_from(&mut buf) {
+            Ok(v) => v,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => break,
+            Err(e) => return Err(format!("recv_from: {e}")),
+        };
+        if src != dest {
+            continue;
+        }
+        let action = if n >= 2 && buf[0] == cr_ed2k::server_list::PROT_EDONKEY {
+            du::dispatch_inbound(du::Domain::Ed2kServerUdp, buf[1], &mut stats)
+        } else {
+            du::PolicyAction::Unknown
+        };
+        replies.push(Json::obj(vec![
+            ("opcode", Json::s(format!("0x{:02x}", if n >= 2 { buf[1] } else { 0 }))),
+            ("len", Json::n(n as f64)),
+            ("action", Json::s(du_action_str(action))),
+        ]));
+    }
+
+    Ok(Json::obj(vec![
+        ("target", Json::s(&dest.to_string())),
+        ("frame_format", Json::s("<0xE3><opcode>")),
+        ("sent_opcodes", Json::arr(frames.iter().map(|f| Json::s(format!("0x{:02x}", f[1]))).collect())),
+        ("reply_count", Json::n(replies.len() as f64)),
+        ("replies", Json::arr(replies)),
+        ("policy", du_stats_json(&stats)),
+    ]))
+}
+
+fn declared_unused_kad_probe(args: &[String], target: &str, budget: Duration, allow_public: bool) -> Result<Json, String> {
+    let dest: SocketAddr = target.parse().map_err(|e| format!("非法 --kad {target}: {e}"))?;
+    if let SocketAddr::V4(v) = dest {
+        if crate::is_public(*v.ip()) && !allow_public {
+            return Err(format!("{dest} 是公网 KAD 节点；请联系时显式加 --public"));
+        }
+    }
+    let peer_udp_key: Option<u32> = match opt(args, "--peer-udp-key") {
+        Some(raw) => Some(raw.parse().map_err(|e| format!("--peer-udp-key 非法: {e}"))?),
+        None => None,
+    };
+    let our_public_ip: Option<[u8; 4]> = match opt(args, "--our-public-ip") {
+        Some(raw) => Some(raw.parse::<Ipv4Addr>().map_err(|e| format!("--our-public-ip 非法: {e}"))?.octets()),
+        None => None,
+    };
+    let tcp_port: u16 = opt(args, "--tcp-port").and_then(|s| s.parse().ok()).unwrap_or(4662);
+    if tcp_port == 0 {
+        return Err("--tcp-port 必须非零".into());
+    }
+    let advertised_udp_port: u16 = opt(args, "--our-public-port").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let rate_pps: f64 = opt(args, "--rate-limit-pps").and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let envelope_mode = opt(args, "--index-envelope").unwrap_or("auto");
+    if !matches!(envelope_mode, "auto" | "try2" | "try0" | "plain") {
+        return Err("--index-envelope 只能是 auto|try2|try0|plain".into());
+    }
+
+    let sock = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
+        .map_err(|e| format!("bind UDP: {e}"))?;
+    let local_udp_port = sock.local_addr().map(|a| a.port()).unwrap_or(0);
+    let udp_port = if advertised_udp_port == 0 { local_udp_port } else { advertised_udp_port };
+    let mut pacer = Pacer::new(rate_pps);
+
+    let (bootstrap_ms, peer_id, _contacts) = crate::bootstrap(&sock, dest, budget, &mut pacer)?;
+    let receiver_key = match (peer_udp_key, our_public_ip) {
+        (Some(k), Some(ip)) => kad_obfuscate::udp_verify_key(k, ip),
+        _ => 0,
+    };
+    let hello = if peer_udp_key.is_some() && our_public_ip.is_some() {
+        crate::kad_hello(&sock, dest, &peer_id, peer_udp_key, our_public_ip, tcp_port, udp_port, true, false, budget, &mut pacer)
+    } else {
+        crate::kad_hello(&sock, dest, &peer_id, None, None, tcp_port, udp_port, false, false, budget, &mut pacer)
+    }?;
+    let envelope = match envelope_mode {
+        "plain" => KadEnvelope::Plain,
+        "try0" => KadEnvelope::Try0 { id: peer_id, receiver_key: 0 },
+        "try2" => KadEnvelope::Try2(receiver_key),
+        _ if receiver_key != 0 => KadEnvelope::Try2(receiver_key),
+        _ => KadEnvelope::Try0 { id: peer_id, receiver_key: 0 },
+    };
+
+    let frames = du_kad_probe_frames();
+    for frame in &frames {
+        pacer.wait();
+        let wire = crate::kad_wire(frame, envelope);
+        sock.send_to(&wire, dest)
+            .map_err(|e| format!("发送 KAD 0x{:02x}: {e}", frame[1]))?;
+    }
+
+    let deadline = Instant::now() + budget;
+    let mut stats = du::DispatchStats::default();
+    let mut replies = Vec::new();
+    loop {
+        let left = deadline.checked_duration_since(Instant::now()).unwrap_or(Duration::ZERO);
+        if left.is_zero() {
+            break;
+        }
+        sock.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        let mut buf = [0u8; 65535];
+        let (n, src) = match sock.recv_from(&mut buf) {
+            Ok(v) => v,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => break,
+            Err(e) => return Err(format!("recv_from: {e}")),
+        };
+        if src != dest {
+            continue;
+        }
+        let decoded = match unpack_frame(&buf[..n]) {
+            Ok(v) => Some(v),
+            Err(_) => kad_obfuscate::deobfuscate(
+                &buf[..n],
+                kad_obfuscate::OUR_UDP_KEY,
+                &kad_obfuscate::our_node_id(),
+            )
+            .and_then(|(inner, _svk)| unpack_frame(&inner).ok()),
+        };
+        if let Some((op, payload)) = decoded {
+            let action = du::dispatch_inbound(du::Domain::KademliaUdp, op, &mut stats);
+            replies.push(Json::obj(vec![
+                ("opcode", Json::s(format!("0x{:02x}", op))),
+                ("payload_len", Json::n(payload.len() as f64)),
+                ("action", Json::s(du_action_str(action))),
+                ("obfuscated", Json::b(buf[0] != 0xe4 && buf[0] != 0xe5)),
+            ]));
+        }
+    }
+
+    Ok(Json::obj(vec![
+        ("target", Json::s(&dest.to_string())),
+        ("frame_format", Json::s("<0xE4><opcode>")),
+        ("envelope", Json::s(match envelope {
+            KadEnvelope::Plain => "plain",
+            KadEnvelope::Try0 { .. } => "try0",
+            KadEnvelope::Try2(_) => "try2",
+        })),
+        ("bootstrap_rtt_ms", Json::n(bootstrap_ms as f64)),
+        ("hello", hello),
+        ("sent_opcodes", Json::arr(frames.iter().map(|f| Json::s(format!("0x{:02x}", f[1]))).collect())),
+        ("reply_count", Json::n(replies.len() as f64)),
+        ("replies", Json::arr(replies)),
+        ("policy", du_stats_json(&stats)),
+    ]))
+}
+
+/// P1-06 真实 socket 观测：只发源码表中声明但不处理的 opcode，收到了任何包
+/// 也只记录 opcode 与策略动作，不解析 payload、不合成响应、不外推为协议可用。
+pub fn run_declared_unused_live(args: &[String]) -> Result<Json, String> {
+    let server = opt(args, "--server");
+    let kad = opt(args, "--kad");
+    if server.is_none() && kad.is_none() {
+        return Err("用法: compat declared-unused-live probe --server ip:port [--kad ip:port] [--peer-udp-key u32] [--our-public-ip ip] [--timeout-ms N]".into());
+    }
+    let budget = Duration::from_millis(
+        opt(args, "--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(1500).min(30_000),
+    );
+    if budget.is_zero() {
+        return Err("--timeout-ms 必须非零".into());
+    }
+    let allow_public = has(args, "--public");
+    let server_out = match server {
+        Some(target) => declared_unused_server_probe(&target, budget, allow_public)?,
+        None => Json::Null,
+    };
+    let kad_out = match kad {
+        Some(target) => declared_unused_kad_probe(args, &target, budget, allow_public)?,
+        None => Json::Null,
+    };
+    Ok(module_json("declared-unused", "P1-06", "live-probe", vec![
+        ("server", server_out),
+        ("kad", kad_out),
+        ("boundary_note", Json::s(concat!(
+            "按 eMule 0.60d 源码，这些 opcode 声明但无接收处理；",
+            "本探针只记录真实 socket 应答与领域策略计数，不生成回复、不判 pass。"
+        ))),
+    ]))
+}
+
 pub fn run_comments_live(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         Some("notes-probe") => notes_probe(args),
@@ -574,5 +811,23 @@ mod tests {
         assert_eq!(top_chunk(&peer, &target), 1);
         assert!(in_tolerance_zone(&peer, &target));
         assert_eq!(&target[4..], b"CR-P1-03NOTE");
+    }
+
+    #[test]
+    fn declared_unused_probe_frames_match_source_tables() {
+        let server = du_server_probe_frames();
+        assert_eq!(server.len(), 5);
+        assert_eq!(server[0], vec![0xe3, 0x9c]);
+        assert_eq!(server[4], vec![0xe3, 0xa4]);
+
+        let kad = du_kad_probe_frames();
+        assert_eq!(kad.len(), 11);
+        let kad_ops: Vec<u8> = kad.iter().map(|f| f[1]).collect();
+        assert_eq!(
+            kad_ops,
+            du::KAD1_IGNORED_INBOUND.iter().map(|e| e.opcode).collect::<Vec<_>>()
+        );
+        assert!(kad_ops.contains(&0x40));
+        assert!(kad_ops.contains(&0x4a));
     }
 }

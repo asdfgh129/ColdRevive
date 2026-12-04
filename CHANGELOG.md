@@ -1,3 +1,19 @@
+## [2.4.221] - 2026-12-04 — P1-06 declared-unused 包分发接线
+
+> 按建议顺序推进 P1-06：`declared_unused::dispatch_inbound` 从策略表变为
+> 真实接收路径上的领域 gate，声明但不处理的 opcode 只记录 `Ignore`，
+> 不解析 payload、不生成回复；客户端 TCP 同字节保持 `OutOfScope`。
+
+- `udp-server stat|search` 的收包循环在 opcode 匹配前调用 gate，JSON 输出
+  `declared_unused_gate` 计数；`compat declared-unused-live probe` 对真实 UDP
+  端点只发源码表中的 no-op opcode，并按域记录收到的帧与策略动作。
+- 三臂观测：本地 echo 5 帧全 `Ignore`（验证 gate 接线）；真实 public server
+  `85.121.5.137:4232` 与 209 eMule KAD `192.168.1.209:41296` 发完 no-op 后
+  `reply_count=0`。KAD try-2 HELLO 验证 `receiver_key_verified=true`。
+- 文档：PROTO v2.24、DOC-49 v2.5 新增 §0.1.14；证据归档
+  `TEST-RUNS-2026-12-04.md`（P1-06-LIVE，INFO）。未接生产 daemon 通用 UDP
+  分发器，不外推公网，`evidence_valid_for_pass=false`，G4/R-02/六字段不变。
+
 ## [2.4.220] - 2026-12-04 — P1-03 KAD notes 真机发布/读取
 
 > 按建议顺序推进 P1-03：新增 `compat comments-live notes-probe`，真实 UDP

@@ -231,6 +231,38 @@ pub fn handle_incoming(opcode: u8) -> PolicyAction {
     handle_incoming_in(Domain::Ed2kServerUdp, opcode)
 }
 
+/// Counters for packets run through the policy gate. The gate never changes a
+/// packet body and never generates a reply; it only records what the caller
+/// must do with the opcode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DispatchStats {
+    pub ignored: usize,
+    pub out_of_scope: usize,
+    pub unknown: usize,
+}
+
+impl DispatchStats {
+    /// Record one decision and return it unchanged to the caller.
+    pub fn record(&mut self, action: PolicyAction) -> PolicyAction {
+        match action {
+            PolicyAction::Ignore => self.ignored += 1,
+            PolicyAction::OutOfScope => self.out_of_scope += 1,
+            PolicyAction::Unknown => self.unknown += 1,
+        }
+        action
+    }
+}
+
+/// Domain-aware inbound gate for a packet dispatcher.
+///
+/// Call this before an opcode-specific `match`: `Ignore` means the caller
+/// must drop the packet; `OutOfScope` means the normal (e.g. client TCP)
+/// dispatcher keeps it; `Unknown` is left to the caller's own accounting.
+/// The return value deliberately cannot carry a response payload.
+pub fn dispatch_inbound(domain: Domain, opcode: u8, stats: &mut DispatchStats) -> PolicyAction {
+    stats.record(handle_incoming_in(domain, opcode))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,5 +385,27 @@ mod tests {
         for e in KAD1_IGNORED_INBOUND {
             assert!(e.source.starts_with("Opcodes.h:"), "{}", e.name);
         }
+    }
+
+    #[test]
+    fn dispatch_gate_records_decisions_without_generating_replies() {
+        let mut stats = DispatchStats::default();
+        assert_eq!(
+            dispatch_inbound(Domain::Ed2kServerUdp, OP_GLOBCALLBACKREQ, &mut stats),
+            PolicyAction::Ignore
+        );
+        assert_eq!(
+            dispatch_inbound(Domain::KademliaUdp, 0x30, &mut stats),
+            PolicyAction::Ignore
+        );
+        assert_eq!(
+            dispatch_inbound(Domain::Ed2kServerUdp, 0x7F, &mut stats),
+            PolicyAction::Unknown
+        );
+        assert_eq!(
+            dispatch_inbound(Domain::Ed2kClientTcp, OP_GLOBCALLBACKREQ, &mut stats),
+            PolicyAction::OutOfScope
+        );
+        assert_eq!(stats, DispatchStats { ignored: 2, unknown: 1, out_of_scope: 1 });
     }
 }
