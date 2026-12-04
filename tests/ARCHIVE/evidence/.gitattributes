@@ -83,3 +83,6 @@ p0-05-obfuscation-serve-20261204/* -text
 
 # Full regression historical flaky rerun after v2.4.223 (2026-12-04)
 regression-20261204T2256/* -text
+
+# K-03 clean 72h soak closure (2026-12-04, criteria DOC-43 v1.0)
+kpi-k03-soak-complete-20261204T150022Z/* -text

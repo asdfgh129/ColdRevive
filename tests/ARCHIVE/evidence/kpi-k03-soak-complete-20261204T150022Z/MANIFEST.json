@@ -1,0 +1,23 @@
+{
+  "schema": "coldrevive.evidence-manifest/v1",
+  "suite": "K-03",
+  "date": "2026-12-04",
+  "criteria_doc": "docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md",
+  "criteria_sha256": "25630fb3082866346ac363f96703baeb2a1b8680e61fd34d9756552e7bd1df50",
+  "verdict": "observation_only",
+  "evidence_valid_for_pass": false,
+  "files": [
+    {
+      "name": "RUN-STATEMENT.md",
+      "sha256": "7ca56846a04bedb6d05608abbbe30aa02ee787a81cf077e7dd175e3e7fd8d1e7"
+    },
+    {
+      "name": "report.json",
+      "sha256": "bf9c3460a64796ef9f6509d23b8d6cab7e2b8fa74c46d99178f23b19c335d1f8"
+    },
+    {
+      "name": "samples.jsonl",
+      "sha256": "bc9650d261c204945270049e6e209ef10d11bc541fc5ce620a5b83aa5dc750ac"
+    }
+  ]
+}

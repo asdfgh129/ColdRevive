@@ -5,7 +5,7 @@
 > P0-05 给生产 `serve` 增加 `--require-obfuscation`，在读取任何 eD2k 帧前
 > 完成 client→server 混淆握手。两者都有定向/真实 socket 测试，但
 > “接线完成”不等于真机 pass：真 eMule 强制加密入站、多 server、公网行为
-> 仍未复测。G4 / R-02 / 六字段与 K-03 / K-08 窗口不变。
+> 仍未复测。G4 / R-02 / 六字段与 K-03 / K-08 判据不变。
 
 - P1-06：`coldrevived::spawn_udp` 在 STUN/JSON 分发前对二进制 `0xE3`/`0xE4`
   帧按域过 gate；`Ignore` 静默丢弃，其余保持原路径。`/status` 新增
@@ -18,6 +18,13 @@
 - 文档：PROTO v2.26、DOC-49 v2.7 新增 §0.1.16；证据归档
   `p1-06-daemon-gate-20261204` / `p0-05-obfuscation-serve-20261204`。
   均 `evidence_valid_for_pass=false`，不判 pass、不外推公网。
+- K-03：23:00 +08 后按 DOC-43 v1.0（sha `25630fb3…1df50`）收口真实干净窗口。
+  221 单元 `inactive/dead`、`ExecMainStatus=0`；`window_complete=true`、
+  `sample_count=259041`、`gaps_gt_2s=0`、`max_gap_sec=0.0`、`crashes=0`、
+  `rss_max=99053568 B`、RSS 末12h 均值仅比首12h 高 `104503 B`、
+  `open_fds 10011→10011`。回传 report/samples 并归档
+  `kpi-k03-soak-complete-20261204T150022Z`；工具 `verdict=observation_only`，
+  不写 G4 第二句达标，六字段不动。
 
 ## [2.4.222] - 2026-12-04 — P0-03/P0-04/P1-01 继续定向观测
 
