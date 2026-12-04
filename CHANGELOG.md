@@ -1,3 +1,19 @@
+## [2.4.219] - 2026-12-04 — P1-02 A4AF 同源换任务运行时推进
+
+> 按剩余模块顺序推进到 P1-02：hostname 由本机真实解析器解析，解析结果交给
+> 源码 pin 的 `SourceManager`，同一 IP:port source 在两任务间完成 A4AF 决策
+> 与状态迁移。输出仍为 `evidence_valid_for_pass=false`：未接生产下载调度、
+> 未做多文件同源真机下载，不判 pass、不报可达率。G4 / R-02 / 六字段与
+> K-03 / K-08 窗口不变。
+
+- 新增 `compat a4af-live swap-probe`：真实 `ToSocketAddrs` 解析 hostname，
+  `check_and_add_source` 同源复用 → `decide_swap` → `apply_swap`，并核对
+  source 归属、A4AF 记录与 client request_file。可选 `--peer` 发真实 TCP
+  HELLO 并记录 0x4C。
+- `www.qq.com:80` 实解析到两条 IPv4；`localhost:4674` 经受控 `serve` 收到
+  0x4C。两臂均得到 `SwapTo(file_b)` 与 `swap_applied=true`。
+- 证据归档 P1-02-LIVE；PROTO v2.22、DOC-49 v2.3。
+
 ## [2.4.218] - 2026-12-04 — P1-01 反向共享浏览接线
 
 > 按剩余模块顺序推进到 P1-01：生产 `serve` 已能应答 `0x4A/0x5D/0x5E`。

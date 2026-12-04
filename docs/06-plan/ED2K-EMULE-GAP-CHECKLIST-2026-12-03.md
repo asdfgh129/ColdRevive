@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.2
+version: 2.3
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -60,7 +60,7 @@ updated: 2026-12-04
 | `secure_ident` | P0-04 | `compat secure-ident check\|inspect-key\|generate-cryptkey\|inspect-cryptkey`；`secure-ident-live handshake-responder\|handshake-initiator\|emule-probe` | 固定 seed 签名/验签、OS CSPRNG keygen、PKCS#8 `cryptkey.dat`；209↔210 注入密钥双向 `Identified`；真 eMule `0x85/0x86` 本地验签通过（§0.1.9） | eMule 侧 credit 持久化未证明；`--peer-client-id` 为本次握手观测值；不判 pass |
 | `emule_queue` | P0-07 | `compat emule-queue simulate`；`queue-live rank-server\|rank-client\|serve-probe`；`serve --emule-queue [--seed-uploaders N]` | score/friend slot/bonus/dynamic slot/QueueRank 真实计算；生产 `serve` 已使用 `EmuleUploadQueue` 并真实回 12 B `0x60` rank 1（§0.1.9） | `--seed-uploaders` 是受控夹具；未与真 eMule `UploadQueue` 排队位置对拍 |
 | `i64wire`（P0-08/P1-04） | P0-08 / P1-04 | `compat i64wire check --size N\|transfer-server\|transfer-client` | 0xA1/0xA2/0xA3、FileIdentifier、multipacket 字节自检；真实 TCP 上 4 GiB+4096 偏移 `0xA3→0xA2` 落地 SHA-256 一致（§0.1.9） | 未接生产下载/上传状态机；非双向真机传输；不判 pass |
-| `a4af` | P1-02 | `compat a4af parse-link\|simulate` | 链接/source/hostname 解析与 swap 评分真实计算 | 未接真实 DNS/下载调度；无多文件同源真机下载 |
+| `a4af` | P1-02 | `compat a4af parse-link\|simulate`；`compat a4af-live swap-probe` | 链接/source/hostname 解析与 swap 评分真实计算；OS 解析器真实解析 hostname 后，同源复用走 `decide_swap`+`apply_swap` 并核对 source 归属迁移 | 未接生产下载调度；无多文件同源真机下载；`www.qq.com` 仅解析不发包 |
 | `comments` | P1-03 | `compat comments check` | rating/spam/notes tag 编解码自检 | KAD notes 真机发布/读取未闭合 |
 | `kad_keyword` | P1-05 | `compat kad-keyword check\|probe` | get_words/表达式树/publish/search/results 编解码自检；`probe` 明确标记模块无 socket API、不发包 | 未接现有 KAD 搜索状态机；真实关键词对拍未做 |
 | `declared_unused` | P1-06 | `compat declared-unused policy` | 按域列出 send-only/declared-unused/live 策略表 | 未接包分发器；仅防止擅自扩展语义 |
@@ -247,6 +247,23 @@ updated: 2026-12-04
 > `TEST-RUNS-2026-12-04.md`（P1-01-REVERSE，INFO）。两臂都是
 > `evidence_valid_for_pass=false`；不判 pass，不外推公网可见性。
 
+### 0.1.12 P1-02 A4AF 同源换任务运行时推进（2026-12-04）
+
+> `compat a4af-live swap-probe` 用本机真实解析器（`ToSocketAddrs`）解析 hostname，
+> 把 IPv4 交给源码 pin 的 `SourceManager`：同一 IP:port source 先加入低优先级
+> 任务 A，再被高优先级任务 B 请求，得到 `Reused{existing_file:A, swap:SwapTo(B)}`；
+> `apply_swap` 后 source 从 A 的 `srclist` 移到 B，A 保留 A4AF 记录。
+> 可选对真实 TCP 端点发 HELLO 并记录 0x4C，只证明 socket 层送信。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| OS 解析 + 换任务 | `compat a4af-live swap-probe --host-name www.qq.com --port 80` | 解析出 120.233.51.33 / 120.233.254.239；两任务同源得 `SwapTo(file_b)`，`swap_applied=true` | 对该公网 IP 未发包；不是 eD2k source 可达性证据 |
+| 受控 peer | `compat a4af-live swap-probe --host-name localhost --port 4674 --peer 127.0.0.1:4674` | `localhost → 127.0.0.1`，同源 `SwapTo(file_b)` 且 `swap_applied=true`；真实 TCP 收到 0x4C | peer 是本项目 `serve`，不是真 eMule 上传端 |
+
+> 证据：`p1-02-a4af-swap-probe-{local,public-dns,peer}-20261204.json`，归档
+> `TEST-RUNS-2026-12-04.md`（P1-02-LIVE，INFO）。输出
+> `evidence_valid_for_pass=false`；未接生产下载调度，多文件同源真机下载未闭合。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -314,7 +331,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
 |---|---|---|---|---|---|
 | P1-01 | 远端共享文件浏览 `0x4A/0x4B`、`0x5D/0x5F`、`0x5E/0x60`、`0x61` | `Opcodes.h:215-236`；`SharedFileList.cpp` | 源码 pin + CLI `shared-browse` 接线；真 eMule 0.60d 三臂观测（见 §0.1.1）；生产 `serve --shared-browse` 已按源码 pin 应答三 opcode（见 §0.1.11） | 目录字符串编码、共享文件 tag 集、pseudo-dir、denied answer 一致 | 真 eMule 单向浏览已对拍；反向由本项目受控 TCP 探针对生产 serve 验证两臂线格式，**真 eMule/aMule GUI 主动浏览我方仍未闭合** |
-| P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 未实现 | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 多文件同源真机下载 |
+| P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 源码 pin `a4af.rs` + `compat a4af-live swap-probe`：真实 OS 解析 + 同源 `Reused → SwapTo → apply_swap`（见 §0.1.12） | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 未接生产下载调度；多文件同源真机下载仍未闭合 |
 | P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 未实现 | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | KAD notes 真机发布/读取 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |
 | P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据；209 真 eMule 责任区内 key-hex 闭环已归档（§0.1.5），自然 term/表达式树/notes 仍未闭合 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍（key 覆盖臂）；公网自然 term 命中仍需独立证据 |

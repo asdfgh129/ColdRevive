@@ -91,3 +91,6 @@ tests/e2e/w25-daemon/reports/compat-p0-03-direct-*.err.log -text
 
 # 2026-12-04 P1-01 reverse shared-browse evidence; sha256 archived in TEST-RUNS.
 tests/e2e/w25-daemon/reports/p1-01-browse-serve-probe-*.json -text
+
+# 2026-12-04 P1-02 A4AF live evidence; sha256 archived in TEST-RUNS.
+tests/e2e/w25-daemon/reports/p1-02-a4af-swap-probe-*.json -text
