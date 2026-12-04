@@ -1437,9 +1437,10 @@ fn run_obfuscated_handshake(args: &[String]) -> Result<Json, String> {
         .map_err(|e| format!("混淆 connect {addr}: {e}"))?;
     s.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
     s.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
-    let rnd = nanos as u32;
-    let marker = obfu::pick_tcp_marker(|| ((nanos >> 8) as u8).wrapping_add(1));
+    let rnd = obfu::random_u32().map_err(|e| e.to_string())?;
+    let marker = obfu::pick_tcp_marker(|| {
+        obfu::random_u16().map(|v| (v & 0xff) as u8).unwrap_or(0x01)
+    });
     let mut cipher = obfu::TcpStreamCipher::client_outgoing(peer_hash, rnd, marker, vec![], vec![])
         .map_err(|e| e.to_string())?;
     let first = cipher.first_frame().map_err(|e| e.to_string())?;
@@ -1493,11 +1494,186 @@ fn run_obfuscated_handshake(args: &[String]) -> Result<Json, String> {
         ("role", Json::s(match cipher.role() { StreamRole::ClientAOutgoing => "clientA-outgoing", _ => "other" })),
         ("encrypted_hello_sent", Json::b(encrypted_hello_sent)),
         ("encrypted_answer_received", Json::b(encrypted_answer)),
-        ("dh_keygen", Json::s("injected; not 1:1 (client↔server path not tested here)")),
+        ("dh_keygen", Json::s("client↔client has no DH; server DH is generated in obfuscated-server-handshake")),
         ("evidence_valid_for_pass", Json::b(false)),
         ("note", Json::s(concat!(
             "仅验证 eMule 0.60d basic obfuscation（MD5(userhash||34||rnd) + RC4 1024-discard）",
-            "握手帧被真机接受；不等于 TCP 混淆整体 1:1，DH 密钥生成仍为外部注入。"))),
+            "握手帧被真机接受；client↔server 的 DH 路径请用 obfuscated-server-handshake 观测。"))),
+    ]))
+}
+
+/// P0-05 真机接线：client↔server 768-bit DH obfuscation。
+///
+/// 与 client↔client 的 basic obfuscation 不同，eMule `StartNegotiation(ECS_PENDING_SERVER)`
+/// 要求真实的 128-bit 随机 a、96 B `g^a`，收 96 B `g^b` 后计算 S，再用
+/// `MD5(S||34)` / `MD5(S||203)` 加密后续 eD2k 帧。这里用 OS CSPRNG 生成 a，
+/// 完成握手后在加密流上发真实 `0x01` 登录并解析加密的 `0x40` IDCHANGE。
+/// 只记录真实观测，不判 pass、不报可达率。
+fn run_obfuscated_server_handshake(args: &[String]) -> Result<Json, String> {
+    use std::io::{Cursor, Read, Write};
+
+    let opt = |key: &str| -> Option<String> {
+        args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
+    };
+    let host = opt("--host").ok_or(
+        "用法: coldrevive-ed2k obfuscated-server-handshake --host ip:port [--user-hash 32HEX] [--timeout-ms N] [--public]"
+    )?;
+    let addr: SocketAddr = host.parse().map_err(|e| format!("非法 --host {host}: {e}"))?;
+    if let SocketAddr::V4(v) = addr {
+        if is_public(*v.ip()) && !args.iter().any(|a| a == "--public") {
+            return Err(format!("{addr} 是公网 server；请联系时显式加 --public"));
+        }
+    }
+    let timeout = Duration::from_millis(
+        opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(8_000).min(30_000),
+    );
+    let user_hash = match opt("--user-hash") {
+        Some(h) => unhex16(&h).ok_or("非法 --user-hash（需 32HEX）")?,
+        None => md4(b"coldrevive-obfuscation-server-probe-v1"),
+    };
+
+    // OS CSPRNG: DH exponent, semi-random marker, and eMule-style random padding.
+    let dh = obfu::generate_dh768().map_err(|e| e.to_string())?;
+    let marker = obfu::pick_tcp_marker(|| {
+        obfu::random_u16().map(|v| (v & 0xff) as u8).unwrap_or(0x01)
+    });
+    let hello_padding = obfu::random_bytes((obfu::random_u16().map_err(|e| e.to_string())? & 0x0f) as usize)
+        .map_err(|e| e.to_string())?;
+    let response_padding = obfu::random_bytes((obfu::random_u16().map_err(|e| e.to_string())? & 0x0f) as usize)
+        .map_err(|e| e.to_string())?;
+    let mut cipher = obfu::TcpStreamCipher::client_to_server_generated(
+        dh.clone(),
+        marker,
+        hello_padding,
+        response_padding,
+    ).map_err(|e| e.to_string())?;
+    let first = cipher.first_frame().map_err(|e| e.to_string())?;
+
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| format!("混淆 connect {addr}: {e}"))?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    stream.write_all(&first).map_err(|e| format!("发 DH hello: {e}"))?;
+
+    let mut answer = Vec::new();
+    let mut buf = [0u8; 512];
+    let deadline = Instant::now() + timeout;
+    let mut handshake_error = String::new();
+    while !cipher.is_encrypting() && Instant::now() < deadline {
+        let n = match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(_) => break,
+        };
+        answer.extend_from_slice(&buf[..n]);
+        if let Err(e) = cipher.push(&buf[..n]) {
+            handshake_error = format!("{e:?}");
+            break;
+        }
+    }
+    let handshake_complete = cipher.is_encrypting();
+    let server_public = if answer.len() >= 1 + obfu::PRIMESIZE_BYTES {
+        hex(&answer[1..1 + obfu::PRIMESIZE_BYTES])
+    } else {
+        String::new()
+    };
+
+    let mut delayed_sent = false;
+    let mut login_sent = false;
+    let mut id_change = Json::Null;
+    let mut answer_opcodes = Vec::new();
+    let mut login_error = String::new();
+    if handshake_complete {
+        let delayed = cipher.take_delayed_response().unwrap_or_default();
+        let mut login = server::login_frame(&ServerHello::new(
+            user_hash,
+            0,
+            4662,
+            "coldrevive-obfu-server",
+        )).map_err(|e| format!("构造加密登录帧: {e}"))?;
+        cipher.prepare_send(&mut login).map_err(|e| e.to_string())?;
+        let mut wire = delayed;
+        wire.extend_from_slice(&login);
+        if stream.write_all(&wire).is_ok() {
+            delayed_sent = true;
+            login_sent = true;
+        }
+
+        let mut plain = Vec::new();
+        let read_deadline = Instant::now() + timeout;
+        while Instant::now() < read_deadline && id_change == Json::Null {
+            let n = match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(_) => break,
+            };
+            let out = cipher.push(&buf[..n]).map_err(|e| e.to_string())?;
+            plain.extend_from_slice(&out.payload);
+            loop {
+                let mut cursor = Cursor::new(plain.clone());
+                match server::read_frame(&mut cursor) {
+                    Ok(frame) => {
+                        let consumed = cursor.position() as usize;
+                        answer_opcodes.push(format!("0x{:02x}", frame.opcode));
+                        if frame.opcode == server::OP_IDCHANGE {
+                            match server::parse_id_change(&frame.payload) {
+                                Ok(change) => {
+                                    id_change = Json::obj(vec![
+                                        ("client_id", Json::s(format!("0x{:08x}", change.client_id))),
+                                        ("high_id", Json::b(change.is_high_id())),
+                                        ("server_flags", match change.server_flags {
+                                            Some(v) => Json::s(format!("0x{v:08x}")),
+                                            None => Json::s(""),
+                                        }),
+                                        ("client_ip", match change.client_ip_octets() {
+                                            Some(ip) => Json::s(Ipv4Addr::from(ip).to_string()),
+                                            None => Json::s(""),
+                                        }),
+                                    ]);
+                                }
+                                Err(e) => login_error = format!("解析 0x40: {e}"),
+                            }
+                        }
+                        if consumed == 0 { break; }
+                        plain.drain(..consumed);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                    Err(e) => { login_error = format!("解析加密 server 帧: {e}"); break; }
+                }
+            }
+        }
+    }
+
+    Ok(Json::obj(vec![
+        ("schema", Json::s("coldrevive.ed2k-obfuscated-server-handshake/v1")),
+        ("host", Json::s(&addr.to_string())),
+        ("public_target_contacted", Json::b(match addr {
+            SocketAddr::V4(v) => is_public(*v.ip()),
+            SocketAddr::V6(_) => true,
+        })),
+        ("user_hash", Json::s(&hex(&user_hash))),
+        ("dh", Json::obj(vec![
+            ("private_bits", Json::n(128.0)),
+            ("prime_bytes", Json::n(obfu::PRIMESIZE_BYTES as f64)),
+            ("generator", Json::n(2.0)),
+            ("local_public", Json::s(&hex(&dh.public))),
+            ("server_public", Json::s(&server_public)),
+            ("random_source", Json::s("OS CSPRNG (RtlGenRandom / /dev/urandom)")),
+        ])),
+        ("marker", Json::s(format!("0x{marker:02x}"))),
+        ("first_frame_len", Json::n(first.len() as f64)),
+        ("handshake_answer_bytes", Json::n(answer.len() as f64)),
+        ("handshake_complete", Json::b(handshake_complete)),
+        ("handshake_error", Json::s(&handshake_error)),
+        ("delayed_response_sent", Json::b(delayed_sent)),
+        ("encrypted_login_sent", Json::b(login_sent)),
+        ("encrypted_answer_opcodes", Json::arr(answer_opcodes.into_iter().map(Json::s).collect())),
+        ("id_change", id_change),
+        ("login_error", Json::s(&login_error)),
+        ("evidence_valid_for_pass", Json::b(false)),
+        ("note", Json::s(concat!(
+            "真实 TCP 上以 OS 随机 128-bit a 完成 client↔server DH、加密 0x01 登录并解析加密 0x40。",
+            "只记录单一 server 观测；不判 pass、不报可达率、不外推公网普遍可用。"))),
     ]))
 }
 
@@ -1706,7 +1882,7 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
         args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned()
     };
     let sub = args.first().map(|s| s.as_str()).ok_or(
-        "用法: coldrevive-ed2k udp-server stat|search --host ip:port [--term <词>] [--version v1|v2|v3] [--public] [--timeout-ms N]"
+        "用法: coldrevive-ed2k udp-server stat|search --host ip:port [--term <词>] [--version v1|v2|v3] [--obfuscate] [--public] [--timeout-ms N]"
     )?;
     if sub != "stat" && sub != "search" {
         return Err(format!("udp-server 未知子模式 {sub}（仅 stat / search）"));
@@ -1728,6 +1904,7 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
         None => addr,
     };
     let timeout_ms: u64 = opt("--timeout-ms").and_then(|s| s.parse().ok()).unwrap_or(8_000).min(30_000);
+    let obfuscate = args.iter().any(|a| a == "--obfuscate");
     let term = opt("--term");
     if sub == "search" && term.as_ref().map(|t| t.is_empty()).unwrap_or(true) {
         return Err("udp-server search 缺非空 --term <关键词>".into());
@@ -1747,12 +1924,20 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
 
     let mut stat_out = Json::Null;
     let mut flags: u32 = 0;
+    let mut query_addr = udp_addr;
+    let mut udp_base_key = 0u32;
     for d in &stat_dgrams {
         if d.len() < 3 || d[0] != server_list::PROT_EDONKEY || d[1] != server_list::OP_GLOBSERVSTATRES {
             continue;
         }
         if let Ok(res) = parse_udp_stat_res(&d[2..]) {
             flags = res.udp_flags;
+            udp_base_key = res.udp_key;
+            // `--udp-port` selects the stat endpoint (TCP+12 in eMule); the
+            // obfuscated query still follows the server-advertised ST_UDPPORTOBFUSCATION.
+            if obfuscate && res.udp_obfuscation_port != 0 {
+                query_addr = SocketAddr::new(addr.ip(), res.udp_obfuscation_port);
+            }
             stat_out = Json::obj(vec![
                 ("raw_len", Json::n(res.raw_len as f64)),
                 ("challenge", Json::n(res.challenge as f64)),
@@ -1792,17 +1977,45 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
             GlobalSearchVersion::V3 => build_global_search_req_v3(&tree),
         }.map_err(|e| format!("全局搜索包构造失败: {e}"))?;
         let sent = req.frame();
-        sock.send_to(&sent, udp_addr).map_err(|e| format!("UDP 全局搜索发送失败: {e}"))?;
+        let mut obfuscated_answer_frames = 0usize;
+        let wire = if obfuscate {
+            if udp_base_key == 0 {
+                return Err("UDP 0x97 未提供非零 udp_key；无法做 client↔server 混淆".into());
+            }
+            let rnd = obfu::random_u16().map_err(|e| e.to_string())?;
+            let marker = loop {
+                let candidate = obfu::random_u16().map_err(|e| e.to_string())? as u8;
+                if candidate != server_list::PROT_EDONKEY {
+                    break candidate;
+                }
+            };
+            obfu::encrypt_udp_server(&sent, udp_base_key, rnd, marker, &[])
+                .map_err(|e| e.to_string())?
+        } else {
+            sent.clone()
+        };
+        sock.send_to(&wire, query_addr).map_err(|e| format!("UDP 全局搜索发送失败: {e}"))?;
         let deadline = Instant::now() + budget;
-        let dgrams = udp_recv_datagrams(&sock, udp_addr, deadline, 128);
+        let dgrams = udp_recv_datagrams(&sock, query_addr, deadline, 128);
         // eMule 的 0x99 结果可跨数据报：parse_global_search_res 依靠记录间的
         // `<E3 99>` 头判断下一条，因此首帧去头、后续帧保留头原样拼接。
         let mut payload = Vec::new();
         let mut frames = 0usize;
         for d in &dgrams {
-            if d.len() >= 2 && d[0] == server_list::PROT_EDONKEY && d[1] == server_list::OP_GLOBSEARCHRES {
+            let plain = if obfuscate {
+                match obfu::decrypt_udp_server(d, udp_base_key) {
+                    Ok(p) => { obfuscated_answer_frames += 1; p }
+                    Err(_) => d.clone(),
+                }
+            } else {
+                d.clone()
+            };
+            if plain.len() >= 2
+                && plain[0] == server_list::PROT_EDONKEY
+                && plain[1] == server_list::OP_GLOBSEARCHRES
+            {
                 frames += 1;
-                if frames == 1 { payload.extend_from_slice(&d[2..]); } else { payload.extend_from_slice(d); }
+                if frames == 1 { payload.extend_from_slice(&plain[2..]); } else { payload.extend_from_slice(&plain); }
             }
         }
         let parsed = if payload.is_empty() { None } else { parse_global_search_res(&payload).ok() };
@@ -1819,6 +2032,10 @@ fn run_udp_server(args: &[String]) -> Result<Json, String> {
             ("request_opcode", Json::s(format!("0x{:02x}", req.opcode))),
             ("version", Json::s(match version { GlobalSearchVersion::V1 => "v1", GlobalSearchVersion::V2 => "v2", GlobalSearchVersion::V3 => "v3" })),
             ("version_auto", Json::b(opt("--version").is_none())),
+            ("obfuscated_request", Json::b(obfuscate)),
+            ("udp_base_key", Json::s(format!("0x{udp_base_key:08x}"))),
+            ("query_endpoint", Json::s(&query_addr.to_string())),
+            ("obfuscated_answer_frames", Json::n(obfuscated_answer_frames as f64)),
             ("request_hex_head", Json::s(hex(&sent[..sent.len().min(24)]))),
             ("answer_frames", Json::n(frames as f64)),
             ("result_count", Json::n(files.len() as f64)),
@@ -2224,6 +2441,9 @@ fn run() -> Result<Json, String> {
     }
     if args.first().map(|s| s.as_str()) == Some("obfuscated-handshake") {
         return run_obfuscated_handshake(&args[1..]);
+    }
+    if args.first().map(|s| s.as_str()) == Some("obfuscated-server-handshake") {
+        return run_obfuscated_server_handshake(&args[1..]);
     }
     if args.first().map(|s| s.as_str()) == Some("compat") {
         return compat::run(&args[1..]);

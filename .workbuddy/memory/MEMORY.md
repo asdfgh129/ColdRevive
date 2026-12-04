@@ -103,8 +103,15 @@
   `0x87/0x85/0x86` 跨机双向验签通过但 RSA 为 `from_components` 注入、challenge 固定，非真 credit 互认；
   12B `0x5C` rank 3 跨机发收/decode 通过但未替换 `stack.rs::UploadQueue`。均 `evidence_valid_for_pass=false`，
   不判 pass；PROTO v2.17 / DOC-49 v1.8，P0-LIVE-209-210 已归档。
+- 2026-12-04 v2.4.215 P0-05 混淆闭环：`obfuscation.rs` 补自包含 768-bit 模幂 + OS CSPRNG，
+  真实 128-bit `a` / 96B `g^a/g^b` / `S=(g^b)^a mod p`，修正 client 侧误把服务端 `g^b`
+  当 marker+padlen（eMule 只读 96 B）。新 `obfuscated-server-handshake` 在 85.121.5.137:4232
+  完成 DH + 加密 `0x01/0x40`（LowID `0x001cbcf0`）；`udp-server search --obfuscate` 用
+  `udp_key=0x9297f91d`/端口 4246 解密 10 帧 `0x99`；209 eMule basic 握手改 OS RNG 后仍接受。
+  三条路径均 `evidence_valid_for_pass=false`，不判 pass；PROTO v2.18 / DOC-49 v1.9，
+  证据 P0-05-OBFU 已归档。强制加密入站偏好与多 server 仍未单独复测。
 - 2026-12-03 20:50 WebUI：`cr-api::webui` 已扩为八页（搜索/传输/共享/KAD/服务器/连接端口/目录/限速设置，无消息/IRC），数据走 `coldrevived::ui_api` 的 `coldrevive.ui*` 只读 JSON-RPC；`uiAction` 是唯一写方法且纳入 mutating 鉴权。`uiServerSearch` 复用真 server 登录/搜索，公网 server 必须显式 allow_public。页面完成 ≠ eMule 功能完备，DOC-49 §0.2 已逐页列出 P0-06/P2-02 等未闭合项；WebUI 冒烟不判 pass。
-- 回归历史 909/0/0（2026-12-04 v2.4.214 最终复跑；v2.4.213 callback controller + HELLO ACK 修复后亦 909/0/0；905/0/0 为 v2.4.211，KAD E4 帧修复后；869/0/0 为 2026-12-03 v2.4.207，P0-05/06/09 CLI 接线后；865/0/0 为 v2.4.206 WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
+- 回归历史 910/0/0（2026-12-04 v2.4.215，P0-05 DH 单测加入后；909/0/0 为 v2.4.214 最终复跑；v2.4.213 callback controller + HELLO ACK 修复后亦 909/0/0；905/0/0 为 v2.4.211，KAD E4 帧修复后；869/0/0 为 2026-12-03 v2.4.207，P0-05/06/09 CLI 接线后；865/0/0 为 v2.4.206 WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
   `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
   隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。

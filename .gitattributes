@@ -67,3 +67,10 @@ tests/e2e/w25-daemon/reports/regression-full-20261204-ackfix.log -text
 tests/e2e/w25-daemon/reports/p0-live-summary-*.json -text
 tests/e2e/w25-daemon/reports/compat-p0-*-20261204T070517Z.err.log -text
 tests/e2e/w25-daemon/reports/regression-full-p0-live-*.log -text
+tests/e2e/w25-daemon/reports/regression-full-p0-05-*.log -text
+
+# 2026-12-04 P0-05 obfuscation closure; sha256 archived in TEST-RUNS.
+tests/e2e/w25-daemon/reports/ed2k-obfuscated-server-handshake-real-*.json -text
+tests/e2e/w25-daemon/reports/ed2k-udp-server-obfuscated-search-real-*.json -text
+tests/e2e/w25-daemon/reports/ed2k-udp-server-obfuscated-search-real-*.err.log -text
+tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-osrng-*.json -text

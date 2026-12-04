@@ -34,11 +34,12 @@
 //! - UDP server->client: `MD5(baseKey[4] || 0xA5 || randomKeyPart[2])`.
 //! TCP keys discard the first 1024 RC4 keystream bytes; UDP keys do not.
 //!
-//! 768-bit DH (documented, **not** closed): eMule uses `g=2`, `p=dh768_p` (96 bytes), `|a|=|b|=128 bits`,
-//! `S = (g^b)^a mod p = (g^a)^b mod p`. This module is pure `std` and does **not** implement modular
-//! exponentiation / random private-key generation. Instead `S` (the 96-byte encoded shared secret) and the
-//! public `g^a`/`g^b` values are injected by the caller. **DH keygen is therefore NOT 1:1 and NOT closed**;
-//! only the key derivation that consumes `S` and the surrounding frames are faithful.
+//! 768-bit DH (client↔server): eMule uses `g=2`, `p=dh768_p` (96 bytes), `|a|=|b|=128 bits`,
+//! `S = (g^b)^a mod p = (g^a)^b mod p`. A self-contained u32-limb bigint implements modular
+//! exponentiation, and [`generate_dh768`] draws the 128-bit exponent from the OS CSPRNG.
+//! [`TcpStreamCipher::client_to_server_generated`] consumes the server's 96-byte `g^b` and
+//! installs `MD5(S||34)` / `MD5(S||203)` keys exactly as eMule does. The older
+//! `DhInjection` constructors remain for deterministic wire tests only.
 //!
 //! Method / padding: only `ENM_OBFUSCATION = 0` is supported. TCP padding is 1 byte of length plus that
 //! many random bytes (eMule caps at 16 by preference, logs but does not reject larger values). UDP
@@ -173,6 +174,8 @@ pub enum ObfuscationError {
     MissingKey,
     /// A port needed for the requested connection was not advertised.
     MissingPort,
+    /// OS randomness could not be obtained.
+    RandomSource,
 }
 
 impl fmt::Display for ObfuscationError {
@@ -186,6 +189,7 @@ impl fmt::Display for ObfuscationError {
             Self::InvalidState => "operation invalid in current negotiation state",
             Self::MissingKey => "required obfuscation key not supplied",
             Self::MissingPort => "no usable server port advertised",
+            Self::RandomSource => "OS random source unavailable",
         };
         f.write_str(text)
     }
@@ -195,6 +199,305 @@ impl std::error::Error for ObfuscationError {}
 
 /// Result alias used by every public operation here.
 pub type Result<T> = std::result::Result<T, ObfuscationError>;
+
+// ---------------------------------------------------------------------------
+// 768-bit Diffie-Hellman (the missing client<->server keygen path)
+//
+// eMule 0.60d `StartNegotiation(ECS_PENDING_SERVER)`:
+//   a = Randomize(cryptRandomGen, 128 bits)
+//   g^a = 2^a mod dh768_p, encoded as 96 big-endian bytes
+//   S = (g^b)^a mod p, encoded as 96 big-endian bytes
+// The RC4 keys then consume `MD5(S||34)` and `MD5(S||203)` below.
+//
+// This is deliberately self-contained (u32 limbs, no crate dependencies) so the
+// module can still be compiled standalone with `rustc --test`.
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+fn os_random_bytes(out: &mut [u8]) -> Result<()> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
+    }
+    if out.is_empty() {
+        return Ok(());
+    }
+    let ok = unsafe { SystemFunction036(out.as_mut_ptr(), out.len() as u32) };
+    if ok == 0 {
+        Err(ObfuscationError::RandomSource)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn os_random_bytes(out: &mut [u8]) -> Result<()> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open("/dev/urandom").map_err(|_| ObfuscationError::RandomSource)?;
+    file.read_exact(out).map_err(|_| ObfuscationError::RandomSource)
+}
+
+/// Fill a buffer from the operating system CSPRNG (`RtlGenRandom` / `/dev/urandom`).
+pub fn random_bytes(len: usize) -> Result<Vec<u8>> {
+    let mut out = vec![0u8; len];
+    os_random_bytes(&mut out)?;
+    Ok(out)
+}
+
+/// OS-random `u16`, matching eMule's `cryptRandomGen.GenerateWord32(0, 0xFFFF)`.
+pub fn random_u16() -> Result<u16> {
+    let b = random_bytes(2)?;
+    Ok(u16::from_le_bytes([b[0], b[1]]))
+}
+
+/// OS-random `u32`, matching eMule's `cryptRandomGen.GenerateWord32()`.
+pub fn random_u32() -> Result<u32> {
+    let b = random_bytes(4)?;
+    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BigInt(Vec<u32>);
+
+impl BigInt {
+    fn zero() -> Self {
+        Self(Vec::new())
+    }
+
+    fn one() -> Self {
+        Self(vec![1])
+    }
+
+    fn from_u64(mut v: u64) -> Self {
+        let mut limbs = Vec::new();
+        while v != 0 {
+            limbs.push(v as u32);
+            v >>= 32;
+        }
+        Self(limbs)
+    }
+
+    fn from_be_bytes(bytes: &[u8]) -> Self {
+        let mut limbs = vec![0u32; (bytes.len() + 3) / 4];
+        for (i, &byte) in bytes.iter().enumerate() {
+            let pos = bytes.len() - 1 - i;
+            limbs[pos / 4] |= (byte as u32) << (8 * (pos % 4));
+        }
+        let mut n = Self(limbs);
+        n.normalize();
+        n
+    }
+
+    fn normalize(&mut self) {
+        while self.0.last() == Some(&0) {
+            self.0.pop();
+        }
+    }
+
+    fn is_zero(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn bit_len(&self) -> usize {
+        match self.0.last() {
+            None => 0,
+            Some(&top) => (self.0.len() - 1) * 32 + (32 - top.leading_zeros() as usize),
+        }
+    }
+
+    fn bit(&self, index: usize) -> u32 {
+        (self.0.get(index / 32).copied().unwrap_or(0) >> (index % 32)) & 1
+    }
+
+    fn set_bit(&mut self, index: usize) {
+        if self.0.len() <= index / 32 {
+            self.0.resize(index / 32 + 1, 0);
+        }
+        self.0[index / 32] |= 1 << (index % 32);
+    }
+
+    fn shl1_with_bit(&self, bit: u32) -> Self {
+        let mut out = Vec::with_capacity(self.0.len() + 1);
+        let mut carry = 0u32;
+        for &limb in &self.0 {
+            out.push((limb << 1) | carry);
+            carry = limb >> 31;
+        }
+        if carry != 0 {
+            out.push(carry);
+        }
+        if out.is_empty() {
+            if bit != 0 {
+                out.push(bit & 1);
+            }
+        } else {
+            out[0] |= bit & 1;
+        }
+        Self(out)
+    }
+
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match self.0.len().cmp(&other.0.len()) {
+            std::cmp::Ordering::Equal => {
+                for (a, b) in self.0.iter().rev().zip(other.0.iter().rev()) {
+                    match a.cmp(b) {
+                        std::cmp::Ordering::Equal => continue,
+                        ord => return ord,
+                    }
+                }
+                std::cmp::Ordering::Equal
+            }
+            ord => ord,
+        }
+    }
+
+    fn sub(&self, other: &Self) -> Self {
+        let mut out = self.0.clone();
+        let mut borrow = 0i64;
+        for i in 0..out.len() {
+            let b = other.0.get(i).copied().unwrap_or(0) as i64;
+            let mut v = out[i] as i64 - b - borrow;
+            if v < 0 {
+                v += 1i64 << 32;
+                borrow = 1;
+            } else {
+                borrow = 0;
+            }
+            out[i] = v as u32;
+        }
+        debug_assert_eq!(borrow, 0);
+        let mut n = Self(out);
+        n.normalize();
+        n
+    }
+
+    fn mul(&self, other: &Self) -> Self {
+        if self.is_zero() || other.is_zero() {
+            return Self::zero();
+        }
+        let mut out = vec![0u32; self.0.len() + other.0.len()];
+        for (i, &a) in self.0.iter().enumerate() {
+            let mut carry = 0u64;
+            for (j, &b) in other.0.iter().enumerate() {
+                let t = a as u64 * b as u64 + out[i + j] as u64 + carry;
+                out[i + j] = t as u32;
+                carry = t >> 32;
+            }
+            let mut k = i + other.0.len();
+            while carry != 0 {
+                let t = out[k] as u64 + carry;
+                out[k] = t as u32;
+                carry = t >> 32;
+                k += 1;
+            }
+        }
+        let mut n = Self(out);
+        n.normalize();
+        n
+    }
+
+    fn div_rem(&self, divisor: &Self) -> (Self, Self) {
+        debug_assert!(!divisor.is_zero());
+        let mut quotient = Self::zero();
+        let mut remainder = Self::zero();
+        for i in (0..self.bit_len()).rev() {
+            remainder = remainder.shl1_with_bit(self.bit(i));
+            if remainder.cmp(divisor) != std::cmp::Ordering::Less {
+                remainder = remainder.sub(divisor);
+                quotient.set_bit(i);
+            }
+        }
+        (quotient, remainder)
+    }
+
+    fn mod_mul(&self, other: &Self, modulus: &Self) -> Self {
+        self.mul(other).div_rem(modulus).1
+    }
+
+    fn mod_pow(&self, exponent: &Self, modulus: &Self) -> Self {
+        let mut result = Self::one();
+        let base = self.div_rem(modulus).1;
+        for i in (0..exponent.bit_len()).rev() {
+            result = result.mod_mul(&result, modulus);
+            if exponent.bit(i) != 0 {
+                result = result.mod_mul(&base, modulus);
+            }
+        }
+        result
+    }
+
+    fn to_be_bytes_padded(&self, len: usize) -> Option<[u8; PRIMESIZE_BYTES]> {
+        if len != PRIMESIZE_BYTES || self.bit_len() > len * 8 {
+            return None;
+        }
+        let mut out = [0u8; PRIMESIZE_BYTES];
+        for (i, &limb) in self.0.iter().enumerate() {
+            // Limbs are little-endian; `to_le_bytes()[0]` is the least significant
+            // byte and belongs at the end of the big-endian buffer.
+            let bytes = limb.to_le_bytes();
+            for (k, byte) in bytes.iter().enumerate() {
+                let pos = len - (i * 4 + k) - 1;
+                out[pos] = *byte;
+            }
+        }
+        Some(out)
+    }
+}
+
+fn dh_integer(bytes: &[u8]) -> BigInt {
+    BigInt::from_be_bytes(bytes)
+}
+
+fn dh_prime() -> BigInt {
+    dh_integer(&DH_P)
+}
+
+/// `2^private mod dh768_p`, encoded as eMule's fixed 96-byte big-endian buffer.
+pub fn dh768_public_key(private: &[u8; 16]) -> Result<[u8; PRIMESIZE_BYTES]> {
+    if private.iter().all(|&b| b == 0) {
+        return Err(ObfuscationError::MissingKey);
+    }
+    BigInt::from_u64(2)
+        .mod_pow(&dh_integer(private), &dh_prime())
+        .to_be_bytes_padded(PRIMESIZE_BYTES)
+        .ok_or(ObfuscationError::InvalidState)
+}
+
+/// `(peer_public)^private mod dh768_p`, encoded as 96 big-endian bytes (`S`).
+pub fn dh768_shared_secret(
+    private: &[u8; 16],
+    peer_public: &[u8; PRIMESIZE_BYTES],
+) -> Result<[u8; PRIMESIZE_BYTES]> {
+    if private.iter().all(|&b| b == 0) {
+        return Err(ObfuscationError::MissingKey);
+    }
+    dh_integer(peer_public)
+        .mod_pow(&dh_integer(private), &dh_prime())
+        .to_be_bytes_padded(PRIMESIZE_BYTES)
+        .ok_or(ObfuscationError::InvalidState)
+}
+
+/// A freshly generated 128-bit private exponent and its 96-byte `g^a` public value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DhKeyPair {
+    /// 128-bit big-endian private exponent (eMule `m_cryptDHA`).
+    pub private: [u8; 16],
+    /// `g^a mod p`, exactly 96 bytes.
+    pub public: [u8; PRIMESIZE_BYTES],
+}
+
+/// Generate a 128-bit DH exponent from the OS CSPRNG and compute `g^a mod p`.
+pub fn generate_dh768() -> Result<DhKeyPair> {
+    let mut private = [0u8; 16];
+    loop {
+        os_random_bytes(&mut private)?;
+        if private.iter().any(|&b| b != 0) {
+            break;
+        }
+    }
+    let public = dh768_public_key(&private)?;
+    Ok(DhKeyPair { private, public })
+}
 
 // ---------------------------------------------------------------------------
 // Crypto primitives (self-contained; identical to crate::kad's audited helpers)
@@ -715,7 +1018,8 @@ impl PushOutcome {
     }
 }
 
-/// Injected 768-bit DH inputs. **DH keygen is not implemented** (see module docs).
+/// Injected 768-bit DH inputs, retained for deterministic wire-level tests.
+/// Production client↔server flows use [`generate_dh768`] instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DhInjection {
     /// The local public value `g^a` (client) or `g^b` (server), 96 bytes.
@@ -737,6 +1041,7 @@ pub struct TcpStreamCipher {
     random_key_part: Option<u32>,
     dh: Option<DhInjection>,
     local_public: Option<[u8; PRIMESIZE_BYTES]>,
+    private_exponent: Option<[u8; 16]>,
     hello_marker: u8,
     hello_padding: Vec<u8>,
     response_padding: Vec<u8>,
@@ -766,6 +1071,7 @@ impl TcpStreamCipher {
             random_key_part: Some(random_key_part_a),
             dh: None,
             local_public: None,
+            private_exponent: None,
             hello_marker: marker,
             hello_padding: hello_padding,
             response_padding: response_padding,
@@ -787,6 +1093,7 @@ impl TcpStreamCipher {
             random_key_part: None,
             dh: None,
             local_public: None,
+            private_exponent: None,
             hello_marker: 0,
             hello_padding: Vec::new(),
             response_padding,
@@ -797,7 +1104,7 @@ impl TcpStreamCipher {
         }
     }
 
-    /// Client side of client<->server: `g^a` and `S` are injected (no DH keygen here).
+    /// Client side of client<->server with deterministic injected `g^a` and `S` (tests only).
     pub fn client_to_server(
         dh: DhInjection,
         marker: u8,
@@ -816,6 +1123,40 @@ impl TcpStreamCipher {
             random_key_part: None,
             dh: Some(dh),
             local_public: Some(local_public),
+            private_exponent: None,
+            hello_marker: marker,
+            hello_padding,
+            response_padding,
+            pending: Vec::new(),
+            pad_len: 0,
+            method: ENM_OBFUSCATION,
+            delayed_response: None,
+        })
+    }
+
+    /// Client side of client<->server with a freshly generated 128-bit DH exponent.
+    ///
+    /// RC4 keys are installed only after the server's 96-byte `g^b` is consumed;
+    /// until then only the clear DH hello can be sent.
+    pub fn client_to_server_generated(
+        dh: DhKeyPair,
+        marker: u8,
+        hello_padding: Vec<u8>,
+        response_padding: Vec<u8>,
+    ) -> Result<Self> {
+        Ok(Self {
+            role: StreamRole::ClientToServer,
+            state: NegotiatingState::Pending,
+            send: None,
+            recv: None,
+            user_hash: None,
+            random_key_part: None,
+            dh: Some(DhInjection {
+                local_public: dh.public,
+                shared_secret: [0u8; PRIMESIZE_BYTES],
+            }),
+            local_public: Some(dh.public),
+            private_exponent: Some(dh.private),
             hello_marker: marker,
             hello_padding,
             response_padding,
@@ -846,6 +1187,7 @@ impl TcpStreamCipher {
             random_key_part: None,
             dh: Some(dh),
             local_public: Some(local_public),
+            private_exponent: None,
             hello_marker: marker,
             hello_padding,
             response_padding,
@@ -955,14 +1297,34 @@ impl TcpStreamCipher {
                     self.state = NegotiatingState::AwaitingHelloMagic;
                 }
                 NegotiatingState::AwaitingDhAnswer => {
-                    // `ONS_BASIC_SERVER_DHANSWER`: marker + 96 clear bytes + padding length.
-                    // 1:1 eMule computes `S = (peer_public)^a mod p`; here S is injected
-                    // (no DH keygen, see module docs).
-                    if is_protocol_marker(chunk[0]) {
-                        return Err(ObfuscationError::NotObfuscated);
+                    if self.role == StreamRole::ClientToServer {
+                        // eMule `ONS_BASIC_SERVER_DHANSWER` reads exactly 96 clear bytes
+                        // (server `g^b`), then computes `S = (g^b)^a mod p` and installs
+                        // the two RC4 keys before reading the encrypted magic.
+                        let mut peer_public = [0u8; PRIMESIZE_BYTES];
+                        peer_public.copy_from_slice(&chunk[..PRIMESIZE_BYTES]);
+                        if let Some(private) = self.private_exponent {
+                            let shared = dh768_shared_secret(&private, &peer_public)?;
+                            let send_key = server_tcp_send_key(&shared);
+                            let recv_key = server_tcp_receive_key(&shared);
+                            self.send = Some(Rc4Key::tcp(&send_key));
+                            self.recv = Some(Rc4Key::tcp(&recv_key));
+                            if let Some(dh) = self.dh.as_mut() {
+                                dh.shared_secret = shared;
+                            }
+                        } else if self.send.is_none() || self.recv.is_none() {
+                            return Err(ObfuscationError::MissingKey);
+                        }
+                        self.state = NegotiatingState::AwaitingHelloMagic;
+                    } else {
+                        // Server side `ONS_BASIC_SERVER_DHANSWER`: marker + 96 clear
+                        // bytes + padding length, then clear padding.
+                        if is_protocol_marker(chunk[0]) {
+                            return Err(ObfuscationError::NotObfuscated);
+                        }
+                        self.pad_len = chunk[1 + PRIMESIZE_BYTES] as usize;
+                        self.state = NegotiatingState::AwaitingDhPadding;
                     }
-                    self.pad_len = chunk[1 + PRIMESIZE_BYTES] as usize;
-                    self.state = NegotiatingState::AwaitingDhPadding;
                 }
                 NegotiatingState::AwaitingDhPadding => {
                     // Clear padding: discard, then derive keys / answer from the injected S.
@@ -1093,7 +1455,13 @@ impl TcpStreamCipher {
     fn bytes_wanted(&self) -> Result<usize> {
         let want = match self.state {
             NegotiatingState::AwaitingRandomPart => 5, // marker + 4-byte random key part
-            NegotiatingState::AwaitingDhAnswer => 1 + PRIMESIZE_BYTES + 1,
+            NegotiatingState::AwaitingDhAnswer => {
+                if self.role == StreamRole::ClientToServer {
+                    PRIMESIZE_BYTES
+                } else {
+                    1 + PRIMESIZE_BYTES + 1
+                }
+            }
             NegotiatingState::AwaitingDhPadding => self.pad_len,
             NegotiatingState::AwaitingHelloMagic | NegotiatingState::AwaitingResponseMagic => 4,
             NegotiatingState::AwaitingHelloTags => 3,
@@ -1829,8 +2197,12 @@ mod tests {
         assert_eq!(server_step.state, NegotiatingState::AwaitingResponseMagic);
         let server_methods = server_step.response.unwrap();
 
-        // Client consumes the server's clear g^b and its encrypted methods frame.
-        let client_dh = client.push(&server_first).unwrap();
+        // Client consumes the server's clear g^b (96 bytes, no marker/padding length)
+        // and its encrypted methods frame.
+        let server_public: [u8; PRIMESIZE_BYTES] = server_first[1..1 + PRIMESIZE_BYTES]
+            .try_into()
+            .unwrap();
+        let client_dh = client.push(&server_public).unwrap();
         assert_eq!(client_dh.state, NegotiatingState::AwaitingHelloMagic);
         let client_step = client.push(&server_methods).unwrap();
         assert_eq!(client_step.state, NegotiatingState::ServerDelayedSending);
@@ -1845,6 +2217,62 @@ mod tests {
         let mut payload = b"to server".to_vec();
         client.prepare_send(&mut payload).unwrap();
         assert_eq!(server.push(&payload).unwrap().payload, b"to server");
+    }
+
+    #[test]
+    fn dh768_generated_keypair_and_client_to_server_handshake() {
+        let private_a = [0x11u8; 16];
+        let private_b = [0x22u8; 16];
+        let public_a = dh768_public_key(&private_a).unwrap();
+        let public_b = dh768_public_key(&private_b).unwrap();
+        let shared_a = dh768_shared_secret(&private_a, &public_b).unwrap();
+        let shared_b = dh768_shared_secret(&private_b, &public_a).unwrap();
+        assert_eq!(shared_a, shared_b);
+        assert_ne!(public_a, public_b);
+        assert!(public_a.iter().any(|&b| b != 0));
+        assert!(public_b.iter().any(|&b| b != 0));
+
+        let generated = generate_dh768().unwrap();
+        assert!(generated.private.iter().any(|&b| b != 0));
+        assert_eq!(dh768_public_key(&generated.private).unwrap(), generated.public);
+
+        let mut client = TcpStreamCipher::client_to_server_generated(
+            DhKeyPair {
+                private: private_a,
+                public: public_a,
+            },
+            0x51,
+            vec![],
+            vec![0x22],
+        )
+        .unwrap();
+        let first = client.first_frame().unwrap();
+        let peer_first = ServerDhHelloFrame::from_wire(&first).unwrap();
+        assert_eq!(peer_first.g_x, public_a);
+
+        let mut server = TcpStreamCipher::server_incoming(
+            DhInjection {
+                local_public: public_b,
+                shared_secret: shared_b,
+            },
+            0x52,
+            vec![],
+            vec![0x66],
+        );
+        let server_step = server.push(&first).unwrap();
+        let server_methods = server_step.response.unwrap();
+
+        let client_dh = client.push(&public_b).unwrap();
+        assert_eq!(client_dh.state, NegotiatingState::AwaitingHelloMagic);
+        let client_step = client.push(&server_methods).unwrap();
+        assert_eq!(client_step.state, NegotiatingState::ServerDelayedSending);
+        let delayed = client.take_delayed_response().unwrap();
+        assert!(server.push(&delayed).unwrap().is_complete());
+
+        let original = b"generated dh payload".to_vec();
+        let mut payload = original.clone();
+        client.prepare_send(&mut payload).unwrap();
+        assert_eq!(server.push(&payload).unwrap().payload, original);
     }
 
     #[test]

@@ -1,3 +1,23 @@
+## [2.4.215] - 2026-12-04 — P0-05 eD2k 混淆闭环
+
+> 补齐 client↔server 的真实 DH 密钥生成与 UDP server 混淆；三条路径均取得真实观测。
+> 受控/单一 server 观测只记录事实，不判 pass，G4 / R-02 / 六字段门禁不变，K-03/K-08 未触碰。
+
+- `obfuscation.rs` 新增自包含 u32-limb 768-bit 模幂与 OS CSPRNG（`RtlGenRandom` /
+  `/dev/urandom`），按 eMule `StartNegotiation(ECS_PENDING_SERVER)` 生成 128-bit `a`、
+  96 B `g^a`，并用服务端 `g^b` 计算 `S`。修正 client 侧原先错误期望 marker/padlen 的问题：
+  eMule 实际只读 96 B `g^b` 后直接解加密 magic。
+- 新增 `coldrevive-ed2k obfuscated-server-handshake`：真实 server `85.121.5.137:4232`
+  上完成 DH 握手，延迟应答随首个加密帧发出，加密 `0x01` 登录并解析加密 `0x40`
+  （LowID `0x001cbcf0`，flags `0x0012d5dd`）。
+- `udp-server search --obfuscate` 使用 `0x97` 返回的 `udp_key` 与
+  `ST_UDPPORTOBFUSCATION`：同一 server 的 UDP 4244 拿 key `0x9297f91d`、
+  4246 发 v3/0x90，收到并解密 10 帧 `0x99`、解析 10 条结果。首次误用 TCP 端口导致无 key 的失败也归档。
+- 基本 client↔client 握手的 random key part / marker 改用 OS CSPRNG，209 真 eMule 0.60d 再次接受
+  并完成加密 0x01/应答。
+- 文档：PROTO v2.18、DOC-49 v1.9；证据归档 `TEST-RUNS-2026-12-04.md`（P0-05-OBFU，INFO）。
+- 验证：全工作区回归 910 passed / 0 failed，`scripts/build_docs.py --check` 通过。
+
 ## [2.4.214] - 2026-12-04 — P0-03/P0-04/P0-07 跨机 socket 推进
 
 > 把三个 P0 从源码 pin / 回环推进到 209↔210 真实 socket 观测。受控 relay / 注入密钥 /
