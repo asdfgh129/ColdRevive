@@ -1,4 +1,4 @@
-# ColdRevive 长期记忆（v2.4.216，P0-04/07/08 观测推进）
+# ColdRevive 长期记忆（v2.4.217，P0-03 UDP callback 推进）
 
 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、
 `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`、`tests/ARCHIVE/`；逐日过程查 `.workbuddy/memory/`。
@@ -23,7 +23,7 @@
 - eD2k 已按 eMule 0.60d/aMule 2.3.3 pin 完成 AICH、SX2、LoginServer、KAD E4、TAG_SOURCEIP=0xFE、
   HELLO TCP/ACK 修复；真机仅单 server/单 LAN peer 观测，不写公网普遍可用，不判 pass。
   P0-01/P1-01 有真实帧但候选未验证可达；P0-09/P0-06/P0-05 有正反观测，P0-06 干净 A/B 未复现。
-  P0-03 受控 209↔210 LowID 回调、P0-04 注入密钥验签、P0-07 12B rank 均已观测；真 server 仍 0x34/0x38。
+  P0-03 受控 209↔210 LowID 回调、UDP 0x94→0x9A reask、UDP 0x95 direct callback 均已观测；真 server 仍 0x34/0x38。
   P0-05 v2.4.215：768-bit DH+OS RNG、真 server 加密登录、UDP 0x97 解密、basic 握手，强制入站加密/多 server 未单测。
 - v2.4.216 运行时推进（未提交时也要保持此口径）：P0-04 修正 v2 IP 为网络序八字节，真 eMule
   `0x85/0x86` 本地验签 `true`，但 eMule 侧 credit 持久化未证明；`--peer-client-id` 记录本次
@@ -31,10 +31,13 @@
   `EmuleUploadQueue`，受控夹具下真 TCP 回 extended `0x60` rank 1；早期 `0x5C` 12B 只是 codec 观测。
   P0-08 `compat i64wire transfer-server/transfer-client` 在 5 GiB 稀疏文件上跨 `u32::MAX`
   完成 `0xA3→0xA2` 落地 SHA-256 一致，但未接生产状态机、非双向。三项均 `evidence_valid_for_pass=false`。
-- 未闭环：P0-03 真 server/KAD buddy/UDP reask；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
+- v2.4.217：`0x94/0x95` UDP 头修正为 `[0xC5][opcode]`（旧 TCP `0xE3+len32` 不会被 eMule UDP socket 路由）；
+  `callback-live reask-buddy|reask-client|direct-peer|direct-client` 在 209↔210 真 UDP+TCP 受控走通；
+  真 eMule 随机 buddyID 的 `0x94` 复探无回连，如实归档。P0-03 真 server `0x35` 与真 eMule buddy 仍未闭合。
+- 未闭环：P0-03 真 server/KAD buddy；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
   P0-08 生产状态机/双向真机；P1-01/02/03/06；公网 119 KAD BLOCKED。WebUI 八页已接（无消息/IRC），
   页面完成≠功能完备。
-- 回归 911/0/0（v2.4.216）；`server_satisfies_amule_style_sliding_window` 为历史 flaky，不隐藏。
+- 回归 912/0/3 ignored（v2.4.217）；`server_satisfies_amule_style_sliding_window` 为历史 flaky，不隐藏。
   卡点权威：`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。
 
 ## 环境与操作坑

@@ -136,6 +136,18 @@ pub fn frame(protocol: u8, opcode: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// eMule 0.60d `Packets.cpp` `Packet::GetUDPHeader()`:
+/// `UDP_Header_Struct { uint8 eDonkeyID; uint8 command; }` — two bytes, no
+/// length field. Client-to-client UDP callback packets (`0x94`/`0x95`) use
+/// `OP_EMULEPROT (0xC5)` as `eDonkeyID`; do not reuse the TCP `frame()` above.
+pub fn udp_frame(protocol: u8, opcode: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(2 + payload.len());
+    out.push(protocol);
+    out.push(opcode);
+    out.extend_from_slice(payload);
+    out
+}
+
 #[derive(Clone, Debug)]
 pub struct Packet {
     pub protocol: u8,
@@ -813,6 +825,15 @@ mod tests {
         assert_eq!(p.payload, b"abc");
         assert_eq!(p.opcode, op::HELLO);
         assert!(parse_frame(&[0xE3, 0x00, 0, 0, 0, 0x01]).is_err());
+    }
+
+    #[test]
+    fn udp_frame_has_two_byte_header() {
+        // eMule 0.60d Packets.cpp::GetUDPHeader -> UDP_Header_Struct.
+        let f = udp_frame(PROT_EMULE, 0x94, b"payload");
+        assert_eq!(&f[..2], &[0xC5, 0x94]);
+        assert_eq!(&f[2..], b"payload");
+        assert_eq!(f.len(), 9, "UDP header has no length field");
     }
 
     #[test]

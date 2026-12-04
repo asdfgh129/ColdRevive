@@ -82,3 +82,9 @@ tests/e2e/w25-daemon/reports/compat-p0-07-serve-runtime-*.server.json -text
 tests/e2e/w25-daemon/reports/compat-p0-07-serve-runtime-*.server.stderr.log -text
 tests/e2e/w25-daemon/reports/compat-p0-08-i64-4g-*.json -text
 tests/e2e/w25-daemon/reports/compat-p0-08-i64-4g-*.server.json -text
+
+# 2026-12-04 P0-03 UDP callback paths; sha256 archived in TEST-RUNS.
+tests/e2e/w25-daemon/reports/compat-p0-03-reask-*.json -text
+tests/e2e/w25-daemon/reports/compat-p0-03-reask-*.err.log -text
+tests/e2e/w25-daemon/reports/compat-p0-03-direct-*.json -text
+tests/e2e/w25-daemon/reports/compat-p0-03-direct-*.err.log -text

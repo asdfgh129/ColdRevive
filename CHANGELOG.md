@@ -1,3 +1,23 @@
+## [2.4.217] - 2026-12-04 — P0-03 UDP callback 路径补齐
+
+> 修正 `0x94/0x95` 的 UDP 头并在 209↔210 受控对端上走通 UDP+TCP 两条 callback 路径。
+> 全部输出仍为 `evidence_valid_for_pass=false`：受控对端不是真 eMule buddy / UDP-open 对端，
+> 不判 pass、不报可达率；真 server `0x35` 与真 eMule buddy 仍未闭合。
+> G4 / R-02 / 六字段门禁与 K-03 / K-08 窗口不变。
+
+- 新增 `wire::udp_frame()`：按 eMule 0.60d `Packets.cpp::GetUDPHeader()` 写两字节
+  `[0xC5][opcode]`；`callback reask-probe` 原先用 TCP `0xE3+len32`，已修正。
+- 新增 `compat callback-live reask-buddy|reask-client`：真实 UDP `0x94` → 受控 buddy
+  按源 IP/port 改写包体 → 真实 TCP `0x9A`（22 B）→ `CallbackController` 得
+  `BuddyReaskTcp` 连接提示，IP/port/file hash 一致。
+- 新增 `compat callback-live direct-peer|direct-client`：真实 UDP `0x95` 携带
+  TCP 端口/userhash/connect options → 对端按该端口真实 TCP 回连并发 `0x01` HELLO，
+  客户端回 `0x4C`，记录 `crypt_support=true`。
+- 真 eMule `0x94` 复探仍无 TCP `0x9A`、无 UDP 应答；随机 buddy ID 不满足其
+  md4(buddyID) 匹配条件，负面观测如实归档，不写成模块失败或成功。
+- 证据归档 P0-03-REASK / P0-03-DIRECT / P0-03-FRAMING；PROTO v2.20、
+  DOC-49 v2.1；全量回归见本轮 `TEST-RUNS` 条目。
+
 ## [2.4.216] - 2026-12-04 — P0-04/07/08 运行时推进
 
 > 真 eMule 签名验证、生产上传队列接管、>4 GiB I64 wire/runtime 三条路径都取得真实观测。

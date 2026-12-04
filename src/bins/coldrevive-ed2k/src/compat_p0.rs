@@ -1078,7 +1078,10 @@ fn callback_reask_probe(args: &[String]) -> Result<Json, String> {
     };
 
     let payload = cb::build_reask_callback_udp(&buddy_id, &file_hash, &tail);
-    let frame = ewire::frame(ewire::PROT_EDONKEY, cb::OP_REASKCALLBACKUDP, &payload);
+    // eMule 0.60d Packets.cpp::GetUDPHeader: [0xC5, opcode] + payload (no length).
+    // The old 0xE3+len32 framing was a TCP header and could not be parsed by
+    // CClientUDPSocket::OnReceive.
+    let frame = ewire::udp_frame(ewire::PROT_EMULE, cb::OP_REASKCALLBACKUDP, &payload);
     let bind_addr = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, bind_port);
     let udp = UdpSocket::bind(bind_addr)
         .map_err(|e| format!("绑定 UDP {bind_port}: {e}"))?;

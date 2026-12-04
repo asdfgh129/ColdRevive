@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.0
+version: 2.1
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -209,6 +209,27 @@ updated: 2026-12-04
 > `TEST-RUNS-2026-12-04.md`（P0-04 / P0-07 / P0-08，INFO）。
 > 门禁与 G4/R-02 不变：三项都不是 pass 判据，也不产生成功率或公网可用性结论。
 
+### 0.1.10 P0-03 UDP callback 路径补齐（2026-12-04）
+
+> 修正 `0x94/0x95` 的 UDP 头：按 eMule 0.60d `Packets.cpp::GetUDPHeader()` 为
+> `[0xC5][opcode] + payload`（两字节、无长度字段）；旧 `0xE3+len32` 是 TCP 头，
+> `CClientUDPSocket::OnReceive` 不会把这类包路由到 callback 处理。新增
+> `compat callback-live reask-buddy/reask-client/direct-peer/direct-client`，在 209↔210
+> 真机上分别走通受控 UDP `0x94→TCP 0x9A` 与 UDP `0x95→TCP 0x01/0x4C`。
+> 两者都是本项目受控对端，不判 pass、不外推真 eMule/公网 server。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| UDP 头修正 | `compat callback reask-probe --target 192.168.1.209:41296 --bind-port 47874` | 发包头为 `c594`，payload 32 B；真 eMule 8 s 内无 TCP `0x9A`、无 UDP 应答 | 真 eMule 只在 buddy ID 匹配且已验证 buddy 时转发；随机 buddy ID 的负面观测如实保留 |
+| 受控 buddy reask | 209 `callback-live reask-buddy --listen 0.0.0.0:47870`；210 `reask-client --host 192.168.1.209:47870 --bind-port 47871` | 210 真 UDP `0x94` 到 209；209 按源 IP/port 改写包体并发真 TCP `0x9A` 22 B；210 `CallbackController` 得 `BuddyReaskTcp` 提示，IP/port/file hash 一致 | buddy 是本项目实现；未建立真 eMule buddy 关系 |
+| 受控 direct callback | 209 `callback-live direct-peer --listen 0.0.0.0:47872 --user-hash <fresh>`；210 `direct-client --host 192.168.1.209:47872 --bind-port 47873 --user-hash <fresh> --connect-options 0x01` | 210 真 UDP `0x95`（21 B）；209 按包内 TCP 端口回连并发 `0x01` HELLO；210 收 `0x01`/回 `0x4C`，记录 `crypt_support=true` | UDP-open 对端是本项目实现；未测真 eMule callback 许可策略 |
+
+> 证据：`compat-p0-03-reask-{buddy-209,client-210}-20261204T1216*.json`、
+> `compat-p0-03-direct-{peer-209,client-210}-20261204T1217*.json`、
+> `compat-p0-03-reask-emule-framing-fix-20261204T121609Z.json`，归档
+> `TEST-RUNS-2026-12-04.md`（P0-03-REASK / P0-03-DIRECT / P0-03-FRAMING，INFO）。
+> P0-03 的「真实 server 发 0x35」与「真 eMule buddy」仍未闭合。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -235,7 +256,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 |---|---|---:|---|---|
 | P0-01 | `server_sources.rs` | 9 | 0x19/0x23 请求体与 0x42/0x44 应答解析按 `DownloadQueue.cpp`/`ServerSocket.cpp` pin；确认 0x44 以 `0x80` 判 userhash（注释写 0x08，以代码为准） | CLI 接线 + 真机观测已完成；候选未验证可达、未判 pass |
 | P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 真 eMule 0.60d 与 222 aMule 源字典 ACK+反向检索闭环（§0.1.5）；公网 aMule、路由维护/FIND_VALUE_MORE 仍未闭合 |
-| P0-03 | `callback.rs` | 10 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin | 未接入连接状态机；UDP tail 字段保持 opaque |
+| P0-03 | `callback.rs` | 11 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin；UDP 头 `[0xC5][opcode]`（非 TCP len32），受控 209↔210 走通 `0x94→0x9A` 与 `0x95→0x01/0x4C`（§0.1.10） | 未接入生产连接状态机；真 server 0x35、真 eMule buddy ID 匹配、UDP tail 字段仍保持 opaque |
 | P0-04 | `secure_ident.rs` | 10 | 0x85/0x86/0x87、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定、challenge/badguy 按源码 pin；OS CSPRNG keygen、PKCS#8 `cryptkey.dat`、v2 IP 网络序 | 真 eMule 0x86 本地验签通过（§0.1.9）；eMule 侧 credit 持久化未证明，不判 pass |
 | P0-05 | `obfuscation.rs` | 15 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手、768-bit DH 模幂与 OS CSPRNG、fallback 按源码 pin | CLI 接线 + 真 eMule basic、真 server DH、真 server UDP 混淆三条观测完成（§0.1.8）；强制加密入站场景与多 server 未复测 |
 | P0-06 | `shared_publish.rs` | 11 | 扫描/单 hash 互斥/懒 hashset/known 库/0x15 发布包按源码 pin | CLI 接线 + 真实 server 0x15 与 known.met 往返观测完成；注册正反不一致、known2.64 未落盘、未判 pass |

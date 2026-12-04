@@ -22,7 +22,7 @@ use cr_ed2k::server as srv;
 use cr_ed2k::stack;
 use cr_ed2k::wire as ewire;
 use std::io::Write;
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -499,17 +499,405 @@ fn callback_target(args: &[String]) -> Result<Json, String> {
     ]))
 }
 
+/// 受控 buddy：在真实 UDP 上收 `0x94`，按 eMule `ClientUDPSocket.cpp:212-218`
+/// 把观察到的源 IP/port 写回包体偏移 10..15，再以真实 TCP `0x9A` 回连。
+/// 这是本项目受控实现，不声称真 eMule 已把发送方当作已验证 buddy。
+fn reask_buddy(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--listen")
+        .ok_or("用法: compat callback-live reask-buddy --listen IP:PORT [--timeout-ms N]")?;
+    let listen = parse_endpoint(raw)?;
+    let budget = timeout_ms(args)?;
+    let udp = UdpSocket::bind(listen).map_err(|e| format!("绑定 UDP {listen}: {e}"))?;
+    udp.set_read_timeout(Some(budget))
+        .map_err(|e| format!("设置 UDP 读超时: {e}"))?;
+    let listener = TcpListener::bind(listen).map_err(|e| format!("绑定 TCP {listen}: {e}"))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("设置 TCP 非阻塞: {e}"))?;
+
+    let mut buf = [0u8; 4096];
+    let (n, src) = udp
+        .recv_from(&mut buf)
+        .map_err(|e| format!("收 0x94: {e}"))?;
+    if n < 2 || buf[0] != ewire::PROT_EMULE || buf[1] != cb::OP_REASKCALLBACKUDP {
+        return Err(format!(
+            "期望 UDP [0xC5,0x94]，收到 {} 字节头 {:02x?}",
+            n,
+            &buf[..n.min(4)]
+        ));
+    }
+    let reask = cb::parse_reask_callback_udp(&buf[2..n]).map_err(|e| format!("解析 0x94: {e}"))?;
+    let src_ip = match src.ip() {
+        IpAddr::V4(addr) => addr.octets(),
+        IpAddr::V6(_) => return Err("0x94 来源不是 IPv4".into()),
+    };
+    // 与 eMule 相同：偏移 10..13 写 IP（网络序八字节），14..15 写 port（LE）。
+    let tcp_payload =
+        cb::build_reask_callback_tcp(src_ip, src.port(), &reask.file_hash, &reask.tail);
+    let frame = ewire::frame(ewire::PROT_EDONKEY, cb::OP_REASKCALLBACKTCP, &tcp_payload);
+
+    let mut stream =
+        TcpStream::connect_timeout(&src, budget).map_err(|e| format!("0x9A 回连 {src}: {e}"))?;
+    stream
+        .write_all(&frame)
+        .map_err(|e| format!("发 0x9A: {e}"))?;
+    stream.flush().map_err(|e| format!("flush 0x9A: {e}"))?;
+
+    Ok(module_json(
+        "callback",
+        "P0-03",
+        "reask-buddy",
+        vec![
+            (
+                "source",
+                Json::s("真实 UDP 0x94 + 真实 TCP 0x9A；buddy 为本项目受控实现"),
+            ),
+            ("listen", Json::s(raw)),
+            ("udp_peer", Json::s(&src.to_string())),
+            ("udp_frame_len", Json::n(n as f64)),
+            ("buddy_id", Json::s(&hex(&reask.buddy_id))),
+            ("file_hash", Json::s(&hex(&reask.file_hash))),
+            ("tail_len", Json::n(reask.tail.len() as f64)),
+            (
+                "rewritten_ip",
+                Json::s(&format!(
+                    "{}.{}.{}.{}",
+                    src_ip[0], src_ip[1], src_ip[2], src_ip[3]
+                )),
+            ),
+            ("rewritten_port", Json::n(src.port() as f64)),
+            ("tcp_payload_len", Json::n(tcp_payload.len() as f64)),
+            ("tcp_frame_len", Json::n(frame.len() as f64)),
+            (
+                "tcp_frame_hex_head",
+                Json::s(&hex(&frame[..frame.len().min(24)])),
+            ),
+            (
+                "boundary_note",
+                Json::s("受控 buddy；0x9A 字节按 eMule 转发规则构造，不是真 eMule buddy 证明。"),
+            ),
+        ],
+    ))
+}
+
+/// LowID 客户端：真实 UDP 发 `0x94`，同一端口真实 TCP 收 `0x9A`，用
+/// `CallbackController` 解析连接提示。只记录观测，不判 callback 成功。
+fn reask_client(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--host")
+        .ok_or("用法: compat callback-live reask-client --host IP:PORT --bind-port N --buddy-id 32HEX --file-hash 32HEX [--timeout-ms N]")?;
+    let target = parse_endpoint(raw)?;
+    let bind_port: u16 = opt(args, "--bind-port")
+        .ok_or("--bind-port 缺端口号")?
+        .parse()
+        .map_err(|e| format!("--bind-port 非法: {e}"))?;
+    if bind_port == 0 {
+        return Err("--bind-port 必须非零：eMule 以 UDP 源端口作为 TCP 回连端口".into());
+    }
+    let budget = timeout_ms(args)?;
+    let buddy_id = hash16_arg(args, "--buddy-id", "buddy KadID")?;
+    let file_hash = hash16_arg(args, "--file-hash", "请求文件 hash")?;
+    let bind = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, bind_port);
+    let udp = UdpSocket::bind(bind).map_err(|e| format!("绑定 UDP {bind_port}: {e}"))?;
+    let listener = TcpListener::bind(bind).map_err(|e| format!("绑定 TCP {bind_port}: {e}"))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("设置 TCP 非阻塞: {e}"))?;
+
+    let payload = cb::build_reask_callback_udp(&buddy_id, &file_hash, &[]);
+    let frame = ewire::udp_frame(ewire::PROT_EMULE, cb::OP_REASKCALLBACKUDP, &payload);
+    udp.send_to(&frame, target)
+        .map_err(|e| format!("发 0x94 到 {target}: {e}"))?;
+    let sent_at = Instant::now();
+
+    let mut controller = stack::CallbackController::new(0);
+    let mut tcp_peer = String::new();
+    let mut reask_tcp = Json::Null;
+    let mut hint = Json::Null;
+    let mut stop = String::new();
+    while sent_at.elapsed() < budget && reask_tcp == Json::Null {
+        match listener.accept() {
+            Ok((mut stream, peer)) => {
+                tcp_peer = peer.to_string();
+                stream
+                    .set_read_timeout(Some(budget))
+                    .map_err(|e| format!("设置回连读超时: {e}"))?;
+                let pkt = ewire::read_packet(&mut stream).map_err(|e| format!("读 0x9A: {e}"))?;
+                let event = controller
+                    .observe(&pkt)
+                    .map_err(|e| format!("CallbackController 解析 0x9A: {e}"))?;
+                reask_tcp = Json::obj(vec![
+                    ("opcode", Json::s(&format!("0x{:02x}", pkt.opcode))),
+                    ("payload_len", Json::n(pkt.payload.len() as f64)),
+                    ("event", Json::s(&format!("{event:?}"))),
+                    ("state", Json::s(&format!("{:?}", controller.state()))),
+                ]);
+                hint = match controller.connection_hint() {
+                    Some(h) => Json::obj(vec![
+                        ("kind", Json::s(h.kind)),
+                        (
+                            "ip",
+                            Json::s(
+                                &h.ip
+                                    .map(|ip| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]))
+                                    .unwrap_or_default(),
+                            ),
+                        ),
+                        ("port", Json::n(h.port as f64)),
+                        (
+                            "file_hash",
+                            Json::s(&h.file_hash.map(|v| hex(&v)).unwrap_or_default()),
+                        ),
+                    ]),
+                    None => Json::Null,
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                stop = format!("accept 0x9A: {e}");
+                break;
+            }
+        }
+    }
+
+    Ok(module_json(
+        "callback",
+        "P0-03",
+        "reask-client",
+        vec![
+            (
+                "source",
+                Json::s("真实 UDP 0x94 → 真实 TCP 0x9A → CallbackController 连接提示"),
+            ),
+            ("target", Json::s(raw)),
+            ("bind_port", Json::n(bind_port as f64)),
+            ("buddy_id", Json::s(&hex(&buddy_id))),
+            ("file_hash", Json::s(&hex(&file_hash))),
+            ("sent_frame_len", Json::n(frame.len() as f64)),
+            ("sent_frame_hex", Json::s(&hex(&frame))),
+            ("elapsed_ms", Json::n(sent_at.elapsed().as_millis() as f64)),
+            ("tcp_peer", Json::s(&tcp_peer)),
+            ("reask_tcp", reask_tcp),
+            ("connection_hint", hint),
+            ("read_stopped", Json::s(&stop)),
+            (
+                "boundary_note",
+                Json::s("受控 buddy；不证明真 eMule 已验证 buddy 关系，不判 pass。"),
+            ),
+        ],
+    ))
+}
+
+/// 受控 UDP-open 对端：真实 UDP 收 `0x95`，按请求里的 TCP 端口真实 TCP 回连
+/// 并发 eD2k HELLO；对应 eMule `ClientUDPSocket.cpp:367-398 -> TryToConnect`。
+fn direct_callback_peer(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--listen")
+        .ok_or("用法: compat callback-live direct-peer --listen IP:PORT --user-hash 32HEX [--timeout-ms N]")?;
+    let listen = parse_endpoint(raw)?;
+    let budget = timeout_ms(args)?;
+    let user_hash = hash16_arg(args, "--user-hash", "本对端 userhash")?;
+    let udp = UdpSocket::bind(listen).map_err(|e| format!("绑定 UDP {listen}: {e}"))?;
+    udp.set_read_timeout(Some(budget))
+        .map_err(|e| format!("设置 UDP 读超时: {e}"))?;
+
+    let mut buf = [0u8; 4096];
+    let (n, src) = udp
+        .recv_from(&mut buf)
+        .map_err(|e| format!("收 0x95: {e}"))?;
+    if n < 2 || buf[0] != ewire::PROT_EMULE || buf[1] != cb::OP_DIRECTCALLBACKREQ {
+        return Err(format!(
+            "期望 UDP [0xC5,0x95]，收到 {} 字节头 {:02x?}",
+            n,
+            &buf[..n.min(4)]
+        ));
+    }
+    let req = cb::parse_direct_callback_req(&buf[2..n]).map_err(|e| format!("解析 0x95: {e}"))?;
+    let ip = match src.ip() {
+        IpAddr::V4(addr) => addr,
+        IpAddr::V6(_) => return Err("0x95 来源不是 IPv4".into()),
+    };
+    let dest = SocketAddrV4::new(ip, req.tcp_port);
+    let mut stream = TcpStream::connect_timeout(&std::net::SocketAddr::V4(dest), budget)
+        .map_err(|e| format!("0x95 回连 {dest}: {e}"))?;
+    stream
+        .set_read_timeout(Some(budget))
+        .map_err(|e| format!("设置回连读超时: {e}"))?;
+    let hello = ewire::default_hello(user_hash, listen.port(), 0, 0, "cr-direct-peer");
+    let frame = ewire::hello_frame(&hello);
+    stream
+        .write_all(&frame)
+        .map_err(|e| format!("发 HELLO: {e}"))?;
+    let answer = ewire::read_packet(&mut stream).map_err(|e| format!("读 HELLOANSWER: {e}"))?;
+    let answer_hash = if answer.opcode == ewire::op::HELLOANSWER {
+        ewire::parse_hello(&answer.payload, false)
+            .ok()
+            .map(|h| hex(&h.user_hash))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    Ok(module_json(
+        "callback",
+        "P0-03",
+        "direct-peer",
+        vec![
+            (
+                "source",
+                Json::s("真实 UDP 0x95 → 按包内 TCP 端口真实 TCP 回连 → eD2k HELLO/0x4C"),
+            ),
+            ("listen", Json::s(raw)),
+            ("udp_peer", Json::s(&src.to_string())),
+            ("udp_frame_len", Json::n(n as f64)),
+            ("requested_tcp_port", Json::n(req.tcp_port as f64)),
+            ("requested_userhash", Json::s(&hex(&req.userhash))),
+            (
+                "connect_options",
+                Json::s(&format!("0x{:02x}", req.connect_options)),
+            ),
+            ("crypt_support", Json::b(req.crypt_support())),
+            ("crypt_request", Json::b(req.crypt_request())),
+            ("crypt_require", Json::b(req.crypt_require())),
+            ("direct_udp_callback", Json::b(req.direct_udp_callback())),
+            ("tcp_dest", Json::s(&dest.to_string())),
+            ("hello_frame_len", Json::n(frame.len() as f64)),
+            (
+                "hello_answer_opcode",
+                Json::s(&format!("0x{:02x}", answer.opcode)),
+            ),
+            ("hello_answer_userhash", Json::s(&answer_hash)),
+            (
+                "boundary_note",
+                Json::s("受控 UDP-open 对端；不证明真 eMule 的 callback 许可策略，不判 pass。"),
+            ),
+        ],
+    ))
+}
+
+/// LowID 客户端：真实 UDP 发 `0x95`，同一端口真实 TCP 等回连 HELLO。
+fn direct_client(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--host")
+        .ok_or("用法: compat callback-live direct-client --host IP:PORT --bind-port N --user-hash 32HEX [--connect-options 0xNN] [--timeout-ms N]")?;
+    let target = parse_endpoint(raw)?;
+    let bind_port: u16 = opt(args, "--bind-port")
+        .ok_or("--bind-port 缺端口号")?
+        .parse()
+        .map_err(|e| format!("--bind-port 非法: {e}"))?;
+    if bind_port == 0 {
+        return Err("--bind-port 必须非零：0x95 携带本端 TCP 监听端口".into());
+    }
+    let budget = timeout_ms(args)?;
+    let user_hash = hash16_arg(args, "--user-hash", "本端 userhash")?;
+    let connect_options = match opt(args, "--connect-options") {
+        Some(v) => {
+            let s = v.strip_prefix("0x").unwrap_or(v);
+            u8::from_str_radix(s, 16).map_err(|e| format!("--connect-options 非法: {e}"))?
+        }
+        None => cb::CRYPT_SUPPORT,
+    };
+    let bind = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, bind_port);
+    let udp = UdpSocket::bind(bind).map_err(|e| format!("绑定 UDP {bind_port}: {e}"))?;
+    let listener = TcpListener::bind(bind).map_err(|e| format!("绑定 TCP {bind_port}: {e}"))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("设置 TCP 非阻塞: {e}"))?;
+
+    let payload = cb::build_direct_callback_req(bind_port, &user_hash, connect_options);
+    let frame = ewire::udp_frame(ewire::PROT_EMULE, cb::OP_DIRECTCALLBACKREQ, &payload);
+    udp.send_to(&frame, target)
+        .map_err(|e| format!("发 0x95 到 {target}: {e}"))?;
+    let sent_at = Instant::now();
+
+    let our_hello = ewire::default_hello(user_hash, bind_port, 0, 0, "cr-direct-client");
+    let answer_frame = ewire::hello_answer_frame(&our_hello);
+    let mut tcp_peer = String::new();
+    let mut hello = Json::Null;
+    let mut answer_sent = false;
+    let mut stop = String::new();
+    while sent_at.elapsed() < budget && hello == Json::Null {
+        match listener.accept() {
+            Ok((mut stream, peer)) => {
+                tcp_peer = peer.to_string();
+                stream
+                    .set_read_timeout(Some(budget))
+                    .map_err(|e| format!("设置回连读超时: {e}"))?;
+                let pkt =
+                    ewire::read_packet(&mut stream).map_err(|e| format!("读回连 HELLO: {e}"))?;
+                if pkt.opcode != ewire::op::HELLO {
+                    stop = format!("回连首包不是 0x01，而是 0x{:02x}", pkt.opcode);
+                    break;
+                }
+                let parsed = ewire::parse_hello(&pkt.payload, true)
+                    .map_err(|e| format!("解析回连 HELLO: {e}"))?;
+                hello = Json::obj(vec![
+                    ("opcode", Json::s("0x01")),
+                    ("peer_user_hash", Json::s(&hex(&parsed.user_hash))),
+                    (
+                        "hash_matches_expected",
+                        Json::b(parsed.user_hash == user_hash),
+                    ),
+                    ("peer_tcp_port", Json::n(parsed.tcp_port as f64)),
+                    ("frame_len", Json::n(pkt.payload.len() as f64)),
+                ]);
+                if stream.write_all(&answer_frame).is_ok() {
+                    answer_sent = true;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                stop = format!("accept 回连: {e}");
+                break;
+            }
+        }
+    }
+
+    Ok(module_json(
+        "callback",
+        "P0-03",
+        "direct-client",
+        vec![
+            (
+                "source",
+                Json::s("真实 UDP 0x95 → 对端按包内 TCP 端口回连 → 0x01/0x4C hello"),
+            ),
+            ("target", Json::s(raw)),
+            ("bind_port", Json::n(bind_port as f64)),
+            ("user_hash", Json::s(&hex(&user_hash))),
+            (
+                "connect_options",
+                Json::s(&format!("0x{:02x}", connect_options)),
+            ),
+            ("sent_frame_len", Json::n(frame.len() as f64)),
+            ("sent_frame_hex", Json::s(&hex(&frame))),
+            ("elapsed_ms", Json::n(sent_at.elapsed().as_millis() as f64)),
+            ("tcp_peer", Json::s(&tcp_peer)),
+            ("hello", hello),
+            ("hello_answer_sent", Json::b(answer_sent)),
+            ("read_stopped", Json::s(&stop)),
+            (
+                "boundary_note",
+                Json::s("受控 UDP-open 对端；不证明真 eMule 接受 direct callback，不判 pass。"),
+            ),
+        ],
+    ))
+}
+
 pub fn run_callback_live(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         Some("relay-server") => callback_relay_server(args),
         Some("lowid-client") => callback_lowid_client(args),
         Some("callback-target") => callback_target(args),
+        Some("reask-buddy") => reask_buddy(args),
+        Some("reask-client") => reask_client(args),
+        Some("direct-peer") => direct_callback_peer(args),
+        Some("direct-client") => direct_client(args),
         Some(other) => Err(format!(
-            "未知 callback-live 子命令 {other}；可用: relay-server | lowid-client | callback-target"
+            "未知 callback-live 子命令 {other}；可用: relay-server | lowid-client | callback-target | reask-buddy | reask-client | direct-peer | direct-client"
         )),
-        None => {
-            Err("用法: compat callback-live <relay-server|lowid-client|callback-target> ...".into())
-        }
+        None => Err("用法: compat callback-live <relay-server|lowid-client|callback-target|reask-buddy|reask-client|direct-peer|direct-client> ...".into()),
     }
 }
 
