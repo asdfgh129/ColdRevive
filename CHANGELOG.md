@@ -1,3 +1,26 @@
+## [2.4.216] - 2026-12-04 — P0-04/07/08 运行时推进
+
+> 真 eMule 签名验证、生产上传队列接管、>4 GiB I64 wire/runtime 三条路径都取得真实观测。
+> 全部输出仍为 `evidence_valid_for_pass=false`：不判 pass、不报可达率、不外推公网普遍可用；
+> G4 / R-02 / 六字段门禁与 K-03 / K-08 窗口不变。
+
+- P0-04：`secure_ident.rs` 修正 v2 IP 绑定字节序。eMule 以网络序 uint32 调 `PokeUInt32`，
+  因此 challenge 为 LE，v2 IP 为地址八字节原序（`192.168.1.210` → `c0 a8 01 d2`）。
+  真实 eMule 0.60d 的 `0x85/0x86` 在本地用其公钥验签通过；新增 `--peer-client-id` 用于
+  记录 v2 `CRYPT_CIP_LOCALCLIENT` 所需的 server client ID。OS CSPRNG 384-bit keygen 与
+  Crypto++ PKCS#8 `cryptkey.dat` 导入/导出已接 CLI。eMule 侧 credit 持久化仍未证明。
+- P0-07：`ServeConfig` 新增 `emule_queue`，`serve_with_config` 在 `STARTUPLOADREQ`
+  上真实调用 `EmuleUploadQueue`；CLI 增加 `serve --emule-queue [--seed-uploaders N]`。
+  受控夹具下生产服务真实回 12 B extended `OP_QUEUERANKING (0x60)` rank 1，
+  `compat queue-live serve-probe` 解析成功。早期 harness 在 legacy `0x5C` 下放 12 B
+  仅作 codec 观测，文档已明确区分。
+- P0-08：`compat i64wire transfer-server/transfer-client` 在真实 TCP 上用 5 GiB 稀疏文件
+  完成 `0xA3→0xA2`，请求 `start=4294983680`（4 GiB+4096），落地 4096 B SHA-256 与源端一致。
+  使用合成 16 B file ID；wire/runtime 尚未接入生产下载/上传状态机，非双向真机传输。
+- 文档：PROTO v2.19、DOC-49 v2.0；证据归档 `TEST-RUNS-2026-12-04.md`
+  （P0-04 / P0-07 / P0-08 / REG-216，INFO/PASS）。
+- 验证：全工作区回归 911 passed / 0 failed，`scripts/build_docs.py --check` 通过（77 份 Markdown）。
+
 ## [2.4.215] - 2026-12-04 — P0-05 eD2k 混淆闭环
 
 > 补齐 client↔server 的真实 DH 密钥生成与 UDP server 混淆；三条路径均取得真实观测。

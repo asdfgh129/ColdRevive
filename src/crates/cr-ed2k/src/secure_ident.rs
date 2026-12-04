@@ -57,10 +57,12 @@
 //!
 //! The signed message is built by `CreateSignature` / `VerifyIdent` as:
 //! `peer_public_key_blob || challenge_from/for (4 bytes LE)` plus, for v2 only,
-//! `challenge_ip (4 bytes LE) || byChaIPKind (1 byte)`. Note the asymmetry: the
-//! sender signs the **receiver's** public key and the challenge the **receiver**
-//! generated; the receiver verifies against the sender's public key and its own
-//! stored challenge.
+//! `challenge_ip (4 bytes network order) || byChaIPKind (1 byte)`. eMule's
+//! `PokeUInt32` writes a uint32 little-endian, but eMule stores IPv4 values in
+//! network byte order; the observed wire bytes are therefore the address octets
+//! (`192.168.1.210` -> `c0 a8 01 d2`). Note the asymmetry: the sender signs the
+//! **receiver's** public key and the challenge the **receiver** generated; the
+//! receiver verifies against the sender's public key and its own stored challenge.
 //!
 //! # Challenge and v1 / v2
 //!
@@ -99,14 +101,14 @@
 //!   `crate::sha1::sha1`) so this file also compiles standalone with
 //!   `rustc --edition 2021 --test -D warnings secure_ident.rs`; no dependency,
 //!   no `lib.rs` change. MD5 is not needed by secure identification.
-//! - `generate_keypair(seed)` implements the *mathematics* of Crypto++'s
-//!   `InvertibleRSAFunction::Initialize(rng, 384)` (two 192-bit primes, `e = 17`,
-//!   `d = e^-1 mod phi`, X.509 SPKI DER), but it uses a caller-seeded xorshift PRNG.
-//!   Pure std has no CSPRNG, so **key generation is NOT production-closed**: it must
-//!   not be used to mint a real `cryptkey.dat`. Use `RsaKeyPair::from_components`
-//!   with externally generated cryptographically secure randomness instead.
-//! - No `clients.met` / `cryptkey.dat` persistence, no friend UI callbacks, no
-//!   `AutoSeededRandomPool`, no TCP framing, no packet statistics.
+//! - `generate_keypair(seed)` remains the deterministic self-test helper. The
+//!   production path is `generate_keypair_os_random()`: OS CSPRNG bytes feed the
+//!   same 192-bit prime search (`e = 17`, `d = e^-1 mod phi`), and
+//!   `to_cryptkey_base64()` emits Crypto++-compatible PKCS#1 DER in base64,
+//!   i.e. a real `cryptkey.dat`.
+//! - `from_cryptkey_file()` parses the base64 PKCS#1 private key that eMule
+//!   writes at `ClientCredits.cpp:429-449`; no `clients.met` persistence, friend
+//!   UI callbacks or TCP framing live in this codec module.
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -163,6 +165,14 @@ pub enum SecureIdentError {
     InvalidKeyComponent(&'static str),
     /// Prime search did not terminate within the internal attempt budget.
     KeygenExhausted,
+    /// The operating system CSPRNG could not supply random bytes.
+    RandomSource,
+    /// `cryptkey.dat` could not be read or written.
+    KeyFileIo,
+    /// `cryptkey.dat` was not valid base64.
+    InvalidBase64,
+    /// PKCS#1 private-key DER was malformed.
+    MalformedDer(&'static str),
 }
 
 impl fmt::Display for SecureIdentError {
@@ -289,6 +299,10 @@ pub struct ChallengeContext {
     pub local_ip: u32,
     /// `GetIP()` of the connection.
     pub remote_ip: u32,
+    /// Peer's server client ID when known. eMule's v2 `CRYPT_CIP_LOCALCLIENT`
+    /// binds to the signer's public ID, which can differ from the LAN address
+    /// seen by the verifier (same-NAT peers). Zero means "unknown".
+    pub peer_client_id: u32,
 }
 
 impl ChallengeContext {
@@ -327,6 +341,25 @@ impl ChallengeContext {
                 }
             }
             ChaIpKind::NoneClient => Ok(0),
+        }
+    }
+
+    /// IPs that may have been signed for a received v2 signature.
+    ///
+    /// eMule's `VerifyIdent` uses one value (`dwForIP` or the local public IP).
+    /// For `CRYPT_CIP_LOCALCLIENT` a same-NAT peer signs its server client ID,
+    /// which the verifier may only know out of band; try both known identifiers
+    /// but never more than these two.
+    pub fn expected_ip_candidates(&self, kind: ChaIpKind, for_ip: u32) -> Vec<u32> {
+        match kind {
+            ChaIpKind::LocalClient => {
+                let mut out = vec![for_ip];
+                if self.peer_client_id != 0 && self.peer_client_id != for_ip {
+                    out.push(self.peer_client_id);
+                }
+                out
+            }
+            _ => vec![self.expected_ip(kind, for_ip).unwrap_or(0)],
         }
     }
 }
@@ -711,6 +744,9 @@ fn der_tlv(tag: u8, value: &[u8]) -> Vec<u8> {
 
 fn der_integer(value: &BigInt) -> Vec<u8> {
     let mut bytes = value.to_be_bytes();
+    if bytes.is_empty() {
+        bytes.push(0);
+    }
     if bytes[0] & 0x80 != 0 {
         bytes.insert(0, 0);
     }
@@ -937,18 +973,145 @@ fn emsa_pkcs1_v15_sha1(message: &[u8], k: usize) -> Result<Vec<u8>> {
     Ok(em)
 }
 
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_encode_with_breaks(raw: &[u8]) -> String {
+    let mut out = String::new();
+    let mut col = 0usize;
+    let mut i = 0usize;
+    while i < raw.len() {
+        let a = raw[i];
+        let b = raw.get(i + 1).copied().unwrap_or(0);
+        let c = raw.get(i + 2).copied().unwrap_or(0);
+        let n = ((a as u32) << 16) | ((b as u32) << 8) | c as u32;
+        out.push(B64[((n >> 18) & 63) as usize] as char);
+        out.push(B64[((n >> 12) & 63) as usize] as char);
+        out.push(if i + 1 < raw.len() { B64[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if i + 2 < raw.len() { B64[(n & 63) as usize] as char } else { '=' });
+        col += 4;
+        if col == 76 && i + 3 < raw.len() {
+            out.push('\n');
+            col = 0;
+        }
+        i += 3;
+    }
+    out.push('\n');
+    out
+}
+
+fn base64_decode(text: &[u8]) -> Result<Vec<u8>> {
+    fn value(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            b'=' => Some(64),
+            _ => None,
+        }
+    }
+    let mut quad = Vec::new();
+    let mut out = Vec::new();
+    for &b in text {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        let v = value(b).ok_or(SecureIdentError::InvalidBase64)?;
+        quad.push(v);
+        if quad.len() == 4 {
+            if quad[0] >= 64 || quad[1] >= 64 {
+                return Err(SecureIdentError::InvalidBase64);
+            }
+            let n = ((quad[0] as u32) << 18)
+                | ((quad[1] as u32) << 12)
+                | ((quad[2].min(63) as u32) << 6)
+                | quad[3].min(63) as u32;
+            out.push((n >> 16) as u8);
+            if quad[2] < 64 {
+                out.push((n >> 8) as u8);
+            }
+            if quad[3] < 64 {
+                out.push(n as u8);
+            }
+            quad.clear();
+        }
+    }
+    if !quad.is_empty() {
+        return Err(SecureIdentError::InvalidBase64);
+    }
+    Ok(out)
+}
+
+struct DerCursor<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> DerCursor<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    fn at_end(&self) -> bool {
+        self.pos >= self.data.len()
+    }
+
+    fn take_tlv(&mut self, expected: u8) -> Result<&'a [u8]> {
+        if self.pos + 2 > self.data.len() || self.data[self.pos] != expected {
+            return Err(SecureIdentError::MalformedDer("unexpected DER tag"));
+        }
+        let first = self.data[self.pos + 1];
+        let (len, header) = if first & 0x80 == 0 {
+            (first as usize, 2usize)
+        } else {
+            let n = (first & 0x7f) as usize;
+            if n == 0 || n > 4 || self.pos + 2 + n > self.data.len() {
+                return Err(SecureIdentError::MalformedDer("invalid DER length"));
+            }
+            let mut len = 0usize;
+            for &b in &self.data[self.pos + 2..self.pos + 2 + n] {
+                len = (len << 8) | b as usize;
+            }
+            (len, 2 + n)
+        };
+        let start = self.pos + header;
+        let end = start.checked_add(len).ok_or(SecureIdentError::MalformedDer("DER length overflow"))?;
+        if end > self.data.len() {
+            return Err(SecureIdentError::MalformedDer("DER value past end"));
+        }
+        self.pos = end;
+        Ok(&self.data[start..end])
+    }
+
+    fn take_sequence(&mut self) -> Result<&'a [u8]> {
+        self.take_tlv(0x30)
+    }
+
+    fn take_integer(&mut self) -> Result<BigInt> {
+        let bytes = self.take_tlv(0x02)?;
+        if bytes.is_empty() {
+            return Err(SecureIdentError::MalformedDer("empty DER integer"));
+        }
+        Ok(BigInt::from_be_bytes(bytes))
+    }
+}
+
 /// RSA keypair. `public_key_der` is exactly the blob sent in `OP_PUBLICKEY`.
 #[derive(Clone, Debug)]
 pub struct RsaKeyPair {
     modulus: BigInt,
     public_exponent: BigInt,
     private_exponent: BigInt,
+    prime1: Option<BigInt>,
+    prime2: Option<BigInt>,
     public_key_der: Vec<u8>,
 }
 
 impl RsaKeyPair {
     /// Build a keypair from externally generated components (the production
-    /// equivalent of loading Crypto++'s base64 `cryptkey.dat`).
+    /// equivalent of loading Crypto++'s base64 `cryptkey.dat`). CRT primes are
+    /// optional because public-component-only test vectors do not carry them.
     pub fn from_components(modulus: &[u8], public_exponent: u64, private_exponent: &[u8]) -> Result<Self> {
         let n = BigInt::from_be_bytes(modulus);
         let d = BigInt::from_be_bytes(private_exponent);
@@ -967,8 +1130,29 @@ impl RsaKeyPair {
             modulus: n,
             public_exponent: e,
             private_exponent: d,
+            prime1: None,
+            prime2: None,
             public_key_der,
         })
+    }
+
+    /// Build a full keypair from all PKCS#1 private-key components.
+    pub fn from_private_components(
+        modulus: &[u8],
+        public_exponent: u64,
+        private_exponent: &[u8],
+        prime1: &[u8],
+        prime2: &[u8],
+    ) -> Result<Self> {
+        let mut key = Self::from_components(modulus, public_exponent, private_exponent)?;
+        let p = BigInt::from_be_bytes(prime1);
+        let q = BigInt::from_be_bytes(prime2);
+        if p.is_zero() || q.is_zero() || p == q || p.mul(&q) != key.modulus {
+            return Err(SecureIdentError::InvalidKeyComponent("CRT primes do not match modulus"));
+        }
+        key.prime1 = Some(p);
+        key.prime2 = Some(q);
+        Ok(key)
     }
 
     /// The Crypto++ `CryptoMaterial::Save` blob carried by `OP_PUBLICKEY`.
@@ -998,6 +1182,99 @@ impl RsaKeyPair {
         }
         Ok(m.mod_pow(&self.private_exponent, &self.modulus)
             .to_be_bytes_padded(k))
+    }
+
+    /// Crypto++ `InvertibleRSAFunction::DEREncode` / eMule `cryptkey.dat`:
+    /// PKCS#1 `RSAPrivateKey` DER, base64-encoded with 76-column line breaks.
+    pub fn to_cryptkey_base64(&self) -> Result<String> {
+        let (p, q) = match (&self.prime1, &self.prime2) {
+            (Some(p), Some(q)) => (p, q),
+            _ => return Err(SecureIdentError::InvalidKeyComponent("CRT primes unavailable")),
+        };
+        let p1 = p.sub(&BigInt::one());
+        let q1 = q.sub(&BigInt::one());
+        let d_p = self.private_exponent.div_rem(&p1).1;
+        let d_q = self.private_exponent.div_rem(&q1).1;
+        let q_inv = big_mod_inverse(q, p)
+            .ok_or(SecureIdentError::InvalidKeyComponent("q not invertible mod p"))?;
+        let mut body = Vec::new();
+        body.extend_from_slice(&der_integer(&BigInt::zero()));
+        body.extend_from_slice(&der_integer(&self.modulus));
+        body.extend_from_slice(&der_integer(&self.public_exponent));
+        body.extend_from_slice(&der_integer(&self.private_exponent));
+        body.extend_from_slice(&der_integer(p));
+        body.extend_from_slice(&der_integer(q));
+        body.extend_from_slice(&der_integer(&d_p));
+        body.extend_from_slice(&der_integer(&d_q));
+        body.extend_from_slice(&der_integer(&q_inv));
+        // Crypto++ `InvertibleRSAFunction::DEREncode` writes PKCS#8
+        // PrivateKeyInfo, not a bare PKCS#1 RSAPrivateKey. eMule's
+        // `RSASSA_PKCS1v15_SHA_Signer(filesource)` expects this exact shape.
+        let pkcs1 = der_tlv(0x30, &body);
+        let algorithm = der_tlv(
+            0x30,
+            &[
+                0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+            ],
+        );
+        let mut pkcs8 = Vec::new();
+        pkcs8.extend_from_slice(&der_integer(&BigInt::zero()));
+        pkcs8.extend_from_slice(&algorithm);
+        pkcs8.extend_from_slice(&der_tlv(0x04, &pkcs1));
+        let der = der_tlv(0x30, &pkcs8);
+        Ok(base64_encode_with_breaks(&der))
+    }
+
+    /// Parse the base64 PKCS#1 `cryptkey.dat` written by eMule 0.60d.
+    pub fn from_cryptkey_file(text: &[u8]) -> Result<Self> {
+        let der = base64_decode(text)?;
+        let mut cur = DerCursor::new(&der);
+        let outer = cur.take_sequence()?;
+        if !cur.at_end() {
+            return Err(SecureIdentError::MalformedDer("trailing cryptkey bytes"));
+        }
+        let mut top = DerCursor::new(outer);
+        let version = top.take_integer()?;
+        if version != BigInt::zero() {
+            return Err(SecureIdentError::MalformedDer("unsupported private-key version"));
+        }
+        // eMule/Crypto++ writes PKCS#8 PrivateKeyInfo; accept a bare PKCS#1
+        // key as well for externally generated test vectors.
+        let private_der: Vec<u8> = if top.data.get(top.pos) == Some(&0x30) {
+            let _algorithm = top.take_sequence()?;
+            top.take_tlv(0x04)?.to_vec()
+        } else {
+            outer.to_vec()
+        };
+        let mut pkcs1 = DerCursor::new(&private_der);
+        let private_fields = pkcs1.take_sequence()?;
+        let mut fields = DerCursor::new(private_fields);
+        let _pkcs1_version = fields.take_integer()?;
+        let n = fields.take_integer()?;
+        let e = fields.take_integer()?;
+        let d = fields.take_integer()?;
+        let p = fields.take_integer()?;
+        let q = fields.take_integer()?;
+        let _dp = fields.take_integer()?;
+        let _dq = fields.take_integer()?;
+        let _qinv = fields.take_integer()?;
+        if !fields.at_end() {
+            return Err(SecureIdentError::MalformedDer("extra private-key fields"));
+        }
+        let e_u64 = {
+            let bytes = e.to_be_bytes();
+            if bytes.len() > 8 {
+                return Err(SecureIdentError::MalformedDer("public exponent too large"));
+            }
+            bytes.iter().fold(0u64, |acc, &b| (acc << 8) | b as u64)
+        };
+        Self::from_private_components(
+            &n.to_be_bytes_padded(RSA_MODULUS_BYTES),
+            e_u64,
+            &d.to_be_bytes(),
+            &p.to_be_bytes(),
+            &q.to_be_bytes(),
+        )
     }
 }
 
@@ -1030,6 +1307,10 @@ struct XorShift {
     state: u64,
 }
 
+trait RandomBits {
+    fn random_big(&mut self, bits: usize) -> Result<BigInt>;
+}
+
 impl XorShift {
     fn new(seed: u64) -> Self {
         Self {
@@ -1046,25 +1327,63 @@ impl XorShift {
         x.wrapping_mul(0x2545_f491_4f6c_dd1d)
     }
 
-    fn random_big(&mut self, bits: usize) -> BigInt {
+}
+
+impl RandomBits for XorShift {
+    fn random_big(&mut self, bits: usize) -> Result<BigInt> {
         let mut n = BigInt::zero();
         for i in 0..bits {
             if self.next_u64() & 1 != 0 {
                 n.set_bit(i);
             }
         }
-        n
+        Ok(n)
     }
 }
 
-fn is_probable_prime(n: &BigInt, rng: &mut XorShift) -> bool {
+#[cfg(windows)]
+fn os_random_bytes(out: &mut [u8]) -> Result<()> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
+    }
+    if out.is_empty() {
+        return Ok(());
+    }
+    let ok = unsafe { SystemFunction036(out.as_mut_ptr(), out.len() as u32) };
+    if ok == 0 { Err(SecureIdentError::RandomSource) } else { Ok(()) }
+}
+
+#[cfg(not(windows))]
+fn os_random_bytes(out: &mut [u8]) -> Result<()> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open("/dev/urandom").map_err(|_| SecureIdentError::RandomSource)?;
+    file.read_exact(out).map_err(|_| SecureIdentError::RandomSource)
+}
+
+struct OsRng;
+
+impl RandomBits for OsRng {
+    fn random_big(&mut self, bits: usize) -> Result<BigInt> {
+        let len = (bits + 7) / 8;
+        let mut bytes = vec![0u8; len];
+        os_random_bytes(&mut bytes)?;
+        let extra = len * 8 - bits;
+        if extra > 0 {
+            bytes[0] &= 0xffu8 >> extra;
+        }
+        Ok(BigInt::from_be_bytes(&bytes))
+    }
+}
+
+fn is_probable_prime<R: RandomBits>(n: &BigInt, rng: &mut R) -> Result<bool> {
     if n.bit_len() < 2 {
-        return false;
+        return Ok(false);
     }
     for small in [2u64, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
         let s = BigInt::from_u64(small);
         if n.div_rem(&s).1.is_zero() {
-            return n == &s;
+            return Ok(n == &s);
         }
     }
     let n_minus_one = n.sub(&BigInt::one());
@@ -1089,7 +1408,7 @@ fn is_probable_prime(n: &BigInt, rng: &mut XorShift) -> bool {
         BigInt::from_u64(37),
     ];
     for _ in 0..16 {
-        let mut witness = rng.random_big(n.bit_len()).div_rem(&n_minus_one).1;
+        let mut witness = rng.random_big(n.bit_len())?.div_rem(&n_minus_one).1;
         witness = witness.add(&BigInt::from_u64(2));
         bases.push(witness);
     }
@@ -1110,41 +1429,32 @@ fn is_probable_prime(n: &BigInt, rng: &mut XorShift) -> bool {
             }
         }
         if !passed {
-            return false;
+            return Ok(false);
         }
     }
-    true
+    Ok(true)
 }
 
-fn generate_prime(bits: usize, rng: &mut XorShift) -> BigInt {
+fn generate_prime<R: RandomBits>(bits: usize, rng: &mut R) -> Result<BigInt> {
     loop {
-        let mut candidate = rng.random_big(bits);
+        let mut candidate = rng.random_big(bits)?;
         candidate.set_bit(bits - 1);
         candidate.set_bit(0);
-        if is_probable_prime(&candidate, rng) {
-            return candidate;
+        if is_probable_prime(&candidate, rng)? {
+            return Ok(candidate);
         }
     }
 }
 
-/// Mathematical equivalent of `CClientCreditsList::CreateKeyPair()` with a
-/// caller-supplied seed: two 192-bit primes, `e = 17` (Crypto++ default),
-/// `d = e^-1 mod phi`, 384-bit modulus, X.509 SPKI DER public blob.
-///
-/// **NOT production-closed:** the seed-driven xorshift PRNG is not
-/// cryptographically secure (pure std has no `AutoSeededRandomPool` equivalent).
-/// Do not use this to mint a real `cryptkey.dat`; use `from_components` with
-/// externally generated randomness.
-pub fn generate_keypair(seed: u64) -> Result<RsaKeyPair> {
-    let mut rng = XorShift::new(seed);
+fn generate_keypair_with<R: RandomBits>(mut rng: R) -> Result<RsaKeyPair> {
     let e = BigInt::from_u64(17);
     for _ in 0..20_000 {
-        let p = generate_prime(RSAKEYSIZE / 2, &mut rng);
+        let p = generate_prime(RSAKEYSIZE / 2, &mut rng)?;
         let p_minus_one = p.sub(&BigInt::one());
         if big_gcd(e.clone(), p_minus_one.clone()) != BigInt::one() {
             continue;
         }
-        let q = generate_prime(RSAKEYSIZE / 2, &mut rng);
+        let q = generate_prime(RSAKEYSIZE / 2, &mut rng)?;
         if p == q {
             continue;
         }
@@ -1163,11 +1473,25 @@ pub fn generate_keypair(seed: u64) -> Result<RsaKeyPair> {
                 modulus: n,
                 public_exponent: e,
                 private_exponent: d,
+                prime1: Some(p),
+                prime2: Some(q),
                 public_key_der,
             });
         }
     }
     Err(SecureIdentError::KeygenExhausted)
+}
+
+/// Deterministic self-test helper; the xorshift stream is **not** a CSPRNG.
+pub fn generate_keypair(seed: u64) -> Result<RsaKeyPair> {
+    generate_keypair_with(XorShift::new(seed))
+}
+
+/// Production equivalent of `CClientCreditsList::CreateKeyPair()`: OS CSPRNG
+/// primes, Crypto++ default `e = 17`, and a keypair that can be serialized to
+/// a real eMule `cryptkey.dat` via [`RsaKeyPair::to_cryptkey_base64`].
+pub fn generate_keypair_os_random() -> Result<RsaKeyPair> {
+    generate_keypair_with(OsRng)
 }
 
 // ---------------------------------------------------------------------------
@@ -1497,7 +1821,9 @@ impl SecureIdentSession {
         let mut message = credits.secure_ident().to_vec();
         message.extend_from_slice(&credits.challenge_from().to_le_bytes());
         if kind != ChaIpKind::None {
-            message.extend_from_slice(&ip.to_le_bytes());
+            // eMule keeps IPv4 IDs in network byte order; PokeUInt32 then emits
+            // those bytes verbatim. A host-order Rust u32 must be serialized BE.
+            message.extend_from_slice(&ip.to_be_bytes());
             message.push(kind.as_u8());
         }
         let signature = local_key.sign(&message)?;
@@ -1571,12 +1897,20 @@ impl SecureIdentSession {
         }
         let mut message = local_key.public_key_der().to_vec();
         message.extend_from_slice(&credits.challenge_for().to_le_bytes());
-        let expected_ip = ctx.expected_ip(packet.kind, for_ip)?;
-        if packet.kind != ChaIpKind::None {
-            message.extend_from_slice(&expected_ip.to_le_bytes());
-            message.push(packet.kind.as_u8());
+        let base = message;
+        let mut ok = false;
+        for expected_ip in ctx.expected_ip_candidates(packet.kind, for_ip) {
+            let mut candidate = base.clone();
+            if packet.kind != ChaIpKind::None {
+                // See `make_signature_packet`: IP octets are network order.
+                candidate.extend_from_slice(&expected_ip.to_be_bytes());
+                candidate.push(packet.kind.as_u8());
+            }
+            if verify_signature(credits.secure_ident(), &candidate, packet.signature)? {
+                ok = true;
+                break;
+            }
         }
-        let ok = verify_signature(credits.secure_ident(), &message, packet.signature)?;
         credits.record_verification(ok, for_ip);
         self.last_signature_ip = for_ip;
         Ok(ok)
@@ -1590,6 +1924,18 @@ impl SecureIdentSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cryptkey_roundtrip_is_pkcs8() {
+        let key = generate_keypair(0x5eed_1234_5678_9abc).unwrap();
+        let text = key.to_cryptkey_base64().unwrap();
+        let der = base64_decode(text.as_bytes()).unwrap();
+        assert_eq!(&der[..2], &[0x30, 0x82], "cryptkey.dat must be PKCS#8 DER");
+        let loaded = RsaKeyPair::from_cryptkey_file(text.as_bytes()).unwrap();
+        assert_eq!(loaded.modulus_bytes(), key.modulus_bytes());
+        assert_eq!(loaded.public_key_der(), key.public_key_der());
+        assert_eq!(loaded.public_exponent(), 17);
+    }
 
     // Deterministic 384-bit keys generated independently with Python (Miller-
     // Rabin prime search, pow(e,-1,phi), hashlib.sha1). Rust code below never
@@ -1608,8 +1954,8 @@ mod tests {
     const REMOTE_IP: u32 = 0x0a0b_0c0d;
 
     const SIG_V1: &str = "1d628df82e3ae327f061f904bc0e01012da5f59311a8fe0df5e36adcbef0b20664421cd72ced1519004f4981643392b1";
-    const SIG_V2_LOCAL: &str = "a46f0dc85261a17070fa36747f37092f0aeacdbf6b1f3faea1a8b1e4069f3e763cc598a19f22608215ecc0b3b50b1007";
-    const SIG_V2_REMOTE: &str = "35bfcd55c825ada237933a4ae9fb074f15d75d309c093f99be730986f3b9c3045bb8eb29f7b8887e4763ff767b5053c8";
+    const SIG_V2_LOCAL: &str = "58906146940ac3031562856c0ebc95b18d393a511f17b4cbec8ece3a9c24ffb242ac38ede0364827c35a6fc9f7c9751a";
+    const SIG_V2_REMOTE: &str = "37fa5e2b7e7a5793369ad9eff406a944cd74aed2d0d9363bfd691590e0def1a8f5c52eaac638388155f3a0625d520f6f";
     const SIG_V2_NONE: &str = "2419b978643a4daa1dca7b153d542d0c3fa69a27a16a723c1754902dcaccf266848fe7d7e149d2a40f59216de73a63fe";
     const SIG_LOCAL_SIGNS_PEER: &str = "24a29c1644b7e0821a8a6e192516649558f8a64af957655853605734af76974a42f8005f9ad3c60984ad7f6b84e93d51";
 
@@ -1636,7 +1982,7 @@ mod tests {
 
     fn v2_message(peer_key: &[u8], challenge: u32, ip: u32, kind: ChaIpKind) -> Vec<u8> {
         let mut message = v1_message(peer_key, challenge);
-        message.extend_from_slice(&ip.to_le_bytes());
+        message.extend_from_slice(&ip.to_be_bytes());
         message.push(kind.as_u8());
         message
     }
@@ -1648,6 +1994,7 @@ mod tests {
             local_is_low_id: true,
             local_ip: 0x0102_0304,
             remote_ip: REMOTE_IP,
+            peer_client_id: 0,
         }
     }
 
@@ -1708,6 +2055,7 @@ mod tests {
             local_is_low_id: false,
             local_ip: 0x0102_0304,
             remote_ip: REMOTE_IP,
+            peer_client_id: 0,
         };
 
         assert_eq!(local.outgoing_ip(), (ChaIpKind::RemoteClient, REMOTE_IP));

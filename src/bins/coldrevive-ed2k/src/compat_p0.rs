@@ -20,7 +20,7 @@ use cr_ed2k::stack as stack;
 use cr_ed2k::wire as ewire;
 use crate::compat::{has, module_json, opt};
 use std::fmt;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::fs;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::thread;
@@ -1336,6 +1336,7 @@ fn secure_ident_check(seed: u64) -> Result<Json, String> {
         local_is_low_id: true,
         local_ip: 0x0102_0304,
         remote_ip: 0x0a0b_0c0d,
+        peer_client_id: 0,
     };
     let (kind, bound_ip) = ctx.outgoing_ip();
     if kind != si::ChaIpKind::RemoteClient || bound_ip != ctx.remote_ip {
@@ -1422,7 +1423,7 @@ fn secure_ident_check(seed: u64) -> Result<Json, String> {
     let decoded_out = checked("解码会话 0x86", si::decode_signature_packet(&sig_out, true))?;
     let mut expected = der.to_vec();
     expected.extend_from_slice(&challenge.to_le_bytes());
-    expected.extend_from_slice(&bound_ip.to_le_bytes());
+    expected.extend_from_slice(&bound_ip.to_be_bytes());
     expected.push(kind.as_u8());
     if !checked(
         "验证会话签名",
@@ -1512,12 +1513,60 @@ fn secure_ident_inspect_key(args: &[String]) -> Result<Json, String> {
     ))
 }
 
+fn secure_ident_generate_cryptkey(args: &[String]) -> Result<Json, String> {
+    let path = opt(args, "--out").ok_or("用法: secure-ident generate-cryptkey --out <path>")?;
+    let key = checked("OS CSPRNG 384-bit RSA keygen", si::generate_keypair_os_random())?;
+    let text = checked("编码 eMule cryptkey.dat", key.to_cryptkey_base64())?;
+    std::fs::write(&path, text.as_bytes())
+        .map_err(|e| format!("写 cryptkey.dat 失败: {e}"))?;
+    let der = key.public_key_der();
+    Ok(module_json(
+        "secure-ident",
+        "P0-04",
+        "generate-cryptkey",
+        vec![
+            ("out", Json::s(path)),
+            ("source", Json::s("OS CSPRNG (RtlGenRandom / dev/urandom)")),
+            ("der_len", Json::n(der.len() as f64)),
+            ("der_prefix", Json::s(hex(&der[..der.len().min(8)]))),
+            ("fnv1a64_fingerprint", Json::s(format!("{:016x}", fnv1a64(der)))),
+            ("public_exponent", Json::n(key.public_exponent() as f64)),
+            ("modulus_len", Json::n(key.modulus_bytes().len() as f64)),
+            ("note", Json::s("输出为 Crypto++ PKCS#1 DER 的 base64，可被 eMule 作为 cryptkey.dat 读取；私钥不外显。")),
+        ],
+    ))
+}
+
+fn secure_ident_inspect_cryptkey(args: &[String]) -> Result<Json, String> {
+    let path = opt(args, "--path").ok_or("用法: secure-ident inspect-cryptkey --path <cryptkey.dat>")?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("读 cryptkey.dat 失败: {e}"))?;
+    let key = checked("解析 eMule cryptkey.dat", si::RsaKeyPair::from_cryptkey_file(&bytes))?;
+    let der = key.public_key_der();
+    Ok(module_json(
+        "secure-ident",
+        "P0-04",
+        "inspect-cryptkey",
+        vec![
+            ("path", Json::s(path)),
+            ("source", Json::s("真实 base64 PKCS#1 私钥文件")),
+            ("der_len", Json::n(der.len() as f64)),
+            ("der_prefix", Json::s(hex(&der[..der.len().min(8)]))),
+            ("fnv1a64_fingerprint", Json::s(format!("{:016x}", fnv1a64(der)))),
+            ("public_exponent", Json::n(key.public_exponent() as f64)),
+            ("modulus_len", Json::n(key.modulus_bytes().len() as f64)),
+            ("note", Json::s("只输出公钥属性；私钥组件不打印。")),
+        ],
+    ))
+}
+
 pub fn run_secure_ident(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         None | Some("check") => secure_ident_check(seed_arg(args)?),
         Some("inspect-key") => secure_ident_inspect_key(args),
+        Some("generate-cryptkey") => secure_ident_generate_cryptkey(args),
+        Some("inspect-cryptkey") => secure_ident_inspect_cryptkey(args),
         Some(other) => Err(format!(
-            "未知 secure-ident 子命令 {other}；可用: check [--seed N] | inspect-key --seed N"
+            "未知 secure-ident 子命令 {other}；可用: check [--seed N] | inspect-key --seed N | generate-cryptkey --out <path> | inspect-cryptkey --path <path>"
         )),
     }
 }
@@ -1930,6 +1979,138 @@ fn i64_check(size: u64) -> Result<Json, String> {
     ))
 }
 
+/// 真实 TCP 上的 >4 GiB I64 上传端：收 0xA3，按 u64 偏移读稀疏文件并发 0xA2。
+/// 这是 P0-08 的 wire/runtime 证据，不接入生产下载状态机，不判 pass。
+fn i64_transfer_server(args: &[String]) -> Result<Json, String> {
+    let listen = opt(args, "--listen")
+        .ok_or("用法: compat i64wire transfer-server --listen IP:PORT --file PATH --file-hash 32HEX")?;
+    let endpoint = parse_endpoint(&listen, "--listen")?;
+    let path = opt(args, "--file").ok_or("transfer-server 缺 --file PATH")?;
+    let expected_hash = parse_id32(
+        &opt(args, "--file-hash").ok_or("transfer-server 缺 --file-hash 32HEX")?,
+    )?;
+    let budget: Duration = Duration::from_millis(
+        opt(args, "--timeout-ms")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(DEFAULT_TIMEOUT_MS),
+    );
+    let mut file = fs::File::open(&path).map_err(|e| format!("打开 {path}: {e}"))?;
+    let listener = TcpListener::bind(endpoint).map_err(|e| format!("绑定 {endpoint}: {e}"))?;
+    let (mut stream, peer) = listener.accept().map_err(|e| format!("accept: {e}"))?;
+    stream.set_read_timeout(Some(budget)).map_err(|e| format!("读超时: {e}"))?;
+    stream.set_write_timeout(Some(budget)).map_err(|e| format!("写超时: {e}"))?;
+
+    let request = ewire::read_packet(&mut stream).map_err(|e| format!("读 0xA3: {e}"))?;
+    if request.opcode != iw::OP_REQUESTPARTS_I64 {
+        return Err(format!("期望 0xA3，收到 0x{:02x}", request.opcode));
+    }
+    let parsed = iw::parse_request_parts_i64(&request.payload)
+        .map_err(|e| format!("解析 0xA3: {e}"))?;
+    if parsed.file_hash != expected_hash {
+        return Err("请求 file_hash 与 --file-hash 不符".into());
+    }
+
+    let mut sent = Vec::new();
+    for range in parsed.ranges.iter().filter(|r| r.end > r.start) {
+        let len = (range.end - range.start) as usize;
+        let mut data = vec![0u8; len];
+        file.seek(SeekFrom::Start(range.start)).map_err(|e| format!("seek {}: {e}", range.start))?;
+        file.read_exact(&mut data).map_err(|e| format!("read {}B @ {}: {e}", len, range.start))?;
+        let sha = cr_hash::sha256_hex(&data);
+        let payload = iw::build_sending_part_i64(&parsed.file_hash, range.start, range.end, &data)
+            .map_err(|e| format!("构造 0xA2: {e}"))?;
+        ewire::send_packet(&mut stream, ewire::PROT_EMULE, iw::OP_SENDINGPART_I64, &payload)
+            .map_err(|e| format!("发 0xA2: {e}"))?;
+        sent.push(Json::obj(vec![
+            ("start", Json::n(range.start as f64)),
+            ("end", Json::n(range.end as f64)),
+            ("bytes", Json::n(len as f64)),
+            ("sha256", Json::s(&sha)),
+        ]));
+    }
+
+    Ok(module_json("i64wire", "P0-08", "transfer-server", vec![
+        ("peer", Json::s(&peer.to_string())),
+        ("file", Json::s(path)),
+        ("file_hash", Json::s(&hex(&expected_hash))),
+        ("request_opcode", Json::s("0xa3")),
+        ("response_opcode", Json::s("0xa2")),
+        ("protocol", Json::s("0xc5")),
+        ("parts_sent", Json::arr(sent)),
+        ("boundary_note", Json::s("真实 TCP + 稀疏文件 u64 偏移；未接入生产下载/上传状态机，不判 pass")),
+    ]))
+}
+
+/// 真实 TCP 上的 >4 GiB I64 下载端：发 0xA3，收 0xA2 并写入稀疏输出的指定偏移。
+fn i64_transfer_client(args: &[String]) -> Result<Json, String> {
+    let host = opt(args, "--host").ok_or("用法: compat i64wire transfer-client --host IP:PORT --file-hash 32HEX --offset N --chunk N --out PATH")?;
+    let endpoint = parse_endpoint(&host, "--host")?;
+    let file_hash = parse_id32(
+        &opt(args, "--file-hash").ok_or("transfer-client 缺 --file-hash 32HEX")?,
+    )?;
+    let offset = parse_u64(&opt(args, "--offset").ok_or("缺 --offset")?)?;
+    let chunk = parse_u64(&opt(args, "--chunk").ok_or("缺 --chunk")?)?;
+    let out_path = opt(args, "--out").ok_or("缺 --out PATH")?;
+    if offset <= u32::MAX as u64 {
+        return Err("--offset 必须 > 0xffffffff 才是 I64 路径".into());
+    }
+    let budget: Duration = Duration::from_millis(
+        opt(args, "--timeout-ms")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(DEFAULT_TIMEOUT_MS),
+    );
+
+    let zero = iw::PartRange { start: 0, end: 0 };
+    let ranges = [iw::PartRange { start: offset, end: offset + chunk }, zero, zero];
+    let request = iw::build_request_parts_i64(&file_hash, &ranges)
+        .map_err(|e| format!("构造 0xA3: {e}"))?;
+    let mut stream = TcpStream::connect(endpoint).map_err(|e| format!("连接 {endpoint}: {e}"))?;
+    stream.set_read_timeout(Some(budget)).map_err(|e| format!("读超时: {e}"))?;
+    stream.set_write_timeout(Some(budget)).map_err(|e| format!("写超时: {e}"))?;
+    ewire::send_packet(&mut stream, ewire::PROT_EMULE, iw::OP_REQUESTPARTS_I64, &request)
+        .map_err(|e| format!("发 0xA3: {e}"))?;
+
+    let deadline = Instant::now() + budget;
+    let mut received = None;
+    while Instant::now() < deadline {
+        let pkt = ewire::read_packet(&mut stream).map_err(|e| format!("读 0xA2: {e}"))?;
+        if pkt.opcode == iw::OP_SENDINGPART_I64 {
+            received = Some(iw::parse_sending_part_i64(&pkt.payload)
+                .map_err(|e| format!("解析 0xA2: {e}"))?);
+            break;
+        }
+    }
+    let part = received.ok_or("未收到 0xA2")?;
+    if part.file_hash != file_hash || part.start != offset || part.end != offset + chunk {
+        return Err("0xA2 file_hash / offset / end 与请求不符".into());
+    }
+    let mut out = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&out_path)
+        .map_err(|e| format!("创建 {out_path}: {e}"))?;
+    out.set_len(part.end).map_err(|e| format!("set_len: {e}"))?;
+    out.seek(SeekFrom::Start(part.start)).map_err(|e| format!("seek: {e}"))?;
+    out.write_all(&part.data).map_err(|e| format!("写落地文件: {e}"))?;
+    out.flush().map_err(|e| format!("flush: {e}"))?;
+    let sha = cr_hash::sha256_hex(&part.data);
+
+    Ok(module_json("i64wire", "P0-08", "transfer-client", vec![
+        ("host", Json::s(host)),
+        ("out", Json::s(out_path)),
+        ("file_hash", Json::s(&hex(&file_hash))),
+        ("request_opcode", Json::s("0xa3")),
+        ("response_opcode", Json::s("0xa2")),
+        ("start", Json::n(part.start as f64)),
+        ("end", Json::n(part.end as f64)),
+        ("bytes", Json::n(part.data.len() as f64)),
+        ("sha256", Json::s(&sha)),
+        ("crossed_u32_max", Json::b(part.start > u32::MAX as u64)),
+        ("boundary_note", Json::s("真实 TCP + u64 偏移落地；未接入生产下载状态机，不判 pass")),
+    ]))
+}
+
 pub fn run_i64wire(args: &[String]) -> Result<Json, String> {
     let size = match opt(args, "--size") {
         Some(raw) => parse_u64(raw)?,
@@ -1937,8 +2118,10 @@ pub fn run_i64wire(args: &[String]) -> Result<Json, String> {
     };
     match args.first().map(String::as_str) {
         None | Some("check") => i64_check(size),
+        Some("transfer-server") => i64_transfer_server(args),
+        Some("transfer-client") => i64_transfer_client(args),
         Some(other) => Err(format!(
-            "未知 i64wire 子命令 {other}；可用: check [--size N]"
+            "未知 i64wire 子命令 {other}；可用: check [--size N] | transfer-server | transfer-client"
         )),
     }
 }

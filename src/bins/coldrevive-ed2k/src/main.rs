@@ -24,7 +24,9 @@ use cr_core::Json;
 mod compat;
 use cr_ed2k::aich::{self, AichHashSet};
 use cr_ed2k::credit::CreditLedger;
+use cr_ed2k::emule_queue as qmod;
 use cr_ed2k::kad::{Tag as KadTag, TagValue as KadTagValue};
+use cr_ed2k::secure_ident::RsaKeyPair;
 use cr_ed2k::server::{self, ServerHello};
 use cr_ed2k::server_list::{
     self as server_list, build_global_search_req_v1, build_global_search_req_v2,
@@ -40,7 +42,7 @@ use cr_ed2k::shared_publish::{
 use cr_ed2k::source_exchange::SourceRecord;
 use cr_ed2k::stack::{
     download_with_credits, parse_ed2k_file_link, request_aich_recovery, request_sources,
-    serve_with_config, Link, ServeConfig, SharedFile, UploadQueue,
+    serve_with_config, Link, SecureIdentConfig, ServeConfig, SharedFile, UploadQueue,
 };
 use cr_ed2k::wire::{self as w, ct, Hello};
 use cr_hash::{hex, md4, unhex16};
@@ -561,6 +563,52 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     if ledger_path.is_some() {
         serve_config.credit_ledger = Some(ledger.clone());
     }
+    if let Some(key_path) = opt("--cryptkey") {
+        let raw = std::fs::read(&key_path).map_err(|e| format!("读取 cryptkey {key_path}: {e}"))?;
+        let key = RsaKeyPair::from_cryptkey_file(&raw)
+            .map_err(|e| format!("解析 cryptkey {key_path}: {e}"))?;
+        let client_id = opt("--client-id")
+            .map(|s| {
+                let s = s.trim_start_matches("0x").trim_start_matches("0X");
+                u64::from_str_radix(s, 16).map(|v| v as u32).map_err(|e| format!("--client-id: {e}"))
+            })
+            .transpose()?
+            .unwrap_or(0);
+        let local_ip = opt("--local-ip")
+            .map(|s| -> Result<u32, String> {
+                let ip: std::net::Ipv4Addr = s.parse().map_err(|e| format!("--local-ip: {e}"))?;
+                Ok(u32::from(ip))
+            })
+            .transpose()?
+            .unwrap_or(0);
+        serve_config.secure_ident = Some(SecureIdentConfig::new(
+            key,
+            client_id,
+            opt("--low-id").is_some() || client_id < 0x0100_0000,
+            local_ip,
+        ));
+    }
+    let seed_uploaders: usize = opt("--seed-uploaders")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    if args.iter().any(|a| a == "--emule-queue") {
+        let mut q = qmod::EmuleUploadQueue::new(qmod::QueueConfig::default());
+        // 受控证据用：预置若干正在上传的槽位，使后续请求真的进入队列并回
+        // OP_QUEUERANKING；默认 0 时保持生产空队列的直接上传行为。
+        if seed_uploaders > 0 {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| format!("system clock: {e}"))?
+                .as_millis() as u64;
+            for i in 0..seed_uploaders {
+                q.seed_uploading_client(
+                    qmod::QueueClient::new(90_000 + i as u64, Some(qmod::FilePriority::Normal), 0),
+                    now,
+                );
+            }
+        }
+        serve_config.emule_queue = Some(q);
+    }
     if let Some(n) = opt("--max-in-flight-bytes").and_then(|s| s.parse::<usize>().ok()) {
         serve_config.max_in_flight_bytes = Some(n);
     }
@@ -596,7 +644,7 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
             .unwrap_or_else(|| "sample.bin".into())
     });
     let shared = SharedFile::new(name, data);
-    let our_hello = Hello {
+    let our_hello = w::hello_with_secure_ident(Hello {
         user_hash: md4(b"coldrevive-fr25-live-probe"),
         client_id: 0,
         tcp_port: port,
@@ -606,7 +654,7 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
         ],
         server_ip: 0,
         server_port: 0,
-    };
+    });
     let listener = std::net::TcpListener::bind(("0.0.0.0", port))
         .map_err(|e| format!("监听 {port}: {e}"))?;
     // 观测行写 stderr：stdout 只留最终 JSON，报告文件才能被机器直接解析。
@@ -614,6 +662,7 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     let (stream, peer) = listener.accept().map_err(|e| format!("accept: {e}"))?;
     let queue = Arc::new(Mutex::new(UploadQueue::new(2)));
     let request_gated_pacing = serve_config.request_gated_pacing;
+    let cryptkey_loaded = serve_config.secure_ident.is_some();
     let out = serve_with_config(stream, &[shared], &our_hello, &queue, Duration::from_millis(timeout_ms), serve_config);
     if let Ok(ledger) = ledger.lock() {
         save_ledger(ledger_path.as_ref(), &ledger)?;
@@ -633,6 +682,12 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
         ("sx2_answers_sent", Json::n(out.sx2_answers_sent as f64)),
         ("aich_requests", Json::n(out.aich_requests as f64)),
         ("aich_answers_sent", Json::n(out.aich_answers_sent as f64)),
+        ("secure_ident_state", match out.secure_ident_state { Some(v) => Json::s(&v), None => Json::s("") }),
+        ("secure_ident_verified", match out.secure_ident_verified { Some(v) => Json::b(v), None => Json::Null }),
+        ("secure_ident_peer_key_len", match out.secure_ident_peer_key_len { Some(v) => Json::n(v as f64), None => Json::Null }),
+        ("cryptkey_loaded", Json::b(cryptkey_loaded)),
+        ("emule_queue_used", Json::b(out.emule_queue_used)),
+        ("emule_queue_seed_uploaders", Json::n(seed_uploaders as f64)),
         ("request_gated_pacing", Json::b(request_gated_pacing)),
         ("error", match out.error { Some(e) => Json::s(&e), None => Json::s("") }),
         ("log_tail", Json::arr(out.log.iter().rev().take(12).map(|e| Json::s(&format!("{:?}", e))).collect())),

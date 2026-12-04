@@ -24,12 +24,14 @@
 use std::collections::{HashSet, VecDeque};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::aich::{self, AichHashSet};
 use crate::callback as cb;
 use crate::credit::CreditLedger;
+use crate::emule_queue::{self as qmod, EmuleUploadQueue};
 use crate::kad::{ed2k_hash, ed2k_part_hashes, ED2K_PART_SIZE};
+use crate::secure_ident as si;
 use crate::source_exchange::{self as sx, SourceRecord};
 use crate::wire::{self as w, Hash16, Hello};
 
@@ -966,8 +968,40 @@ pub struct UploadResult {
     /// 收到的 0x83 SX2 源请求 / 实际回送 0x84 的次数。
     pub sx2_requests: usize,
     pub sx2_answers_sent: usize,
+    /// P0-04: last `m_SecureIdentState` reached by the production serve path.
+    pub secure_ident_state: Option<String>,
+    /// P0-04: whether a received `0x86` signature verified.
+    pub secure_ident_verified: Option<bool>,
+    /// P0-04: peer public-key length stored during identification.
+    pub secure_ident_peer_key_len: Option<u8>,
+    /// P0-07: production serve used full EmuleUploadQueue ranking.
+    pub emule_queue_used: bool,
     pub log: Vec<LogEntry>,
     pub error: Option<String>,
+}
+
+/// Runtime secure-identification identity for the upload side.
+/// The private key is normally loaded from eMule-compatible `cryptkey.dat`.
+#[derive(Clone, Debug)]
+pub struct SecureIdentConfig {
+    pub key: Arc<si::RsaKeyPair>,
+    /// `theApp.serverconnect->GetClientID()`.
+    pub local_client_id: u32,
+    /// `theApp.serverconnect->IsLowID()`.
+    pub local_is_low_id: bool,
+    /// `theApp.serverconnect->GetLocalIP()`.
+    pub local_ip: u32,
+}
+
+impl SecureIdentConfig {
+    pub fn new(key: si::RsaKeyPair, local_client_id: u32, local_is_low_id: bool, local_ip: u32) -> Self {
+        Self {
+            key: Arc::new(key),
+            local_client_id,
+            local_is_low_id,
+            local_ip,
+        }
+    }
 }
 
 /// Upload pacing controls for [`serve_with_config`].
@@ -1009,6 +1043,12 @@ pub struct ServeConfig {
     /// credit 账本：拿到 peer userhash 后用于排队评分；会话结束时累计实际上行字节。
     /// None = 旧 FIFO 行为。
     pub credit_ledger: Option<Arc<Mutex<CreditLedger>>>,
+    /// P0-04：真实 `cryptkey.dat` 身份。设置后生产 serve 路径会应答
+    /// `0x87/0x85/0x86`，让真 eMule 按 userhash 持久化 credit。
+    pub secure_ident: Option<SecureIdentConfig>,
+    /// P0-07：设置后生产 serve 的 STARTUPLOADREQ 由完整
+    /// `EmuleUploadQueue` 评分/排序，而不是简化 FIFO/rank。
+    pub emule_queue: Option<EmuleUploadQueue>,
 }
 
 impl Default for ServeConfig {
@@ -1020,6 +1060,8 @@ impl Default for ServeConfig {
             source_records: Vec::new(),
             source_exchange_version: sx::VERSION,
             credit_ledger: None,
+            secure_ident: None,
+            emule_queue: None,
         }
     }
 }
@@ -1148,6 +1190,40 @@ fn emit_planned(
 /// shared directory; lookup is by real ed2k fileID. A slot is held for the
 /// connection's lifetime and released on exit.
 ///
+fn unix_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn send_ident_actions(
+    link: &mut Link,
+    session: &mut si::SecureIdentSession,
+    credits: &mut si::ClientCredits,
+    key: &si::RsaKeyPair,
+    ctx: &si::ChallengeContext,
+    actions: Vec<si::IdentAction>,
+) -> Result<(), String> {
+    for action in actions {
+        match action {
+            si::IdentAction::SendPublicKey => {
+                let payload = session
+                    .make_public_key_packet(key)
+                    .map_err(|e| format!("secure ident public key: {e}"))?;
+                link.send(w::PROT_EMULE, w::op::PUBLICKEY, &payload)?;
+            }
+            si::IdentAction::SendSignature => {
+                let payload = session
+                    .make_signature_packet(credits, key, ctx)
+                    .map_err(|e| format!("secure ident signature: {e}"))?;
+                link.send(w::PROT_EMULE, w::op::SIGNATURE, &payload)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Uses [`ServeConfig::default`]; call [`serve_with_config`] to opt into the
 /// experimental pacing hypothesis.
 pub fn serve(stream: TcpStream, files: &[SharedFile], our_hello: &Hello, queue: &Arc<Mutex<UploadQueue>>, timeout: Duration) -> UploadResult {
@@ -1161,9 +1237,13 @@ pub fn serve_with_config(
     our_hello: &Hello,
     queue: &Arc<Mutex<UploadQueue>>,
     timeout: Duration,
-    config: ServeConfig,
+    mut config: ServeConfig,
 ) -> UploadResult {
     let mut out = UploadResult::default();
+    let peer_ip = match stream.peer_addr() {
+        Ok(std::net::SocketAddr::V4(addr)) => u32::from(*addr.ip()),
+        _ => 0,
+    };
     let deadline = Instant::now() + timeout;
     // 真实客户端在多条连接之间可能短暂停顿；5s 会把仍有用的连接误关。
     // 但仍受整次任务 timeout 约束，不能无限等。
@@ -1180,6 +1260,9 @@ pub fn serve_with_config(
     let mut held_slot = false;
     let mut current_file: Option<SharedFile> = None;
     let mut peer_hash: Option<Hash16> = None;
+    let mut ident_session: Option<si::SecureIdentSession> = None;
+    let mut ident_credits: Option<si::ClientCredits> = None;
+    let mut ident_ctx: Option<si::ChallengeContext> = None;
     // 注意（2026-11-24 反向 A/B 更正）：真 aMule 上传端发的是
     // OP_COMPRESSEDPART(0x40)/protocol 0xC5，约 1,070 B 的 zlib 帧对应
     // 184,320 B 块；不是 10,240 B 的 OP_SENDINGPART(0x46)。当前实现仍用
@@ -1250,6 +1333,20 @@ pub fn serve_with_config(
                 w::op::HELLO => {
                     let h = w::parse_hello(&packet.payload, true)?;
                     peer_hash = Some(h.user_hash);
+                    let peer_client_id = h.client_id;
+                    if let Some(cfg) = config.secure_ident.as_ref() {
+                        let support = w::secure_ident_support_flags(&h);
+                        ident_session = Some(si::SecureIdentSession::new(support));
+                        ident_credits = Some(si::ClientCredits::new(h.user_hash));
+                        ident_ctx = Some(si::ChallengeContext {
+                            support_flags: support,
+                            local_client_id: cfg.local_client_id,
+                            local_is_low_id: cfg.local_is_low_id,
+                            local_ip: cfg.local_ip,
+                            remote_ip: peer_ip,
+                            peer_client_id,
+                        });
+                    }
                     out.peer_hello = Some(h);
                     link.send_frame(&w::hello_answer_frame(our_hello))?;
                 }
@@ -1335,13 +1432,51 @@ pub fn serve_with_config(
                     }
                 }
                 w::op::STARTUPLOADREQ => {
-                    let mut q = queue.lock().map_err(|_| "upload queue poisoned".to_string())?;
-                    let ledger = config.credit_ledger.as_ref().and_then(|m| m.lock().ok());
-                    let rank = match (peer_hash.as_ref(), ledger.as_deref()) {
-                        (Some(hash), Some(ledger)) => q.acquire_with_credit(peer_id, hash, Some(ledger)),
-                        _ => q.acquire(peer_id),
+                    let rank = if let Some(q) = config.emule_queue.as_mut() {
+                        out.emule_queue_used = true;
+                        let now = unix_now_ms();
+                        let hash = peer_hash.unwrap_or([0u8; 16]);
+                        let mut client = qmod::QueueClient::new(
+                            peer_id as u64,
+                            Some(qmod::FilePriority::Normal),
+                            now,
+                        );
+                        client.user_hash = hash;
+                        client.ip = peer_ip;
+                        client.connected = true;
+                        client.use_credit_system = q.config.use_credit_system;
+                        if let Some(ledger) = config.credit_ledger.as_ref().and_then(|m| m.lock().ok()) {
+                            client.credit_ratio = ledger.score_ratio(&hash);
+                        }
+                        if let Some(credits) = ident_credits.as_ref() {
+                            let state = credits.get_current_ident_state(peer_ip);
+                            client.ident = if state == si::IdentState::Identified {
+                                qmod::IdentState::Identified
+                            } else {
+                                qmod::IdentState::NotAvailable
+                            };
+                        }
+                        let added = q
+                            .add_client_to_queue(client, false, now)
+                            .map_err(|e| format!("emule queue add: {e}"))?;
+                        match added {
+                            qmod::AddResult::DirectUpload => None,
+                            qmod::AddResult::Queued(pos) => Some(qmod::QueueRank::from_rank(pos).rank()),
+                            qmod::AddResult::Duplicate => Some(q
+                                .queue_rank(peer_id as u64, now)
+                                .map(|r| r.rank())
+                                .unwrap_or(0)),
+                        }
+                    } else {
+                        let mut q = queue.lock().map_err(|_| "upload queue poisoned".to_string())?;
+                        let ledger = config.credit_ledger.as_ref().and_then(|m| m.lock().ok());
+                        let rank = match (peer_hash.as_ref(), ledger.as_deref()) {
+                            (Some(hash), Some(ledger)) => q.acquire_with_credit(peer_id, hash, Some(ledger)),
+                            _ => q.acquire(peer_id),
+                        };
+                        drop(ledger);
+                        rank
                     };
-                    drop(ledger);
                     match rank {
                         None => {
                             out.queue_granted = true;
@@ -1380,6 +1515,38 @@ pub fn serve_with_config(
                     let (frames, used) = plan_sends(&mut pending_sends, budget, send_chunk);
                     emit_planned(&mut link, &frames, &h, &f, &mut out, config.compressed_parts)?;
                     out.max_in_flight_bytes = out.max_in_flight_bytes.max(used);
+                }
+                w::op::SECIDENTSTATE | w::op::PUBLICKEY | w::op::SIGNATURE => {
+                    let cfg = match config.secure_ident.as_ref() {
+                        Some(cfg) => cfg,
+                        None => continue,
+                    };
+                    let session = ident_session.as_mut().ok_or("secure ident before HELLO")?;
+                    let credits = ident_credits.as_mut().ok_or("secure ident credits missing")?;
+                    let ctx = ident_ctx.as_ref().ok_or("secure ident context missing")?;
+                    match packet.opcode {
+                        w::op::SECIDENTSTATE => {
+                            let actions = session
+                                .on_sec_ident_state(credits, &packet.payload)
+                                .map_err(|e| format!("secure ident state: {e}"))?;
+                            out.secure_ident_state = Some(format!("{:?}", session.state()));
+                            send_ident_actions(&mut link, session, credits, &cfg.key, ctx, actions)?;
+                        }
+                        w::op::PUBLICKEY => {
+                            let actions = session
+                                .on_public_key(credits, &packet.payload)
+                                .map_err(|e| format!("secure ident public key: {e}"))?;
+                            out.secure_ident_peer_key_len = Some(credits.secure_ident_len());
+                            send_ident_actions(&mut link, session, credits, &cfg.key, ctx, actions)?;
+                        }
+                        w::op::SIGNATURE => {
+                            let verified = session
+                                .on_signature(credits, &cfg.key, &packet.payload, peer_ip, ctx)
+                                .map_err(|e| format!("secure ident signature: {e}"))?;
+                            out.secure_ident_verified = Some(verified);
+                        }
+                        _ => unreachable!(),
+                    }
                 }
                 w::op::END_OF_DOWNLOAD | w::op::CANCELTRANSFER | w::op::OUTOFPARTREQS => return Ok(()),
                 _ => {}

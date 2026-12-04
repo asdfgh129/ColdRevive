@@ -60,6 +60,9 @@ pub mod op {
     // Extended-protocol opcodes (prot 0xC5)
     pub const COMPRESSEDPART: u8 = 0x40;
     pub const QUEUERANKING: u8 = 0x60; // 12-byte payload, see SendRankingInfo
+    pub const PUBLICKEY: u8 = 0x85;
+    pub const SIGNATURE: u8 = 0x86;
+    pub const SECIDENTSTATE: u8 = 0x87;
     pub const SENDINGPART_I64: u8 = 0xA2;
     pub const REQUESTPARTS_I64: u8 = 0xA3;
 }
@@ -75,6 +78,8 @@ pub mod ct {
     pub const EMULE_MISCOPTIONS1: u8 = 0xFA;
     pub const EMULE_VERSION: u8 = 0xFB;
     pub const EMULE_MISCOPTIONS2: u8 = 0xFE;
+    /// `Opcodes.h:543` `ET_FEATURES`, low two bits = secure ident support.
+    pub const FEATURES: u8 = 0x27;
 }
 
 // src/include/protocol/ed2k/Constants.h
@@ -362,6 +367,36 @@ pub fn default_hello(user_hash: [u8; 16], tcp_port: u16, kad_udp_port: u16, clie
         server_ip: 0,
         server_port: 0,
     }
+}
+
+/// Advertise eMule v1 secure identification (`ET_FEATURES bit 0`).
+/// `BaseClient.cpp:875-883` reads this tag and then sends `OP_SECIDENTSTATE`.
+pub fn hello_with_secure_ident(mut hello: Hello) -> Hello {
+    hello.tags.retain(|t| t.name.first().copied() != Some(ct::FEATURES));
+    hello.tags.push(Tag::int4(ct::FEATURES, 1));
+    hello
+}
+
+/// Read `m_bySupportSecIdent` from a received HELLO. eMule uses both the
+/// legacy `CT_EMULE_MISCOPTIONS1` bits 16-19 and `ET_FEATURES` bits 0-1.
+pub fn secure_ident_support_flags(hello: &Hello) -> u8 {
+    let mut flags = 0u8;
+    for tag in &hello.tags {
+        let name = tag.name.first().copied();
+        let value = match tag.value {
+            TagValue::U8(v) => Some(v as u32),
+            TagValue::U16(v) => Some(v as u32),
+            TagValue::U32(v) => Some(v),
+            _ => None,
+        };
+        let Some(v) = value else { continue };
+        if name == Some(ct::EMULE_MISCOPTIONS1) {
+            flags |= ((v >> 16) & 0x0f) as u8;
+        } else if name == Some(ct::FEATURES) {
+            flags |= (v & 0x03) as u8;
+        }
+    }
+    flags
 }
 
 // ------------------------------------------------------- file / handshake --

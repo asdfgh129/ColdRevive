@@ -85,6 +85,7 @@ tests/e2e/w25-daemon/run/*
 !tests/e2e/w25-daemon/reports/*.json
 !tests/e2e/w25-daemon/reports/compat-p0-callback-probe-server-recheck-*.err.log
 !tests/e2e/w25-daemon/reports/ed2k-udp-server-obfuscated-search-real-*.err.log
+!tests/e2e/w25-daemon/reports/compat-p0-07-serve-runtime-*.server.stderr.log
 !tests/e2e/w25-daemon/run/diag-upload-frames-*.log
 !tests/e2e/w25-daemon/run/stock-upload-frames-*.log
 !tests/e2e/w25-daemon/run/compressed-frames-*.hex

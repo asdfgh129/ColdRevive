@@ -74,3 +74,11 @@ tests/e2e/w25-daemon/reports/ed2k-obfuscated-server-handshake-real-*.json -text
 tests/e2e/w25-daemon/reports/ed2k-udp-server-obfuscated-search-real-*.json -text
 tests/e2e/w25-daemon/reports/ed2k-udp-server-obfuscated-search-real-*.err.log -text
 tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-osrng-*.json -text
+
+# 2026-12-04 P0-04/07/08 runtime evidence; sha256 archived in TEST-RUNS.
+tests/e2e/w25-daemon/reports/compat-p0-04-emule-verified-*.json -text
+tests/e2e/w25-daemon/reports/compat-p0-07-serve-runtime-*.json -text
+tests/e2e/w25-daemon/reports/compat-p0-07-serve-runtime-*.server.json -text
+tests/e2e/w25-daemon/reports/compat-p0-07-serve-runtime-*.server.stderr.log -text
+tests/e2e/w25-daemon/reports/compat-p0-08-i64-4g-*.json -text
+tests/e2e/w25-daemon/reports/compat-p0-08-i64-4g-*.server.json -text

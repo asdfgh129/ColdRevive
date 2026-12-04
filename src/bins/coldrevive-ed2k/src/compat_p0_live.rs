@@ -81,6 +81,11 @@ fn parse_endpoint(raw: &str) -> Result<SocketAddrV4, String> {
     Ok(SocketAddrV4::new(ip, port))
 }
 
+fn parse_ipv4(raw: &str) -> Result<u32, String> {
+    let ip: Ipv4Addr = raw.parse().map_err(|e| format!("IP 非法: {e}"))?;
+    Ok(u32::from(ip))
+}
+
 // ---------------------------------------------------------------------------
 // P0-03 callback wire helpers
 // ---------------------------------------------------------------------------
@@ -538,6 +543,182 @@ fn send_ident<S: Write>(stream: &mut S, opcode: u8, payload: &[u8]) -> Result<()
     ewire::send_packet(stream, ewire::PROT_EMULE, opcode, payload)
 }
 
+fn run_secure_ident_emule_probe(args: &[String]) -> Result<Json, String> {
+    let host = opt(args, "--host").ok_or("secure-ident emule-probe 缺 --host ip:port")?;
+    let addr = parse_endpoint(&host)?;
+    let key_path = opt(args, "--cryptkey").ok_or("缺 --cryptkey <path>")?;
+    let key_bytes = std::fs::read(&key_path).map_err(|e| format!("读 cryptkey {key_path}: {e}"))?;
+    let key = si::RsaKeyPair::from_cryptkey_file(&key_bytes)
+        .map_err(|e| format!("解析 cryptkey {key_path}: {e}"))?;
+    let user_hash = hash16_arg(args, "--user-hash", "我方 userhash")?;
+    let timeout = timeout_ms(args)?;
+
+    let mut stream = TcpStream::connect(std::net::SocketAddr::V4(addr))
+        .map_err(|e| format!("连接 {addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| format!("set_read_timeout: {e}"))?;
+    stream
+        .set_write_timeout(Some(timeout))
+        .map_err(|e| format!("set_write_timeout: {e}"))?;
+
+    let hello = ewire::hello_with_secure_ident(ewire::default_hello(
+        user_hash,
+        4662,
+        0,
+        0,
+        "cr-secid",
+    ));
+    stream
+        .write_all(&ewire::hello_frame(&hello))
+        .map_err(|e| format!("发 HELLO: {e}"))?;
+
+    let mut support = 1u8;
+    let mut hello_answer = false;
+    let mut session = si::SecureIdentSession::new(support);
+    let mut credits = si::ClientCredits::new(user_hash);
+    let own_challenge =
+        cr_ed2k::obfuscation::random_u32().map_err(|e| format!("OS challenge: {e}"))?;
+    credits
+        .set_challenge_for(own_challenge)
+        .map_err(|e| format!("记录我方 challenge: {e}"))?;
+    let state_payload = si::encode_sec_ident_state_packet(
+        si::SecureIdentState::KeyAndSignatureNeeded,
+        own_challenge,
+    )
+    .map_err(|e| format!("构造 0x87: {e}"))?;
+    let mut started = false;
+
+    // eMule's VerifyIdent uses GetLocalIP() for CRYPT_CIP_REMOTECLIENT when our
+    // side is LowID. Use the real socket source address so the v2 IP octets are
+    // reproducible instead of silently signing/verifying 0.0.0.0.
+    let local_ip = match stream.local_addr() {
+        Ok(std::net::SocketAddr::V4(a)) => u32::from(*a.ip()),
+        _ => 0,
+    };
+    let peer_client_id = match opt(args, "--peer-client-id") {
+        Some(s) => parse_ipv4(&s)?,
+        None => 0,
+    };
+    let mut ctx = si::ChallengeContext {
+        support_flags: support,
+        local_client_id: 0,
+        local_is_low_id: true,
+        local_ip,
+        remote_ip: u32::from(*addr.ip()),
+        peer_client_id,
+    };
+    let mut sent_public_key = false;
+    let mut sent_signature = false;
+    let mut verified = false;
+    let mut frames = Vec::new();
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        let packet = match ewire::read_packet(&mut stream) {
+            Ok(p) => p,
+            Err(e) => {
+                frames.push(format!("read-stop:{e}"));
+                break;
+            }
+        };
+        match packet.opcode {
+            si::OP_SECIDENTSTATE => {
+                frames.push(format!("0x87:{}", hex(&packet.payload)));
+                let actions = session
+                    .on_sec_ident_state(&mut credits, &packet.payload)
+                    .map_err(|e| format!("处理 0x87: {e}"))?;
+                for action in actions {
+                    if action == si::IdentAction::SendSignature && credits.secure_ident_len() > 0 {
+                        let payload = session
+                            .make_signature_packet(&credits, &key, &ctx)
+                            .map_err(|e| format!("构造 0x86: {e}"))?;
+                        send_ident(&mut stream, si::OP_SIGNATURE, &payload)?;
+                        sent_signature = true;
+                    }
+                }
+            }
+            si::OP_PUBLICKEY => {
+                frames.push(format!("0x85:{}", hex(&packet.payload)));
+                let actions = session
+                    .on_public_key(&mut credits, &packet.payload)
+                    .map_err(|e| format!("处理 0x85: {e}"))?;
+                if actions.contains(&si::IdentAction::SendSignature) {
+                    if !sent_public_key {
+                        let payload = si::encode_public_key_packet(key.public_key_der())
+                            .map_err(|e| format!("构造 0x85: {e}"))?;
+                        send_ident(&mut stream, si::OP_PUBLICKEY, &payload)?;
+                        sent_public_key = true;
+                    }
+                    if !sent_signature {
+                        let payload = session
+                            .make_signature_packet(&credits, &key, &ctx)
+                            .map_err(|e| format!("构造 0x86: {e}"))?;
+                        send_ident(&mut stream, si::OP_SIGNATURE, &payload)?;
+                        sent_signature = true;
+                    }
+                }
+            }
+            si::OP_SIGNATURE => {
+                frames.push(format!("0x86:{}", hex(&packet.payload)));
+                verified = session
+                    .on_signature(
+                        &mut credits,
+                        &key,
+                        &packet.payload,
+                        u32::from(*addr.ip()),
+                        &ctx,
+                    )
+                    .map_err(|e| format!("验证 0x86: {e}"))?;
+            }
+            ewire::op::HELLOANSWER => {
+                frames.push(format!("0x4c:{}", hex(&packet.payload)));
+                hello_answer = true;
+                if let Ok(h) = ewire::parse_hello(&packet.payload, false) {
+                    support = ewire::secure_ident_support_flags(&h).max(1);
+                    ctx.support_flags = support;
+                }
+                if !started {
+                    started = true;
+                    let actions = session
+                        .on_sec_ident_state(&mut credits, &state_payload)
+                        .map_err(|e| format!("own 0x87: {e}"))?;
+                    // eMule 收到 state 2 会先回自己的 0x85；这里只推进本地
+                    // 状态到 SignatureNeeded，公钥改为在收到 0x85 后再发。
+                    if actions.contains(&si::IdentAction::SendPublicKey) {
+                        let _ = session
+                            .make_public_key_packet(&key)
+                            .map_err(|e| format!("本地状态推进: {e}"))?;
+                    }
+                    send_ident(&mut stream, si::OP_SECIDENTSTATE, &state_payload)?;
+                }
+            }
+            other => frames.push(format!("0x{other:02x}:{}", hex(&packet.payload))),
+        }
+    }
+
+    Ok(module_json(
+        "secure-ident",
+        "P0-04",
+        "emule-probe",
+        vec![
+            ("host", Json::s(host)),
+            ("cryptkey_path", Json::s(key_path)),
+            ("user_hash", Json::s(&hex(&user_hash))),
+            ("hello_answer", Json::b(hello_answer)),
+            ("support_flags", Json::n(support as f64)),
+            ("own_challenge", Json::s(format!("{own_challenge:08x}"))),
+            ("local_ip", Json::s(format!("{local_ip:08x}"))),
+            ("peer_client_id", Json::s(format!("{peer_client_id:08x}"))),
+            ("sent_public_key", Json::b(sent_public_key)),
+            ("sent_signature", Json::b(sent_signature)),
+            ("peer_public_key_len", Json::n(credits.secure_ident_len() as f64)),
+            ("peer_signature_verified", Json::b(verified)),
+            ("frames", Json::arr(frames.into_iter().map(Json::s).collect())),
+            ("note", Json::s("真 eMule 作为对端；cryptkey 为 eMule 兼容 PKCS#8。是否计入 credit 仍需 eMule 日志与 clients.met 侧证据。")),
+        ],
+    ))
+}
+
 /// Responder：真 TCP 上接收 0x87，回 0x85(公钥)+0x86(签名)，再发自己的 0x87 请求对方签名。
 fn secure_ident_responder(args: &[String]) -> Result<Json, String> {
     let raw = opt(args, "--listen")
@@ -577,6 +758,7 @@ fn secure_ident_responder(args: &[String]) -> Result<Json, String> {
         local_is_low_id: false,
         local_ip: u32::from(Ipv4Addr::LOCALHOST), // v1 不签 IP，仅占位
         remote_ip: 0,
+        peer_client_id: 0,
     };
     let mut sent_pub = Json::Null;
     let mut sent_sig = Json::Null;
@@ -697,6 +879,7 @@ fn secure_ident_initiator(args: &[String]) -> Result<Json, String> {
         local_is_low_id: true,
         local_ip: 0,
         remote_ip: 0,
+        peer_client_id: 0,
     };
     let mut verified = false;
     let mut sent_sig = false;
@@ -774,8 +957,9 @@ pub fn run_secure_ident_live(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         Some("handshake-responder") => secure_ident_responder(args),
         Some("handshake-initiator") => secure_ident_initiator(args),
+        Some("emule-probe") => run_secure_ident_emule_probe(args),
         Some(other) => Err(format!(
-            "未知 secure-ident-live 子命令 {other}；可用: handshake-responder | handshake-initiator"
+            "未知 secure-ident-live 子命令 {other}；可用: handshake-responder | handshake-initiator | emule-probe --host ip:port --cryptkey <path> --user-hash 32HEX"
         )),
         None => Err(
             "用法: compat secure-ident-live <handshake-responder|handshake-initiator> ...".into(),
@@ -896,13 +1080,92 @@ fn queue_rank_client(args: &[String]) -> Result<Json, String> {
     ))
 }
 
+/// 生产 `serve --emule-queue` 的下载端探针：真实 TCP 发 HELLO +
+/// OP_STARTUPLOADREQ，读取服务端由 EmuleUploadQueue 产生的排队位次。
+fn queue_serve_probe(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--host")
+        .ok_or("用法: compat queue-live serve-probe --host IP:PORT --file-hash 32HEX --user-hash 32HEX")?;
+    let addr = parse_endpoint(raw)?;
+    let file_hash = hash16_arg(args, "--file-hash", "共享文件 MD4")?;
+    let user_hash = hash16_arg(args, "--user-hash", "本地 userhash")?;
+    let budget = timeout_ms(args)?;
+    let mut stream = TcpStream::connect(addr).map_err(|e| format!("连接 {addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(budget))
+        .map_err(|e| format!("set_read_timeout: {e}"))?;
+    stream
+        .set_write_timeout(Some(budget))
+        .map_err(|e| format!("set_write_timeout: {e}"))?;
+
+    let hello = ewire::default_hello(user_hash, 4662, 0, 0, "cr-queue-probe");
+    stream
+        .write_all(&ewire::hello_frame(&hello))
+        .map_err(|e| format!("发 HELLO: {e}"))?;
+    let answer = ewire::read_packet(&mut stream).map_err(|e| format!("读 HELLOANSWER: {e}"))?;
+    let mut frames = vec![format!("0x{:02x}:{}", answer.opcode, hex(&answer.payload))];
+
+    ewire::send_packet(
+        &mut stream,
+        ewire::PROT_EDONKEY,
+        ewire::op::STARTUPLOADREQ,
+        &file_hash,
+    )
+    .map_err(|e| format!("发 OP_STARTUPLOADREQ: {e}"))?;
+
+    let deadline = Instant::now() + budget;
+    let mut decoded_rank = None;
+    let mut rank_opcode = String::new();
+    while Instant::now() < deadline {
+        let pkt = match ewire::read_packet(&mut stream) {
+            Ok(p) => p,
+            Err(e) => {
+                frames.push(format!("read-stop:{e}"));
+                break;
+            }
+        };
+        let label = format!("0x{:02x}:{}", pkt.opcode, hex(&pkt.payload));
+        if pkt.opcode == ewire::op::QUEUERANKING || pkt.opcode == ewire::op::QUEUERANK {
+            rank_opcode = format!("0x{:02x}", pkt.opcode);
+            if pkt.opcode == ewire::op::QUEUERANKING {
+                decoded_rank = qmod::QueueRank::decode(&pkt.payload).ok().map(|r| r.rank());
+            }
+            frames.push(label);
+            break;
+        }
+        frames.push(label);
+    }
+
+    Ok(module_json(
+        "emule-queue",
+        "P0-07",
+        "serve-probe",
+        vec![
+            ("host", Json::s(raw)),
+            ("file_hash", Json::s(&hex(&file_hash))),
+            ("user_hash", Json::s(&hex(&user_hash))),
+            ("rank_opcode", Json::s(&rank_opcode)),
+            (
+                "decoded_rank",
+                Json::s(decoded_rank.map(|r| r.to_string()).unwrap_or_default()),
+            ),
+            ("rank_decoded", Json::b(decoded_rank.is_some())),
+            ("frames", Json::arr(frames.into_iter().map(Json::s).collect())),
+            (
+                "boundary_note",
+                Json::s("真实 TCP 对生产 serve --emule-queue；仅证明运行时接管与 rank 编码，不判 pass、不外推真 eMule 排队位置"),
+            ),
+        ],
+    ))
+}
+
 pub fn run_queue_live(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         Some("rank-server") => queue_rank_server(args),
         Some("rank-client") => queue_rank_client(args),
+        Some("serve-probe") => queue_serve_probe(args),
         Some(other) => Err(format!(
-            "未知 queue-live 子命令 {other}；可用: rank-server | rank-client"
+            "未知 queue-live 子命令 {other}；可用: rank-server | rank-client | serve-probe"
         )),
-        None => Err("用法: compat queue-live <rank-server|rank-client> ...".into()),
+        None => Err("用法: compat queue-live <rank-server|rank-client|serve-probe> ...".into()),
     }
 }

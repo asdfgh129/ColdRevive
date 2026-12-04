@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.18
+version: 2.19
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.18 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
+> 编号 DOC-09 · 版本 2.19 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -57,6 +57,13 @@ updated: 2026-12-04
 > 128-bit DH 指数由 OS CSPRNG 生成，`S=(g^b)^a mod dh768_p`；真 server 上加密 `0x01/0x40`
 > 闭环。`0x97` 的 `udp_key` 与 `ST_UDPPORTOBFUSCATION` 已用于加密 v3/0x90 并解密 0x99。
 > 仍只记录单一 server / 单一 LAN eMule 观测，不外推公网普遍可用；`PROTOCOL_VERSION = 1`、
+> `§3` 私有字段与 T0 golden 不变。
+> **v2.19 只追加 P0-04/P0-07/P0-08 的运行时观测，不改外部协议字节**：
+> secure ident 的 v2 IP 字段按 eMule 的「uint32 网络序 + `PokeUInt32`」写法修正为
+> 地址八字节原序（`192.168.1.210` → `c0 a8 01 d2`），真 eMule 的 `0x86` 在本地验签通过；
+> 生产 `serve --emule-queue` 已用 `EmuleUploadQueue` 并在受控夹具下回 12 B `0x60` rank 1；
+> `0xA3/0xA2` I64 路径在 5 GiB 稀疏文件上跨 `0xffffffff` 完成真实 TCP 传输与落地校验。
+> 三项都只记录观测，不是 pass，也没有接入全部生产状态机；`PROTOCOL_VERSION = 1`、
 > `§3` 私有字段与 T0 golden 不变。
 > **v2.13 只追加三项 CLI 接线说明，不改外部协议字节**：`server_sources` 与
 > `shared_browse` 已接入 `coldrevive-ed2k get-sources` / `shared-browse`，
@@ -297,10 +304,11 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | TCP basic obfuscation（v2.13 接线） | client A→B：`<non-protocol marker 1 clear><randomKeyPart u32 clear><MAGICVALUE_SYNC 0x835E6FC4 RC4><methods u8><preferred u8><padlen u8><padding>`；发送密钥 `MD5(userhashB\|\|34\|\|randomKeyPart)`、接收 `MD5(userhashB\|\|203\|\|randomKeyPart)`，RC4 丢弃前 1024 字节。2026-12-03 真 eMule 0.60d 接受握手并回 RC4 sync，加密 0x01 得到加密应答；2026-12-04 random key part / marker 改用 OS CSPRNG 后重采仍被真 eMule 接受 | `EncryptedStreamSocket.cpp`, `OtherFunctions.cpp`, `Opcodes.h` |
 
 | LowID callback（v2.17 跨机观测） | `OP_CALLBACKREQUEST (0x1C)` 的 u32 是**目标客户端 ID**，不是发起方自有 ID；服务器回 `OP_CALLBACKREQUESTED (0x35)`，extended 形式为 23 B（观测 IP/port + crypt options + 发起方 userhash）。`CallbackController` 只把帧转成连接提示，`TryToConnect()` 成功需另证。209↔210 受控 relay 上取得跨机回连与 `0x01/0x4C`，公网 server 重采仍只回 `0x34/0x38` | `ServerSocket.cpp`, `ClientUDPSocket.cpp`, `ListenSocket.cpp`, `Opcodes.h` |
-| Secure identification（v2.17 跨机观测） | `OP_SECIDENTSTATE (0x87)` ↔ `OP_PUBLICKEY (0x85)` ↔ `OP_SIGNATURE (0x86)`；RSAKEYSIZE 384、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定按源码 pin。跨机双向验签通过，但密钥由 `from_components` 注入、challenge 固定，不是真 eMule `cryptkey.dat` | `ClientCredits.cpp`, `BaseClient.cpp`, `Opcodes.h` |
-| QueueRank（v2.17 跨机观测） | `OP_QUEUERANKING (0x5C)` 为 12 B payload，`QueueRank::encode/decode` 严格校验长度；209↔210 受控上传端发 rank 3 `030000000000000000000000`，客户端解析 rank 3。未替换 `stack.rs::UploadQueue` | `UploadQueue.cpp`, `UploadClient.cpp`, `Opcodes.h` |
+| Secure identification（v2.19 运行时观测） | `OP_SECIDENTSTATE (0x87)` ↔ `OP_PUBLICKEY (0x85)` ↔ `OP_SIGNATURE (0x86)`；RSAKEYSIZE 384、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定按源码 pin。challenge 为 LE uint32；v2 IP 是网络序地址八字节（`PokeUInt32` 写 eMule 的网络序 uint32）。真 eMule `0x86` 已用其 `0x85` 公钥在本地验证通过；eMule 侧 credit 持久化未证明 | `ClientCredits.cpp`, `BaseClient.cpp`, `Opcodes.h` |
+| QueueRank（v2.19 运行时观测） | `OP_QUEUERANK (0x5C)` 是 legacy uint32；12 B `OP_QUEUERANKING (0x60)` payload `<rank u16><u32 0><u32 0><u16 0>`，`QueueRank::encode/decode` 严格校验长度。早期 `queue-live rank-server` 曾在 `0x5C` 下放 12 B，只作 codec 观测；生产 `serve --emule-queue` 已改用 `0x60`，受控夹具下 rank 1 的 payload `010000000000000000000000` 被客户端解析 | `UploadQueue.cpp`, `UploadClient.cpp`, `Opcodes.h` |
 | Client↔server DH obfuscation（v2.18 闭环） | 客户端首帧 `<marker 1><g^a 96><padlen 1><padding>`，服务端回 `<g^b 96>`（**无 marker/padlen**），随后是 RC4 加密的 `MAGICVALUE_SYNC`/methods/padding；`a` 为 OS CSPRNG 128-bit，`S=(g^b)^a mod dh768_p` 编成 96 B，`MD5(S\|\|34)` 发 / `MD5(S\|\|203)` 收，延迟应答随首个加密帧回送。真实 server `85.121.5.137:4232` 上加密 `0x01` 登录并解析 `0x40` LowID | `EncryptedStreamSocket.cpp:378-434,570-637`, `Opcodes.h` |
 | Server UDP obfuscation（v2.18 闭环） | `0x97` 提供 `udp_key` 与 `ST_UDPPORTOBFUSCATION`；client→server 头 `<marker 1><rnd u16><0x13EF24D5 RC4><padlen 1><padding>`，密钥 `MD5(baseKey\|\|0x6B\|\|rnd)`；server→client 用 `0xA5`。真实 server UDP 4244 取 key `0x9297f91d`、4246 发 v3/0x90，10 帧 `0x99` 解密并解析 10 条 | `EncryptedDatagramSocket.cpp:375-463`, `ServerList.cpp`, `Opcodes.h` |
+| I64 >4 GiB（v2.19 wire/runtime 观测） | `OP_REQUESTPARTS_I64 (0xA3)` extended 帧 body = `<hash16><start u64 ×3><end u64 ×3>`（未用槽 0）；`OP_SENDINGPART_I64 (0xA2)` = `<hash16><start u64><end u64><data>`，end 为 exclusive。5 GiB 稀疏文件在 `0x100001000` 写 4096 B marker，真实 TCP 上 0xA3→0xA2 落地同偏移，两端 SHA-256 一致；使用合成 16 B file ID，未接生产下载/上传状态机 | `Opcodes.h`, `ListenSocket.cpp`, `PartFile.cpp` |
 
 > **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的
 > `clientID/port` 是服务器声称的候选源，未验证可达，不能写成"已验证可下载源"。
