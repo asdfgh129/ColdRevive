@@ -1,0 +1,15 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running tests\loopback_transfer.rs (target\debug\deps\loopback_transfer-43388e0995a731c1.exe)
+
+running 8 tests
+test ed2k_file_link_roundtrip_and_rejects_forged_file_id ... ok
+test sx2_source_exchange_roundtrip_against_production_server ... ok
+test aich_recovery_request_roundtrip_against_production_server ... ok
+test downloader_accepts_peer_fragmented_sending_parts ... ok
+test blind_download_from_ed2k_link_without_local_reference ... ok
+test production_ed2k_stack_loopback_single_and_multipart ... ok
+test server_satisfies_amule_block_accounting ... ok
+test server_satisfies_amule_style_sliding_window ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.66s
+

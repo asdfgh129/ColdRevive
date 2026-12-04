@@ -1,4 +1,4 @@
-# ColdRevive 长期记忆（v2.4.217，P0-03 UDP callback 推进）
+# ColdRevive 长期记忆（v2.4.222，P0-03/P0-04/P1-01 定向观测）
 
 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、
 `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`、`tests/ARCHIVE/`；逐日过程查 `.workbuddy/memory/`。
@@ -18,7 +18,7 @@
 - K-01 32/32 仅观测；K-02 继承 NFR-04；K-05 已按 v1.1（sha `160bce3b…adec`）由所有者判单项 pass；
   K-06 `g3_status=not_run`、6 条例外，不写 100%；K-07 包已构建未上传，macOS/aarch64 not_verified。
 - K-03 干净 soak 已生成 `window_complete=true`/`gaps_gt_2s=0`/`crashes=0`，等 12-04 23:00 +08 收口，勿提前判 pass。
-  K-08 72 h 采集中，P01/P03/P04/P05 已起、P02 待启；12-07 11:30 +08 导出描述性报告，窗口未满仍 not_verified。
+  K-08 72 h 采集中，P01/P02/P03/P04/P05 均已起（P02 12-04 11:02 +08 启动）；12-07 11:30 +08 导出描述性报告，窗口未满仍 not_verified。
 - R-02 未关：v4 判据 `0ec153f8…6483` inconclusive；重采须新判据+新 sha。
 - eD2k 已按 eMule 0.60d/aMule 2.3.3 pin 完成 AICH、SX2、LoginServer、KAD E4、TAG_SOURCEIP=0xFE、
   HELLO TCP/ACK 修复；真机仅单 server/单 LAN peer 观测，不写公网普遍可用，不判 pass。
@@ -47,13 +47,19 @@
   与 `compat declared-unused-live probe` 的真实 UDP 收包路径；本地 echo 5 帧全 `Ignore`，
   真 public server 与 209 KAD 发 no-op 后 `reply_count=0`。生产 daemon 通用 UDP 分发器未接，
   不生成回复、不判 pass。
+- v2.4.222：P0-03 用 209 真 userhash 登录真 server，209 HighID / 210 LowID 两臂 `0x1C` 后仍只有
+  `0x34/0x38`，210 无 UDP callback。P0-04 `emule-probe --request-file` 验签后发 `0x48`，真 eMule
+  回 `0x55 len=0` 后超时，`clients.met` 与 `eMule\logs` 均无 credit 持久化证据。P1-01 源码确认
+  `MP_SHOWLIST=10106` / `IDC_CLIENTLIST=2630`，跨进程送 `WM_COMMAND` 可送达，但编排连接先被
+  eMule 关闭（`os error 10054`），无 browse opcode/counter。三项仍 `evidence_valid_for_pass=false`。
 - 未闭环：P0-03 真 server/KAD buddy；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
   P0-08 生产状态机/双向真机；P1-01 真 eMule GUI 反向浏览、P1-02 生产下载调度/多文件同源真机、
   P1-03 GUI 评论持久化/生产 notes、P1-06 生产 daemon 通用 UDP 分发器；公网 119 KAD BLOCKED。
   WebUI 八页已接（无消息/IRC），页面完成≠功能完备。
-- 回归 921/0/0（v2.4.221）；v2.4.218 首轮两条 `loopback_transfer` 因 Windows os error 10060
-  flaky，隔离 8/8 通过、干净重跑通过，两轮均归档。`server_satisfies_amule_style_sliding_window`
-  为历史 flaky，不隐藏。
+- 回归：v2.4.222 首轮 `server_satisfies_amule_style_sliding_window` 因 Windows os error 10060
+  flaky FAIL；隔离 8/8、干净全量 921 passed / 0 failed / 3 ignored（pre-existing cr-nat fairness
+  probes），docs check 77 份通过；三轮均归档。v2.4.218 两条 `loopback_transfer` 同类 flaky 也保留。
+  `server_satisfies_amule_style_sliding_window` 为历史 flaky，不隐藏。
   卡点权威：`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`。
 
 ## 环境与操作坑
@@ -62,6 +68,9 @@
   SSH key `$TEMP/crkeys/id_ed25519`，fp `SHA256:6/nRT1Tz/kLXxyymnNIRl83zcA0H7UU8W19eWt1Cy+k`。
 - 压测用 222，221 只留空闲 soak；221 部署用 `git bundle`；离线构建 `CARGO_INCREMENTAL=0`、
   `PATH=/root/.cargo/bin:/usr/bin:/bin`；远端后台一律 `systemd-run --collect`，不用 nohup。
+- 209 eMule 需在交互会话运行：用计划任务 `ColdRevive-Emule-Restart` + 8.3 路径
+  `C:\PROGRA~2\eMule\emule.exe`；优雅关闭用 PsExec `-i 2` 调 `CloseMainWindow`。
+  eMule 日志在 `C:\Program Files (x86)\eMule\logs\`，不在 `config\logs`。
 - Linux 二进制按目标最低 glibc 构建（24.04 产物在 221/222 2.37 失败）；cargo 1.75 不认 lockfile v4。
   T1 real 的 B 必须 `--setenv=HOSTNAME=ubuntu-221`；非回环绑定必须 `api.rpc_secret`。
 - 1 万做种需 `RLIMIT_NOFILE=200000` 且 `engine.max_active_seeds` 显式设任务数；下载侧 `engine.dir` 必须空；

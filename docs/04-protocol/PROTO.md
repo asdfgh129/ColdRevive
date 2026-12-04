@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.24
+version: 2.25
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.24 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
+> 编号 DOC-09 · 版本 2.25 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -65,6 +65,12 @@ updated: 2026-12-04
 > `0xA3/0xA2` I64 路径在 5 GiB 稀疏文件上跨 `0xffffffff` 完成真实 TCP 传输与落地校验。
 > 三项都只记录观测，不是 pass，也没有接入全部生产状态机；`PROTOCOL_VERSION = 1`、
 > `§3` 私有字段与 T0 golden 不变。
+> **v2.25 只追加 P0-03/P0-04/P1-01 定向观测，不改外部协议字节**：真 server 在
+> 209 HighID 与 210 LowID 两臂的 `0x1C` 后仍只回 `0x34/0x38`，210 无 UDP callback；
+> `secure-ident-live emule-probe --request-file` 在验签后发 `0x48`，真 eMule 回
+> `0x55 len=0` 后超时，`clients.met` 与日志无 credit 持久化证据；GUI `MP_SHOWLIST`
+> 命令可送达 eMule 客户端列表，但编排连接先被关闭，未见 `0x4A/0x5D/0x5E`。
+> `PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 不变。
 > **v2.13 只追加三项 CLI 接线说明，不改外部协议字节**：`server_sources` 与
 > `shared_browse` 已接入 `coldrevive-ed2k get-sources` / `shared-browse`，
 > 分别在真实公网 server 与 209 真 eMule 0.60d 上收到对应 opcode 的真实应答；
@@ -313,6 +319,7 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | A4AF 同源换任务（v2.22 运行时观测） | 同一 IP:port source 同时被两个任务需要时，`SourceManager::check_and_add_source` 返回 `Reused{existing_file, swap}`；`decide_swap` 按 `SwapToAnotherFile` 的 save-cpu / reask / 空队列 / 状态闸门与 `SwapToRightFile` 评分决定，`apply_swap` 把 source 从 A 的 `srclist` 移到 B 的 `srclist`、在 A 保留 A4AF 记录。hostname 由本机 OS 解析器（`ToSocketAddrs`）解析后再交给源码 pin 管理器；`www.qq.com:80` 实解析到两条 IPv4。未接生产下载调度，未做多文件同源真机下载 | `DownloadQueue.cpp:267,285,297-302,460,547,1531`, `BaseClient.cpp:1596,1851`, `SourceHostnameResolveWnd.cpp` |
 | KAD notes 真机发布/读取（v2.23 运行时观测） | `KADEMLIA2_PUBLISH_NOTES_REQ (0x45)` body = `<target 16><publisher 16><tag count u8><tags>`，tag 顺序固定 `TAG_FILENAME(0x01)`、`TAG_FILERATING(0xF7)?`、`TAG_DESCRIPTION(0x0B)?`、`TAG_FILESIZE(0x02)`；责任区内 `0x4B` 回显 target+load。`KADEMLIA2_SEARCH_NOTES_REQ (0x35)` body = `<target 16><file size u64 LE>`，`0x3B` 返回 note answer tag 列表。209 eMule 0.60d 上 try-2 握手后合成 target 的 `0x45` ACK 与 `0x35→0x3B` 读回均观测到，comment/rating/size/publisher 字段一致；未接生产 notes 发布/持久化，未外推公网 | `Search.cpp:764-814,975-1032`, `KademliaUDPListener.cpp:1464,1520-1585`, `Indexed.cpp:768-839` |
 | Declared-but-unused opcode gate（v2.24 运行时观测） | `DeclaredUnused`/`SendOnlyInboundIgnored` 在 `Ed2kServerUdp`/`KademliaUdp` 域返回 `Ignore`，`Ed2kClientTcp` 中同字节返回 `OutOfScope` 交给正常 TCP 分发。`udp-server stat|search` 与 `compat declared-unused-live probe` 在 opcode 匹配前调用 `dispatch_inbound`，只记录计数、不生成回复；本地 echo 夹具 5 帧全 `Ignore`，真实 public server 与 209 eMule KAD 发送 no-op 帧后 `reply_count=0`。不扩展语义、不判 pass | `Opcodes.h:189-205,564-605`, `KademliaUDPListener.cpp:396-408`, `UDPSocket.cpp:509-512` |
+| Callback / credit / GUI browse 继续观测（v2.25） | 真 server 在 HighID/LowID 两臂的 `0x1C` 后只有 `0x34/0x38`，无 `0x35` 或 UDP callback；验签后发 `0x48` 只得到 `0x55 len=0`，eMule `clients.met` 未落新 userhash；GUI `MP_SHOWLIST=10106` 可送达 `IDC_CLIENTLIST=2630`，但未见 browse opcode。三项均不判 pass | `ServerSocket.cpp`, `ClientCredits.cpp`, `MenuCmds.h`, `ClientListCtrl.cpp` |
 | I64 >4 GiB（v2.19 wire/runtime 观测） | `OP_REQUESTPARTS_I64 (0xA3)` extended 帧 body = `<hash16><start u64 ×3><end u64 ×3>`（未用槽 0）；`OP_SENDINGPART_I64 (0xA2)` = `<hash16><start u64><end u64><data>`，end 为 exclusive。5 GiB 稀疏文件在 `0x100001000` 写 4096 B marker，真实 TCP 上 0xA3→0xA2 落地同偏移，两端 SHA-256 一致；使用合成 16 B file ID，未接生产下载/上传状态机 | `Opcodes.h`, `ListenSocket.cpp`, `PartFile.cpp` |
 
 > **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的

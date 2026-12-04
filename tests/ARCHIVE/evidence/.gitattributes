@@ -64,3 +64,9 @@ k08-72h-start-20261201T070521Z/events/* -text
 
 # K-08 collector non-empty event self-test (2026-12-01, criteria DOC-48 v1.2)
 k08-collector-nonempty-selftest-20261201T085333Z/* -text
+
+# P0-03 / P0-04 / P1-01 continued observations (2026-12-04, DOC-49 v2.5)
+p0-03-p0-04-p1-01-20261204T1430Z/* -text
+
+# Full regression with historical loopback flaky (2026-12-04)
+regression-20261204T2235/* -text

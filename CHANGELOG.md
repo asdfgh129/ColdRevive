@@ -1,3 +1,24 @@
+## [2.4.222] - 2026-12-04 — P0-03/P0-04/P1-01 继续定向观测
+
+> 按建议顺序在 K-03/K-08 定时收口之外继续推进三项：P0-03 真 server 回调、
+> P0-04 eMule credit 持久化、P1-01 GUI 反向浏览。三项都只新增观测手段与
+> 负面/边界证据；`evidence_valid_for_pass=false`，不判 pass，不外推公网。
+> G4 / R-02 / 六字段与 K-03 / K-08 窗口不变。
+
+- P0-03：用 209 eMule 的 `preferences.dat` userhash 分别登录真 server。209
+  得到 HighID `0x043c0570`，210 得到 LowID `0x001eb920`；`0x1C` 后都只收到
+  `0x34/0x38`，210 侧 5 s UDP 抓帧为空。真 server `0x35/0x36` 仍未闭合。
+- P0-04：`compat secure-ident-live emule-probe` 新增可选 `--request-file`，
+  在验签后发 `0x48` 并只记录 opcode/长度。真 eMule 回 `0x55 len=0` 后超时；
+  `clients.met` 前后均无新鲜 userhash，日志目录修正为 `eMule\logs` 后仍只有
+  startup 行。credit 持久化未证明。
+- P1-01：从 eMule 0.60d 源码确认 `MP_SHOWLIST=10106` / `IDC_CLIENTLIST=2630`，
+  用 Win32 跨进程 `LVITEM` 选中客户端行并发出 `WM_COMMAND`；菜单命令可送达，
+  但编排观测中 eMule 在 `HELLOANSWER` 前关闭探针连接（`os error 10054`），
+  无 `0x4A/0x5D/0x5E` 与 serve browse counter，GUI 反向浏览仍未闭合。
+- 证据归档 `p0-03-p0-04-p1-01-20261204T1430Z`；另归档 flaky 隔离重跑与干净
+  全量回归，不隐藏 `server_satisfies_amule_style_sliding_window` 历史抖动。
+
 ## [2.4.221] - 2026-12-04 — P1-06 declared-unused 包分发接线
 
 > 按建议顺序推进 P1-06：`declared_unused::dispatch_inbound` 从策略表变为

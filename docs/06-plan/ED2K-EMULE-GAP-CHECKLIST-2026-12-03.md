@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.5
+version: 2.6
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -301,6 +301,20 @@ updated: 2026-12-04
 > 证据：`p1-06-declared-unused-{local-echo,public-server,real-kad}-20261204.json`，
 > 归档 `TEST-RUNS-2026-12-04.md`（P1-06-LIVE，INFO）。输出
 > `evidence_valid_for_pass=false`；生产 daemon 的通用 UDP 分发器未接，不判 pass。
+
+### 0.1.15 P0-03/P0-04/P1-01 定向继续观测（2026-12-04）
+
+> 在 K-03/K-08 定时收口之外继续按建议顺序推进三项。全部输出
+> `evidence_valid_for_pass=false`；没有新的 pass 声明，G4/R-02/六字段不变。
+
+| 项目 | 新增手段 | 观测 | 仍未闭合 |
+|---|---|---|---|
+| P0-03 | 用 209 eMule `preferences.dat` 的 userhash 登录真 server；210 侧起 UDP 抓帧 | 209 得 HighID `0x043c0570`，210 得 LowID `0x001eb920`；`0x1C` 后都只有 `0x34/0x38`，无 UDP callback 帧 | 真 server `0x35/0x36`、真 eMule buddy 回连 |
+| P0-04 | `emule-probe --request-file` 在验签后发 `0x48`；209 eMule 优雅关闭后核对 `clients.met` 与日志 | `peer_signature_verified=true`、`file_request_sent=true`；eMule 回 `0x55 len=0` 后超时；`clients.met` 无新 userhash | eMule 侧 credit 持久化；`0x55` 不解释为接受 |
+| P1-01 | 从源码确认 `MP_SHOWLIST=10106`/`IDC_CLIENTLIST=2630`，跨进程 `LVITEM` 选中行并送 `WM_COMMAND` | `BROWSE_SENT=1|TARGET=0`；编排观测中 eMule 在 `HELLOANSWER` 前关闭连接（`os error 10054`），无 browse opcode/counter | GUI 主动浏览我方 share 的真实帧 |
+
+> 证据：`tests/ARCHIVE/evidence/p0-03-p0-04-p1-01-20261204T1430Z/`（含 MANIFEST），
+> 归档 `TEST-RUNS-2026-12-04.md`（P0-03 / P0-04 / P1-01，INFO）。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 

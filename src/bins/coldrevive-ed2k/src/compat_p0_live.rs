@@ -941,6 +941,14 @@ fn run_secure_ident_emule_probe(args: &[String]) -> Result<Json, String> {
         .map_err(|e| format!("解析 cryptkey {key_path}: {e}"))?;
     let user_hash = hash16_arg(args, "--user-hash", "我方 userhash")?;
     let timeout = timeout_ms(args)?;
+    let request_file = match opt(args, "--request-file") {
+        Some(v) => Some(hash16_arg(
+            &["--request-file".to_string(), v.to_string()],
+            "--request-file",
+            "请求文件 MD4",
+        )?),
+        None => None,
+    };
 
     let mut stream = TcpStream::connect(std::net::SocketAddr::V4(addr))
         .map_err(|e| format!("连接 {addr}: {e}"))?;
@@ -1085,6 +1093,38 @@ fn run_secure_ident_emule_probe(args: &[String]) -> Result<Json, String> {
         }
     }
 
+    // P0-04：signed ident 之后可选发一次 STARTUPLOADREQ。只为观察真 eMule
+    // 是否把该 userhash 计入 credit；帧内容仅记录 opcode/长度，不解析文件块。
+    let mut file_request_sent = false;
+    let mut post_request_frames: Vec<String> = Vec::new();
+    if verified {
+        if let Some(file_hash) = request_file {
+            ewire::send_packet(
+                &mut stream,
+                ewire::PROT_EDONKEY,
+                ewire::op::STARTUPLOADREQ,
+                &file_hash,
+            )
+            .map_err(|e| format!("发 OP_STARTUPLOADREQ: {e}"))?;
+            file_request_sent = true;
+            let post_deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < post_deadline {
+                let packet = match ewire::read_packet(&mut stream) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        post_request_frames.push(format!("read-stop:{e}"));
+                        break;
+                    }
+                };
+                post_request_frames.push(format!(
+                    "0x{:02x}:len={}",
+                    packet.opcode,
+                    packet.payload.len()
+                ));
+            }
+        }
+    }
+
     Ok(module_json(
         "secure-ident",
         "P0-04",
@@ -1102,6 +1142,11 @@ fn run_secure_ident_emule_probe(args: &[String]) -> Result<Json, String> {
             ("sent_signature", Json::b(sent_signature)),
             ("peer_public_key_len", Json::n(credits.secure_ident_len() as f64)),
             ("peer_signature_verified", Json::b(verified)),
+            ("file_request_sent", Json::b(file_request_sent)),
+            (
+                "post_request_frames",
+                Json::arr(post_request_frames.into_iter().map(Json::s).collect()),
+            ),
             ("frames", Json::arr(frames.into_iter().map(Json::s).collect())),
             ("note", Json::s("真 eMule 作为对端；cryptkey 为 eMule 兼容 PKCS#8。是否计入 credit 仍需 eMule 日志与 clients.met 侧证据。")),
         ],

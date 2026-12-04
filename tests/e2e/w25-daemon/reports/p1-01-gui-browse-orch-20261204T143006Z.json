@@ -1,0 +1,72 @@
+{
+  "stamp": "20261204T143006Z",
+  "user_hash": "c0ffee00112233445566778899aabbd3",
+  "probe_command": [
+    "C:\\Users\\bemin\\WorkBuddy\\ColdRevive\\target\\debug\\coldrevive-ed2k.exe",
+    "compat",
+    "secure-ident-live",
+    "emule-probe",
+    "--host",
+    "192.168.1.209:31969",
+    "--cryptkey",
+    ".run/p0-04/generated-cryptkey-v2.dat",
+    "--user-hash",
+    "c0ffee00112233445566778899aabbd3",
+    "--peer-client-id",
+    "112.5.60.4",
+    "--timeout-ms",
+    "30000"
+  ],
+  "probe_rc": 0,
+  "gui_rc": 0,
+  "gui_stdout": "\n\u0000\n\u0000P\u0000s\u0000E\u0000x\u0000e\u0000c\u0000 \u0000v\u00002\u0000.\u00004\u00003\u0000 \u0000-\u0000 \u0000E\u0000x\u0000e\u0000c\u0000u\u0000t\u0000e\u0000 \u0000p\u0000r\u0000o\u0000c\u0000e\u0000s\u0000s\u0000e\u0000s\u0000 \u0000r\u0000e\u0000m\u0000o\u0000t\u0000e\u0000l\u0000y\u0000\n\u0000\n\u0000C\u0000o\u0000p\u0000y\u0000r\u0000i\u0000g\u0000h\u0000t\u0000 \u0000(\u0000C\u0000)\u0000 \u00002\u00000\u00000\u00001\u0000-\u00002\u00000\u00002\u00003\u0000 \u0000M\u0000a\u0000r\u0000k\u0000 \u0000R\u0000u\u0000s\u0000s\u0000i\u0000n\u0000o\u0000v\u0000i\u0000c\u0000h\u0000\n\u0000\n\u0000S\u0000y\u0000s\u0000i\u0000n\u0000t\u0000e\u0000r\u0000n\u0000a\u0000l\u0000s\u0000 \u0000-\u0000 \u0000w\u0000w\u0000w\u0000.\u0000s\u0000y\u0000s\u0000i\u0000n\u0000t\u0000e\u0000r\u0000n\u0000a\u0000l\u0000s\u0000.\u0000c\u0000o\u0000m\u0000\n\u0000\n\u0000\n\u0000\n\u0000",
+  "gui_stderr": "Connecting to local system...\n\n\nStarting PSEXESVC service on local system...\n\n\nCopying authentication key to DESKTOP-CCE53RF...\n\n\nConnecting with PsExec service on DESKTOP-CCE53RF...\n\n\nStarting powershell on DESKTOP-CCE53RF...\n\n\n\npowershell exited on DESKTOP-CCE53RF with error code 0.\n",
+  "browse_opcode_frames": [],
+  "serve_command": [
+    "C:\\Users\\bemin\\WorkBuddy\\ColdRevive\\target\\debug\\coldrevive-ed2k.exe",
+    "serve",
+    "--file",
+    ".run\\p1-01-gui-share.bin",
+    "--name",
+    "incoming/cr-browse-probe.bin",
+    "--port",
+    "4662",
+    "--timeout-ms",
+    "60000",
+    "--shared-browse",
+    "everybody",
+    "--browse-client-id",
+    "0x043c1234",
+    "--browse-tcp-port",
+    "4662"
+  ],
+  "serve": {
+    "parse_error": ""
+  },
+  "probe": {
+    "module": "secure-ident",
+    "gap_id": "P0-04",
+    "mode": "emule-probe",
+    "evidence_valid_for_pass": false,
+    "host": "192.168.1.209:31969",
+    "cryptkey_path": ".run/p0-04/generated-cryptkey-v2.dat",
+    "user_hash": "c0ffee00112233445566778899aabbd3",
+    "hello_answer": false,
+    "support_flags": 1,
+    "own_challenge": "d29db730",
+    "local_ip": "c0a801d2",
+    "peer_client_id": "70053c04",
+    "sent_public_key": false,
+    "sent_signature": false,
+    "peer_public_key_len": 0,
+    "peer_signature_verified": false,
+    "file_request_sent": false,
+    "post_request_frames": [],
+    "frames": [
+      "read-stop:read eD2k header: An existing connection was forcibly closed by the remote host. (os error 10054)"
+    ],
+    "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+  },
+  "evidence_valid_for_pass": false,
+  "note": "真实 eMule GUI 菜单命令触发；仅记录是否出现 0x4A/0x5D/0x5E，不判 pass。"
+}

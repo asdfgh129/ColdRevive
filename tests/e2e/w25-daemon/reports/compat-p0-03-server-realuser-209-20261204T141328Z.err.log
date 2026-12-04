@@ -1,0 +1,4 @@
+** WARNING: connection is not using a post-quantum key exchange algorithm.
+** This session may be vulnerable to "store now, decrypt later" attacks.
+** The server may need to be upgraded. See https://openssh.com/pq.html
+coldrevive-ed2k: ID 必须是 32 位十六进制: 146fbd361f350e5d431b33fa7b55f46fa

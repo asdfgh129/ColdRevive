@@ -1,0 +1,21 @@
+{
+  "schema": "coldrevive.evidence.manifest/v1",
+  "recorded_at": "2026-12-04T14:30:00Z",
+  "evidence_valid_for_pass": false,
+  "gate_impact": "none",
+  "criteria_doc": "docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md",
+  "criteria_sha256": "ff4bb143e7dabeca530a366574286df65293240fc5863c69365a8d5b589068a8",
+  "files": [
+    {"name": "RUN-STATEMENT.md", "bytes": 3154, "sha256": "63ea887e6d67d6c56a33b9224c66a9a019c1b11b26944f855a19e58396261966"},
+    {"name": "clients-met-after-credit-probe-close.dat", "bytes": 281321, "sha256": "5908642b80fff898332a581f6603947be9df32eda717e26cf41c3c6369de4f16"},
+    {"name": "clients-met-current.dat", "bytes": 281321, "sha256": "51814a1570b204fbf4be0b24a8606af57cfb820feb941218b1d0648bab4a76cf"},
+    {"name": "compat-p0-03-server-callback-capture-210-20261204T141412Z.json", "bytes": 5696, "sha256": "00a42e0ddd10903e58124bf6ff06221724d4fc68ec96845163a9357d1b8b7e2a"},
+    {"name": "compat-p0-03-server-realuser-209-20261204T141348Z.json", "bytes": 3509, "sha256": "0496b8f40837ae945a6c1e4c686327ba80c751a5a7a64795d3b3aa31515c5eb8"},
+    {"name": "compat-p0-04-credit-probe-209-20261204T141630Z.json", "bytes": 1716, "sha256": "7d82160ee2002c133876237eca181e357f4e830918fda80718b3914663c4678a"},
+    {"name": "compat-p0-04-credit-probe-209-20261204T142016Z.json", "bytes": 1716, "sha256": "086617a8c0086f0121390ae9a38cea87c021502d1b2e687d97c054c1231d3874"},
+    {"name": "eMule-after-graceful-close.log", "bytes": 658, "sha256": "03af42b6bb0dc37ff9ea51195d3d0ee00532282b17e9a7fff5c4cd5a7aac4bd4"},
+    {"name": "eMule_Verbose-after-graceful-close.log", "bytes": 1046, "sha256": "c2a299e31d261f5e603c9f287c2e1cc6c5ea2e56c6a8f1ca7f2b1e640e59ce07"},
+    {"name": "p1-01-gui-browse-orch-20261204T142909Z.json", "bytes": 2849, "sha256": "8e3e7b7bfaaf60f87f96c2980162a84eac6c15202a6b5c9336f6d5a02ddf1eff"},
+    {"name": "p1-01-gui-browse-orch-20261204T143006Z.json", "bytes": 3308, "sha256": "07d7fb70679f907090c0f2936ae1c4f00cbf6789d67502b49bd5c326b8aa1f87"}
+  ]
+}
