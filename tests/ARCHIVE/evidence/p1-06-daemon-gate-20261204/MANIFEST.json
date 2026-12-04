@@ -1,0 +1,17 @@
+{
+  "schema": "coldrevive.evidence-manifest/v1",
+  "suite": "P1-06-DAEMON-GATE",
+  "date": "2026-12-04",
+  "evidence_valid_for_pass": false,
+  "criteria_sha256": "unchanged: DOC-49 v2.7 gate language only",
+  "files": [
+    {
+      "name": "RUN-STATEMENT.md",
+      "sha256": "7ae37fbf5602ab0fbd0e8f5bb6e9148727eec1a6a92dbc06d9f365b693366c37"
+    },
+    {
+      "name": "tests.log",
+      "sha256": "850b185104b96effc8191e77ed71006fe34f89c24aeec55e284422ddc2bdddeb"
+    }
+  ]
+}

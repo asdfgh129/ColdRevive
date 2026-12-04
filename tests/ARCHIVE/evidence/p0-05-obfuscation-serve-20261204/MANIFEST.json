@@ -1,0 +1,21 @@
+{
+  "schema": "coldrevive.evidence-manifest/v1",
+  "suite": "P0-05-OBFUSCATION-SERVE",
+  "date": "2026-12-04",
+  "evidence_valid_for_pass": false,
+  "criteria_sha256": "unchanged: DOC-49 v2.7 / DOC-09 v2.26 wiring notes only",
+  "files": [
+    {
+      "name": "RUN-STATEMENT.md",
+      "sha256": "4f30f9d5041a44ebf656ccb461bfbab98037ff8414a0ea630b39204cf8fe3152"
+    },
+    {
+      "name": "obfu-link-test.log",
+      "sha256": "0ee17c9774d5365529ba80b6ab4972f9143db057a298d7a21f6db6e7b0ee7ba4"
+    },
+    {
+      "name": "workspace-check.log",
+      "sha256": "e5187dbc658b286867369f7a63531e66d8956f2b94bc2ae16e043e34e1a0cddb"
+    }
+  ]
+}

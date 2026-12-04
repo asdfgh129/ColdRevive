@@ -1452,7 +1452,9 @@ impl TcpStreamCipher {
         Ok(plain)
     }
 
-    fn bytes_wanted(&self) -> Result<usize> {
+    /// Exact number of bytes the state machine wants next. Socket adapters use
+    /// this so handshake framing stays byte-for-byte source-pinned.
+    pub fn bytes_wanted(&self) -> Result<usize> {
         let want = match self.state {
             NegotiatingState::AwaitingRandomPart => 5, // marker + 4-byte random key part
             NegotiatingState::AwaitingDhAnswer => {
@@ -1494,6 +1496,70 @@ impl TcpStreamCipher {
         self.state = NegotiatingState::AwaitingHelloMagic;
         Ok(())
     }
+}
+
+/// Accept the client→server obfuscated TCP handshake on an already accepted
+/// socket, returning a cipher whose RC4 stream is ready for eD2k frames.
+///
+/// This is the server mirror of [`TcpStreamCipher::client_to_server_generated`].
+/// It uses OS RNG for `g^b`, marker and padding, sends only the pinned 96-byte
+/// clear `g^b`, and drives the delayed client answer through `push` until
+/// `is_encrypting()`. No reply payload is invented and no plaintext frame is
+/// sent before the handshake completes.
+pub fn accept_server_handshake(
+    stream: &mut std::net::TcpStream,
+    timeout: std::time::Duration,
+) -> Result<TcpStreamCipher> {
+    use std::io::{Read, Write};
+
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+
+    // `<marker 1><g^a 96><paddingLen 1><padding>`; read the fixed prefix first
+    // so a malicious paddingLen cannot make us allocate before validation.
+    let mut prefix = [0u8; 1 + PRIMESIZE_BYTES + 1];
+    stream.read_exact(&mut prefix).map_err(|_| ObfuscationError::TooShort)?;
+    let padding_len = prefix[1 + PRIMESIZE_BYTES] as usize;
+    let mut hello = prefix.to_vec();
+    if padding_len > 0 {
+        let mut padding = vec![0u8; padding_len];
+        stream.read_exact(&mut padding).map_err(|_| ObfuscationError::TooShort)?;
+        hello.extend_from_slice(&padding);
+    }
+    let client_hello = ServerDhHelloFrame::from_wire(&hello)?;
+
+    let server_dh = generate_dh768()?;
+    let shared = dh768_shared_secret(&server_dh.private, &client_hello.g_x)?;
+    let marker = pick_tcp_marker(|| (random_u16().unwrap_or(0x0101) & 0xff) as u8);
+    let hello_padding = random_bytes((random_u16()? & 0x0f) as usize)?;
+    let response_padding = random_bytes((random_u16()? & 0x0f) as usize)?;
+    let mut cipher = TcpStreamCipher::server_incoming(
+        DhInjection {
+            local_public: server_dh.public,
+            shared_secret: shared,
+        },
+        marker,
+        hello_padding,
+        response_padding,
+    );
+
+    // eMule's client consumes exactly 96 clear `g^b` bytes here, not the full
+    // server hello frame; the marker/padding form belongs to the other role.
+    stream.write_all(&server_dh.public).map_err(|_| ObfuscationError::InvalidState)?;
+    let step = cipher.push(&hello)?;
+    if let Some(response) = step.response {
+        stream.write_all(&response).map_err(|_| ObfuscationError::InvalidState)?;
+    }
+    while !cipher.is_encrypting() {
+        let want = cipher.bytes_wanted()?;
+        let mut chunk = vec![0u8; want];
+        stream.read_exact(&mut chunk).map_err(|_| ObfuscationError::TooShort)?;
+        let step = cipher.push(&chunk)?;
+        if let Some(response) = step.response {
+            stream.write_all(&response).map_err(|_| ObfuscationError::InvalidState)?;
+        }
+    }
+    Ok(cipher)
 }
 
 // ---------------------------------------------------------------------------

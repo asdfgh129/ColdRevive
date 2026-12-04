@@ -22,6 +22,7 @@
 #![allow(dead_code)]
 
 use std::collections::{HashSet, VecDeque};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -31,6 +32,7 @@ use crate::callback as cb;
 use crate::credit::CreditLedger;
 use crate::emule_queue::{self as qmod, EmuleUploadQueue};
 use crate::kad::{ed2k_hash, ed2k_part_hashes, ED2K_PART_SIZE};
+use crate::obfuscation as obf;
 use crate::secure_ident as si;
 use crate::shared_browse as sb;
 use crate::source_exchange::{self as sx, SourceRecord};
@@ -420,12 +422,56 @@ pub struct Link {
     pub stream: TcpStream,
     pub log: Vec<LogEntry>,
     pending: Vec<u8>,
+    /// P0-05: `Some` only after a completed obfuscated inbound handshake.
+    /// Plaintext links keep `None` and preserve the audited byte path.
+    cipher: Option<obf::TcpStreamCipher>,
+}
+
+/// `Read` adapter that decrypts bytes before the audited wire parser sees them.
+/// Handshake bytes must already be consumed by `accept_server_handshake`; if
+/// the cipher is not encrypting here we fail closed instead of returning a
+/// misleading EOF.
+struct CipherRead<'a> {
+    stream: &'a mut TcpStream,
+    cipher: &'a mut obf::TcpStreamCipher,
+}
+
+impl Read for CipherRead<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let n = self.stream.read(buf)?;
+        if n == 0 {
+            return Ok(0);
+        }
+        if !self.cipher.is_encrypting() {
+            return Err(io::Error::new(io::ErrorKind::Other,
+                                      "obfuscation handshake not complete"));
+        }
+        let out = self.cipher.push(&buf[..n]).map_err(|e| {
+            io::Error::new(io::ErrorKind::Other, format!("obfuscation decrypt: {e:?}"))
+        })?;
+        if out.response.is_some() {
+            return Err(io::Error::new(io::ErrorKind::Other,
+                                      "unexpected handshake response during payload"));
+        }
+        let len = out.payload.len().min(buf.len());
+        buf[..len].copy_from_slice(&out.payload[..len]);
+        Ok(len)
+    }
 }
 
 impl Link {
     pub fn new(stream: TcpStream) -> Self {
-        Link { stream, log: Vec::new(), pending: Vec::new() }
+        Link { stream, log: Vec::new(), pending: Vec::new(), cipher: None }
     }
+
+    /// P0-05: wrap a socket whose obfuscated server handshake is complete.
+    pub fn new_obfuscated(stream: TcpStream, cipher: obf::TcpStreamCipher) -> Self {
+        Link { stream, log: Vec::new(), pending: Vec::new(), cipher: Some(cipher) }
+    }
+
     pub fn send(&mut self, protocol: u8, opcode: u8, payload: &[u8]) -> Result<(), String> {
         self.log.push(LogEntry {
             at_ms: 0,
@@ -435,7 +481,12 @@ impl Link {
             opcode_name: w::opcode_name(opcode).into(),
             payload_len: payload.len(),
         });
-        w::send_packet(&mut self.stream, protocol, opcode, payload)
+        let mut wire = w::frame(protocol, opcode, payload);
+        if let Some(cipher) = self.cipher.as_mut() {
+            cipher.prepare_send(&mut wire)
+                .map_err(|e| format!("obfuscation encrypt: {e:?}"))?;
+        }
+        self.stream.write_all(&wire)
             .map_err(|e| format!("write eD2k frame (peer stopped reading?): {e}"))?;
         Ok(())
     }
@@ -444,7 +495,12 @@ impl Link {
         self.send(p.protocol, p.opcode, &p.payload)
     }
     pub fn recv(&mut self) -> Result<w::Packet, String> {
-        let p = w::read_packet_pending(&mut self.stream, &mut self.pending)?;
+        let p = if let Some(cipher) = self.cipher.as_mut() {
+            let mut reader = CipherRead { stream: &mut self.stream, cipher };
+            w::read_packet_pending(&mut reader, &mut self.pending)?
+        } else {
+            w::read_packet_pending(&mut self.stream, &mut self.pending)?
+        };
         self.log.push(LogEntry {
             at_ms: 0,
             direction: "recv",
@@ -979,6 +1035,8 @@ pub struct UploadResult {
     pub emule_queue_used: bool,
     /// P1-01: `0x4A`/`0x5D`/`0x5E` requests seen by the production serve path.
     pub browse_requests: usize,
+    /// P0-05: whether the production serve path completed an obfuscated inbound handshake.
+    pub obfuscation_handshake_complete: bool,
     /// P1-01: answers actually written for each browse opcode.
     pub browse_files_answers: usize,
     pub browse_dirs_answers: usize,
@@ -1060,6 +1118,10 @@ pub struct ServeConfig {
     /// P1-01：设置后生产 serve 应答 `0x4A/0x5D/0x5E`。`None` 与
     /// `ShareVisibility::Nobody` 都按 209 eMule 默认 `SeeShare=2` 的线格式拒绝。
     pub shared_browse: Option<sb::SharedBrowseConfig>,
+    /// P0-05：设置为 `true` 时，`serve_with_config` 在读取任何 eD2k 帧之前
+    /// 必须先完成 client→server 混淆握手；握手失败的连接不进入下载状态机。
+    /// 默认 `false` 保持明文路径逐字节不变。
+    pub require_obfuscation: bool,
 }
 
 impl Default for ServeConfig {
@@ -1074,6 +1136,7 @@ impl Default for ServeConfig {
             secure_ident: None,
             emule_queue: None,
             shared_browse: None,
+            require_obfuscation: false,
         }
     }
 }
@@ -1350,22 +1413,39 @@ pub fn serve_with_config(
     mut config: ServeConfig,
 ) -> UploadResult {
     let mut out = UploadResult::default();
+    let mut stream = stream;
     let peer_ip = match stream.peer_addr() {
         Ok(std::net::SocketAddr::V4(addr)) => u32::from(*addr.ip()),
         _ => 0,
     };
     let deadline = Instant::now() + timeout;
-    // 真实客户端在多条连接之间可能短暂停顿；5s 会把仍有用的连接误关。
-    // 但仍受整次任务 timeout 约束，不能无限等。
-    // 1 s 的读超时不是为了「判定断开」，而是给 idle watchdog 一个时间刻度：
-    // `wire::read_packet_pending` 会把半帧留在 pending 里，超时本身不丢字节。
-    let _ = stream.set_read_timeout(Some(timeout.min(Duration::from_secs(1))));
     // 写操作也必须有上限。W25 实测：aMule 2.3.3 在 6%–38% 之间会**停止读取自己的
     // socket**（内核 Recv-Q 里留着几百 KB 不动，客户端状态仍是 Downloading），
     // 这时我们会在 `send_frame` 里阻塞写，连 idle 重传的看门狗都轮不到执行，
     // 线程与连接一起被钉死。宁可 10s 后如实报错、让客户端重连换一条连接。
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
-    let mut link = Link::new(stream);
+    let mut link = if config.require_obfuscation {
+        // P0-05: no eD2k frame is read or written until the obfuscated
+        // client→server handshake is complete. Failure returns an honest
+        // observation; it never falls back to plaintext.
+        match obf::accept_server_handshake(&mut stream, timeout.min(Duration::from_secs(10))) {
+            Ok(cipher) => {
+                out.obfuscation_handshake_complete = true;
+                Link::new_obfuscated(stream, cipher)
+            }
+            Err(e) => {
+                out.error = Some(format!("obfuscation handshake: {e:?}"));
+                return out;
+            }
+        }
+    } else {
+        Link::new(stream)
+    };
+    // 真实客户端在多条连接之间可能短暂停顿；5s 会把仍有用的连接误关。
+    // 但仍受整次任务 timeout 约束，不能无限等。
+    // 1 s 的读超时不是为了「判定断开」，而是给 idle watchdog 一个时间刻度：
+    // `wire::read_packet_pending` 会把半帧留在 pending 里，超时本身不丢字节。
+    let _ = link.stream.set_read_timeout(Some(timeout.min(Duration::from_secs(1))));
     let peer_id = queue.lock().map(|mut q| q.new_peer()).unwrap_or(0);
     let mut held_slot = false;
     let mut current_file: Option<SharedFile> = None;
@@ -1711,6 +1791,7 @@ pub fn serve_with_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
 
     #[test]
     fn exact_part_boundary_has_extra_part_hash() {
@@ -1731,6 +1812,62 @@ mod tests {
         assert_eq!(f.hash(), crate::kad::md4(b"hello"));
         assert!(!f.needs_hashset());
         assert_eq!(f.blocks(), vec![(0, 5)]);
+    }
+
+    #[test]
+    fn obfuscated_link_roundtrips_ed2k_frames_after_server_handshake() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let cipher = obf::accept_server_handshake(&mut stream, Duration::from_secs(3))
+                .expect("server obfuscation handshake");
+            let mut link = Link::new_obfuscated(stream, cipher);
+            let packet = link.recv().expect("decrypted inbound frame");
+            link.send(packet.protocol, packet.opcode, b"answer")
+                .expect("encrypted outbound frame");
+            packet
+        });
+
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let dh = obf::generate_dh768().unwrap();
+        let mut client = obf::TcpStreamCipher::client_to_server_generated(
+            dh, 0x42, vec![], vec![0x11],
+        ).unwrap();
+        let first = client.first_frame().unwrap();
+        stream.write_all(&first).unwrap();
+
+        let mut server_public = [0u8; obf::PRIMESIZE_BYTES];
+        stream.read_exact(&mut server_public).unwrap();
+        let dh_step = client.push(&server_public).unwrap();
+        assert!(dh_step.response.is_none());
+        while !client.is_encrypting() {
+            let want = client.bytes_wanted().unwrap();
+            let mut chunk = vec![0u8; want];
+            stream.read_exact(&mut chunk).unwrap();
+            let step = client.push(&chunk).unwrap();
+            assert!(step.response.is_none());
+        }
+        let delayed = client.take_delayed_response().unwrap();
+        stream.write_all(&delayed).unwrap();
+        assert!(client.is_encrypting());
+
+        let mut query = w::frame(w::PROT_EMULE, 0x4A, b"query");
+        client.prepare_send(&mut query).unwrap();
+        stream.write_all(&query).unwrap();
+
+        let mut answer = [0u8; 128];
+        let n = stream.read(&mut answer).unwrap();
+        let plain = client.push(&answer[..n]).unwrap().payload;
+        let packet = w::parse_frame(&plain).unwrap();
+        assert_eq!(packet.protocol, w::PROT_EMULE);
+        assert_eq!(packet.opcode, 0x4A);
+        assert_eq!(packet.payload, b"answer");
+
+        let observed = server.join().unwrap();
+        assert_eq!(observed.protocol, w::PROT_EMULE);
+        assert_eq!(observed.opcode, 0x4A);
+        assert_eq!(observed.payload, b"query");
     }
 
     #[test]

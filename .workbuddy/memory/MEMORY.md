@@ -1,4 +1,4 @@
-# ColdRevive 长期记忆（v2.4.222，P0-03/P0-04/P1-01 定向观测）
+# ColdRevive 长期记忆（v2.4.223，P1-06 daemon gate / P0-05 强制入站混淆接线）
 
 细节查 `CHANGELOG.md`、`docs/06-plan/M3-REMAINING-BLOCKERS-2026-11-27.md`、
 `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`、`tests/ARCHIVE/`；逐日过程查 `.workbuddy/memory/`。
@@ -24,7 +24,8 @@
   HELLO TCP/ACK 修复；真机仅单 server/单 LAN peer 观测，不写公网普遍可用，不判 pass。
   P0-01/P1-01 有真实帧但候选未验证可达；P0-09/P0-06/P0-05 有正反观测，P0-06 干净 A/B 未复现。
   P0-03 受控 209↔210 LowID 回调、UDP 0x94→0x9A reask、UDP 0x95 direct callback 均已观测；真 server 仍 0x34/0x38。
-  P0-05 v2.4.215：768-bit DH+OS RNG、真 server 加密登录、UDP 0x97 解密、basic 握手，强制入站加密/多 server 未单测。
+  P0-05 v2.4.223：768-bit DH+OS RNG、真 server 加密登录、UDP 0x97 解密、basic 握手；
+  生产 `serve --require-obfuscation` 已强制入站握手并本地 TCP 回环，真 eMule 强制入站/多 server 未复测。
 - v2.4.216 运行时推进（未提交时也要保持此口径）：P0-04 修正 v2 IP 为网络序八字节，真 eMule
   `0x85/0x86` 本地验签 `true`，但 eMule 侧 credit 持久化未证明；`--peer-client-id` 记录本次
   LOCALCLIENT 绑定值 112.5.60.4。P0-07 `serve --emule-queue [--seed-uploaders N]` 已用
@@ -45,17 +46,22 @@
   未接生产 notes 调度、GUI 持久化与公网 KAD。
 - v2.4.221 P1-06：`declared_unused::dispatch_inbound` 已接 `udp-server stat|search`
   与 `compat declared-unused-live probe` 的真实 UDP 收包路径；本地 echo 5 帧全 `Ignore`，
-  真 public server 与 209 KAD 发 no-op 后 `reply_count=0`。生产 daemon 通用 UDP 分发器未接，
-  不生成回复、不判 pass。
+  真 public server 与 209 KAD 发 no-op 后 `reply_count=0`。v2.4.223 已接生产 daemon
+  `spawn_udp` 的 `0xE3/0xE4` 二进制收包路径，`/status` 报只读计数；仍不生成回复、不判 pass。
 - v2.4.222：P0-03 用 209 真 userhash 登录真 server，209 HighID / 210 LowID 两臂 `0x1C` 后仍只有
   `0x34/0x38`，210 无 UDP callback。P0-04 `emule-probe --request-file` 验签后发 `0x48`，真 eMule
   回 `0x55 len=0` 后超时，`clients.met` 与 `eMule\logs` 均无 credit 持久化证据。P1-01 源码确认
   `MP_SHOWLIST=10106` / `IDC_CLIENTLIST=2630`，跨进程送 `WM_COMMAND` 可送达，但编排连接先被
   eMule 关闭（`os error 10054`），无 browse opcode/counter。P0-07 对真 eMule 发 `0x48`：
   重启后收到 `0x4C`、`0x55 len=0` 后超时，`rank_opcode` 为空。四项仍 `evidence_valid_for_pass=false`。
+- v2.4.223：P1-06 `dispatch_inbound` 接入 coldrevived 通用 UDP 收包，3 条测试含真实 UDP socket；
+  P0-05 `accept_server_handshake` + `serve --require-obfuscation` + `Link` RC4 收发，
+  本地真实 TCP 回环完成握手并往返 `0x4A`。两者均 `evidence_valid_for_pass=false`；
+  PROTO v2.26、DOC-49 v2.7（§0.1.16）、CHANGELOG v2.4.223。
 - 未闭环：P0-03 真 server/KAD buddy；P0-04 eMule credit 持久化；P0-07 真 eMule 排队对拍；
-  P0-08 生产状态机/双向真机；P1-01 真 eMule GUI 反向浏览、P1-02 生产下载调度/多文件同源真机、
-  P1-03 GUI 评论持久化/生产 notes、P1-06 生产 daemon 通用 UDP 分发器；公网 119 KAD BLOCKED。
+  P0-08 生产状态机/双向真机；P0-05 真 eMule 强制入站/多 server；
+  P1-01 真 eMule GUI 反向浏览、P1-02 生产下载调度/多文件同源真机、
+  P1-03 GUI 评论持久化/生产 notes、P1-06 公网行为差异（daemon gate 已接）；公网 119 KAD BLOCKED。
   WebUI 八页已接（无消息/IRC），页面完成≠功能完备。
 - 回归：v2.4.222 首轮 `server_satisfies_amule_style_sliding_window` 因 Windows os error 10060
   flaky FAIL；隔离 8/8、干净全量 921 passed / 0 failed / 3 ignored（pre-existing cr-nat fairness

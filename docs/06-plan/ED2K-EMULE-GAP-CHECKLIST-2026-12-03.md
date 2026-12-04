@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 2.6
+version: 2.7
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -43,7 +43,7 @@ updated: 2026-12-04
 | P0-05 | `coldrevive-ed2k obfuscated-handshake --host 192.168.1.209:31969` | 明文 0x4C 取真 userhash；非 DH basic obfuscation 的 marker+randomKeyPart+RC4 hello 被真 eMule 接受，sync 应答完成状态机，加密 0x01 得到加密应答；2026-12-04 random key part/marker 改用 OS CSPRNG 后重采仍接受 | `tests/e2e/w25-daemon/reports/ed2k-obfuscation-real-emule-20261203.json`、`ed2k-obfuscation-real-emule-osrng-20261204-20261204T081922Z.json` |
 
 > 209 的 `SeeShare` 为验证非空解码临时从 2（vsfaNobody）改为 0（vsfaEverybody），测试后已按备份原字节恢复并复测为空；两份配置 sha256 与恢复核验记在上表证据中。
-> P0-09 的 UDP 端点 4244 = TCP 4232 + 12（`ServerList.cpp:305` 规则）；P0-06 的公告注册观测正反不一致，如实保留；P0-05 的 client↔client basic 与 client↔server DH/UDP 三条真机路径见 §0.1.8，强制加密入站场景仍未单独复测。
+> P0-09 的 UDP 端点 4244 = TCP 4232 + 12（`ServerList.cpp:305` 规则）；P0-06 的公告注册观测正反不一致，如实保留；P0-05 的 client↔client basic 与 client↔server DH/UDP 三条真机路径见 §0.1.8，强制加密入站生产路径见 §0.1.16，真 eMule 强制加密入站场景仍未单独复测。
 > 五项均只记录真实观测：**不判 pass、不报可达率、不外推公网普遍可用**。
 
 ### 0.1.2 剩余 17 个源码 pin 模块的 CLI 诊断接线（2026-12-03）
@@ -63,7 +63,7 @@ updated: 2026-12-04
 | `a4af` | P1-02 | `compat a4af parse-link\|simulate`；`compat a4af-live swap-probe` | 链接/source/hostname 解析与 swap 评分真实计算；OS 解析器真实解析 hostname 后，同源复用走 `decide_swap`+`apply_swap` 并核对 source 归属迁移 | 未接生产下载调度；无多文件同源真机下载；`www.qq.com` 仅解析不发包 |
 | `comments` | P1-03 | `compat comments check`；`compat comments-live notes-probe` | rating/spam/notes tag 编解码自检；真实 UDP 对 209 eMule 发 `0x45` STORENOTES 并由 `0x4B` 回显 ACK，随后 `0x35→0x3B` 读回 note tag 并聚合评分/评论（§0.1.13） | 合成责任区内 target；未接生产 notes 发布/持久化；eMule GUI 评论读写与公网 KAD 未闭合 |
 | `kad_keyword` | P1-05 | `compat kad-keyword check\|probe` | get_words/表达式树/publish/search/results 编解码自检；`probe` 明确标记模块无 socket API、不发包 | 未接现有 KAD 搜索状态机；真实关键词对拍未做 |
-| `declared_unused` | P1-06 | `compat declared-unused policy`；`compat declared-unused-live probe` | 按域列出 send-only/declared-unused/live 策略表；`dispatch_inbound` 已接 `udp-server stat|search` 与 live probe 的真实 UDP 接收路径，本地 echo 5 帧全 `Ignore`，真 server/209 KAD 发 no-op 后无回复（§0.1.14） | 未接生产 daemon 的通用 UDP 分发器；不扩展语义、不判 pass |
+| `declared_unused` | P1-06 | `compat declared-unused policy`；`compat declared-unused-live probe`；`coldrevived /status` 的 `declared_unused_gate` | 按域列出 send-only/declared-unused/live 策略表；`dispatch_inbound` 已接 `udp-server stat|search`、live probe 与生产 daemon 通用 UDP 收包循环（§0.1.14/§0.1.16）；本地 echo 5 帧全 `Ignore`，真 server/209 KAD 发 no-op 后无回复 | 生产 daemon 只按源码表静默丢弃，不扩展语义、不生成回复；无真机 pass，不判 pass |
 | `partmet` | P2-01 | `compat partmet check\|inspect\|write` | 三种版本头/gap/unknown tag/64-bit size 解析与显式文件生成 | 未接断点续传运行时；无真 eMule part.met 交换 |
 | `throttle` | P2-02 | `compat throttle check\|measure` | token/credit/sleep/slot/download limiter 真实计算；本地 SystemClock+sink 200 ms 短时观测 | 未替换 `serve` 的发送路径；无稳态速率 A/B |
 | `proxy` | P2-03 | `compat proxy check\|connect` | SOCKS4/4a/5/HTTP CONNECT 帧与应答解析；本地 SOCKS5 握手真实达到 Established | 未接 daemon 默认路径；无各类型 live proxy 矩阵 |
@@ -188,7 +188,9 @@ updated: 2026-12-04
 > `ed2k-udp-server-obfuscated-search-real-20261204-20261204T081829Z.json`、
 > `ed2k-obfuscation-real-emule-osrng-20261204-20261204T081922Z.json`，归档
 > `TEST-RUNS-2026-12-04.md`（P0-05-OBFU，INFO）。
-> P0-05 的三条源码 pin 路径已走真机 socket；强制加密入站偏好与多 server 仍需独立证据。
+> P0-05 的三条源码 pin 路径已走真机 socket；生产 `serve --require-obfuscation`
+> 又补上强制加密入站的服务端握手/收发路径与本地真实 TCP 回环（§0.1.16）。
+> 真 eMule 强制加密入站偏好与多 server 仍需独立证据。
 
 ### 0.1.9 P0-04/P0-07/P0-08 运行时证据补齐（2026-12-04）
 
@@ -300,7 +302,8 @@ updated: 2026-12-04
 
 > 证据：`p1-06-declared-unused-{local-echo,public-server,real-kad}-20261204.json`，
 > 归档 `TEST-RUNS-2026-12-04.md`（P1-06-LIVE，INFO）。输出
-> `evidence_valid_for_pass=false`；生产 daemon 的通用 UDP 分发器未接，不判 pass。
+> `evidence_valid_for_pass=false`；生产 daemon 的通用 UDP 分发器已于 §0.1.16 接上，
+> 但只按源码表丢弃、不生成回复，不判 pass。
 
 ### 0.1.15 P0-03/P0-04/P1-01 定向继续观测（2026-12-04）
 
@@ -316,6 +319,20 @@ updated: 2026-12-04
 
 > 证据：`tests/ARCHIVE/evidence/p0-03-p0-04-p1-01-20261204T1430Z/`（含 MANIFEST），
 > 归档 `TEST-RUNS-2026-12-04.md`（P0-03 / P0-04 / P1-01，INFO）。
+
+### 0.1.16 P1-06 / P0-05 生产接线补齐（2026-12-04）
+
+> 在未到点的 K-03/K-08 定时窗口之外补两项生产接线。两者都有本地真实
+> socket 测试，但“接线完成”不等于真机 pass；`evidence_valid_for_pass=false`，
+> G4 / R-02 / 六字段与 K-03 / K-08 判据不变。
+
+| 项目 | 接线 | 验证 | 仍未闭合 |
+|---|---|---|---|
+| P1-06 | `coldrevived::spawn_udp` 在 STUN/JSON 分发前对二进制 `0xE3`/`0xE4` 帧按域调用 `dispatch_inbound`；`Ignore` 静默丢弃，其余保持原路径。`/status` 新增只读 `declared_unused_gate` 计数 | 3 条测试：源码表忽略/放行、STUN/JSON/短帧不进 gate、真实 UDP socket 收包后 `ignored=2`/`unknown=1` | 未在公网 server/KAD 上证明行为差异；不生成回复、不判 pass |
+| P0-05 | `obfuscation::accept_server_handshake` 用 OS RNG 完成 768-bit DH 服务端握手；`ServeConfig.require_obfuscation` 与 `serve --require-obfuscation` 在读取任何 eD2k 帧前强制握手，`Link` 对后续帧做 RC4 收发 | 本地真实 TCP 回环完成 handshake，并双向往返 `0x4A`/`PROT_EMULE` 帧；明文默认路径逐字节不变 | 真 eMule 强制加密入站偏好、多 server UDP key 表与公网行为未复测，不判 pass |
+
+> 证据：`tests/ARCHIVE/evidence/p1-06-daemon-gate-20261204/`、
+> `tests/ARCHIVE/evidence/p0-05-obfuscation-serve-20261204/`。
 
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
@@ -345,7 +362,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 真 eMule 0.60d 与 222 aMule 源字典 ACK+反向检索闭环（§0.1.5）；公网 aMule、路由维护/FIND_VALUE_MORE 仍未闭合 |
 | P0-03 | `callback.rs` | 11 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin；UDP 头 `[0xC5][opcode]`（非 TCP len32），受控 209↔210 走通 `0x94→0x9A` 与 `0x95→0x01/0x4C`（§0.1.10） | 未接入生产连接状态机；真 server 0x35、真 eMule buddy ID 匹配、UDP tail 字段仍保持 opaque |
 | P0-04 | `secure_ident.rs` | 10 | 0x85/0x86/0x87、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定、challenge/badguy 按源码 pin；OS CSPRNG keygen、PKCS#8 `cryptkey.dat`、v2 IP 网络序 | 真 eMule 0x86 本地验签通过（§0.1.9）；eMule 侧 credit 持久化未证明，不判 pass |
-| P0-05 | `obfuscation.rs` | 15 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手、768-bit DH 模幂与 OS CSPRNG、fallback 按源码 pin | CLI 接线 + 真 eMule basic、真 server DH、真 server UDP 混淆三条观测完成（§0.1.8）；强制加密入站场景与多 server 未复测 |
+| P0-05 | `obfuscation.rs` | 15 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手、768-bit DH 模幂与 OS CSPRNG、fallback 按源码 pin | CLI 接线 + 真 eMule basic、真 server DH、真 server UDP 混淆三条观测完成（§0.1.8）；生产 `serve --require-obfuscation` 已本地 TCP 回环（§0.1.16）；真 eMule 强制入站与多 server 未复测 |
 | P0-06 | `shared_publish.rs` | 11 | 扫描/单 hash 互斥/懒 hashset/known 库/0x15 发布包按源码 pin | CLI 接线 + 真实 server 0x15 与 known.met 往返观测完成；注册正反不一致、known2.64 未落盘、未判 pass |
 | P0-07 | `emule_queue.rs` | 10 | score 公式、friend slot、15 分钟 bonus、LowID=0、动态 slot、QueueRank 12B 按源码 pin；生产 `serve` 已接管上传队列 | 受控 seed 夹具下 rank 1 真 TCP 送达（§0.1.9）；未与真 eMule 排队位置对拍，不判 pass |
 | P0-08 | `i64wire.rs` | 7 | 0xA1/0xA2/0xA3、FileIdentifier、0xA9/0xB0 与 u64 边界按源码 pin | 真实 TCP 跨 4 GiB `0xA3→0xA2` 落地 SHA-256 一致（§0.1.9）；未接生产状态机/非双向，不判 pass |
@@ -355,7 +372,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P1-03 | `comments.rs` | 12 | rating 打包（HIBYTE=percent）、spam threshold、notes tag 顺序按源码 pin | 持久化学习循环简化；未真机 KAD notes |
 | P1-04 | `i64wire.rs` | 7 | 0x92/0x93/0xA4/0xA9/0xB0 选择与 payload 按源码 pin | legacy 子包 schema 未逐一展开 |
 | P1-05 | `kad_keyword.rs` | 9 | get_words、布尔表达式树、publish/search/results、notes 集成按源码 pin | 209 真 eMule 责任区内 key-hex 发布/检索闭环（§0.1.5）；自然 term 公网命中、表达式树/notes、222 aMule 仍未闭合 |
-| P1-06 | `declared_unused.rs` | 7 | 0x9C/0x9E/0xA0/0xA1/0xA4 与 Kad1 no-op 逐项核对；纠正 0x30/0x32/0x40 为 send-only；领域 gate 接入 UDP 接收路径 | 生产 daemon 通用 UDP 分发器未接；不生成回复、不判 pass |
+| P1-06 | `declared_unused.rs` | 7 | 0x9C/0x9E/0xA0/0xA1/0xA4 与 Kad1 no-op 逐项核对；纠正 0x30/0x32/0x40 为 send-only；领域 gate 接入 UDP 接收路径 | 生产 daemon 通用 UDP 分发器已接（§0.1.16）；不生成回复、不判 pass |
 | P2-01 | `partmet.rs` | 10 | 三种 part.met 版本、gap、未知 tag、64-bit size 按源码 pin | 未接文件 IO；无真 eMule part.met 交换 |
 | P2-02 | `throttle.rs` | 6 | 上行 token/credit/sleep、控制包优先、下行延迟、slot limit 按源码 pin | socket 为 trait 边界；未稳态速率 A/B |
 | P2-03 | `proxy.rs` | 20 | SOCKS4/4a/5、HTTP CONNECT、错误码与状态机按源码 pin | 未接真实 TCP；无 live proxy 验证 |
@@ -373,7 +390,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | E4 帧修复后已有真 eMule 0.60d 与 222 aMule 的 ACK+反向检索闭环（§0.1.5）；公网 aMule 与路由维护仍未闭合 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索已归档；公网普遍可用仍需独立证据 |
 | P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 源码 pin + `CallbackController`；209↔210 受控 relay 双机 LowID 回连已走真 TCP，公网 server 仍无 `0x35/0x36`（§0.1.7） | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 受控双机 LowID 已归档；KAD buddy / UDP reask 与真 server callback 仍未闭合 |
 | P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 源码 pin；209↔210 注入密钥双向验签（§0.1.7）；真 eMule `0x85/0x86` 本地验签通过、v2 IP 网络序已修正（§0.1.9） | 384-bit OS CSPRNG keygen、PKCS#8 `cryptkey.dat`、PKCS#1 v1.5 SHA-1、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | eMule 侧 credit 持久化/改 IP 后 score 归属同一 userhash 仍未证明 |
-| P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 源码 pin + 三条 CLI 真机路径：client↔client basic（OS RNG）、client↔server DH + 加密 `0x01/0x40`、server UDP key + 加密 `0x90/0x99`（§0.1.8） | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 多 server 与真 eMule 强制加密入站场景仍未单独复测；不外推公网普遍可用 |
+| P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 源码 pin + 三条 CLI 真机路径：client↔client basic（OS RNG）、client↔server DH + 加密 `0x01/0x40`、server UDP key + 加密 `0x90/0x99`（§0.1.8） | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 生产强制入站握手已本地回环（§0.1.16）；多 server 与真 eMule 强制加密入站场景仍未单独复测；不外推公网普遍可用 |
 | P0-06 | 共享目录扫描、后台 hash、hash 库持久化与主动发布 `OP_OFFERFILES 0x15` | `SharedFileList.cpp:412,753,791,1215,1377`；`KnownFile.cpp:348,497,943`；`AICHSyncThread.cpp:48`；`Opcodes.h:161` | 源码 pin + CLI `offer-files`；真实文件扫描/hash、known.met 往返、真实 server 0x15 已观测（见 §0.1.1）；一次登记被独立连接看到、另一次 A/B 未复现 | `.met`/`known.met`/`known2.64` 兼容、单 hash 线程互斥、懒生成 hashset、发布包 tag 顺序一致 | 重启后共享集与 hashset 保持；已知发布登记不稳定，未闭合 |
 | P0-07 | 完整上传队列：QueueScore、好友槽、文件优先级、动态槽位、QueueRank | `UploadQueue.cpp:307,388,423,538,693,807,868,1080`；`UploadClient.cpp:144,157,193`；`UploadBandwidthThrottler.cpp:312` | `emule_queue.rs` 源码 pin + `EmuleUploadQueue`；209↔210 真 TCP 上 harness 曾在 legacy `0x5C` 下放 12 B rank 3（§0.1.7，仅 codec 观测）；生产 `serve --emule-queue` 已接管并在受控夹具下按 extended `0x60` 回 12 B rank 1（§0.1.9） | score = 等待秒数 × credit ratio × file-prio 因子、15 分钟 bonus cap、friend slot `0x0FFFFFFF`、LowID offline=0、动态 slot 公式一致 | 真 eMule 排队位置与本项目计算值逐项对拍 |
 | P0-08 | >4 GiB：I64 包 `0xA1/0xA2/0xA3`、FileIdentifier `0xA9/0xB0`、64-bit tag | `Opcodes.h:277-286`；`ListenSocket.cpp:544-584,930-1128`；`PartFile.cpp` | `i64wire.rs` 源码 pin + 真实 TCP 稀疏文件 `0xA3→0xA2`，偏移 4 GiB+4096 落地 SHA-256 一致（§0.1.9） | 64-bit offset 字节序、FileIdentifier(MD4+size+AICH)、multipacket 嵌套与边界一致 | 接入生产下载/上传状态机；>4 GiB 真机双向传输 |
@@ -388,7 +405,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 源码 pin `comments.rs`；`compat comments-live notes-probe` 对真 eMule 完成 `0x45` STORENOTES ACK 与 `0x35→0x3B` 读回，note tag 解码后 `aggregate_notes` 得 `has_comment=true`/`rated_count=1`/`user_rating=Good`（§0.1.13） | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | 真机发布/读取已归档；eMule GUI 写入评论/评分、持久化学习循环与公网 KAD notes 仍未闭合 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |
 | P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据；209 真 eMule 责任区内 key-hex 闭环已归档（§0.1.5），自然 term/表达式树/notes 仍未闭合 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍（key 覆盖臂）；公网自然 term 命中仍需独立证据 |
-| P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 源码 pin + `dispatch_inbound` gate；`udp-server stat|search` 与 live probe 真实 UDP 观测（§0.1.14） | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 + 三臂真实 UDP 报告；生产 daemon 通用分发器未接，不判 pass |
+| P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 源码 pin + `dispatch_inbound` gate；`udp-server stat|search` 与 live probe 真实 UDP 观测（§0.1.14） | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 + 三臂真实 UDP 报告；生产 daemon 通用分发器已接（§0.1.16），仍不生成回复、不判 pass |
 
 ## P2：本地健壮性与 UX
 

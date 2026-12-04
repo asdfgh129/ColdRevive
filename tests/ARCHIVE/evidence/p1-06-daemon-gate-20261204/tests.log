@@ -1,0 +1,11 @@
+   Compiling coldrevived v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevived)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.01s
+     Running unittests src\main.rs (target\debug\deps\coldrevived-242c8b13433b3cc7.exe)
+
+running 3 tests
+test declared_unused_gate_tests::daemon_udp_gate_ignores_only_source_pinned_opcodes ... ok
+test declared_unused_gate_tests::daemon_udp_gate_leaves_stun_json_and_short_frames_untouched ... ok
+test declared_unused_gate_tests::daemon_udp_receive_loop_counts_gate_decisions ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 107 filtered out; finished in 0.02s
+

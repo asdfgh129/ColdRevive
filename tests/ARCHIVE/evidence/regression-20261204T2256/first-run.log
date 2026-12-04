@@ -1,0 +1,720 @@
+   Compiling coldrevive-ed2k v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-ed2k)
+   Compiling coldrevived v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevived)
+warning: variable does not need to be mutable
+   --> src\crates\cr-wake\src\lib.rs:189:13
+    |
+189 |         let mut r = build_req(b"seed", "hash-one", "infohash");
+    |             ----^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cr-wake` (lib test) generated 1 warning (run `cargo fix --lib -p cr-wake --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.15s
+     Running unittests src\main.rs (target\debug\deps\coldrevive_agent-620e85e7b2950573.exe)
+
+running 5 tests
+test tests::health_endpoint_parses_loopback_authority ... ok
+test tests::health_payload_requires_200_and_ok_status ... ok
+test tests::parse_args_defaults_and_required_child ... ok
+test tests::parse_args_keeps_child_args_in_order ... ok
+test tests::restart_only_on_abnormal_exit_with_budget ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_cli-8456bc6e543b0113.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_dht-2cf58f9ce77594e3.exe)
+
+running 3 tests
+test tests::literal_ip_port_passes_through ... ok
+test tests::garbage_is_rejected_with_explicit_error ... ok
+test tests::hostname_is_resolved_to_ipv4 ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_ed2k-efc19a37ea7a69c9.exe)
+
+running 49 tests
+test compat::compat_p0::tests::callback_check_json_covers_all_opcodes_without_pass_evidence ... ok
+test compat::compat_p0::tests::i64wire_check_json_records_actual_frame_lengths ... ok
+test compat::compat_p0::tests::kad_check_json_reports_local_self_check_only ... ok
+test compat::compat_p0::tests::kad_probe_requires_public_for_non_local_target ... ok
+test compat::compat_p0::tests::callback_probe_server_requires_public_for_non_local_target ... ok
+test compat::compat_p0::tests::queue_simulate_json_reports_ranking_without_pass ... ok
+test compat::compat_p0::tests::reask_tcp_json_parses_callback_frame_without_pass ... ok
+test compat::compat_p1::tests::a4af_simulate_exposes_swap_gates_without_pass_evidence ... ok
+test compat::compat_p1::tests::comments_check_covers_rating_spam_and_notes_order ... ok
+test compat::compat_p1::tests::a4af_parse_link_reports_real_fields_without_pass_evidence ... ok
+test compat::compat_p1::tests::comments_notes_file_is_explicitly_unsupported ... ok
+test compat::compat_p1::tests::declared_unused_lookup_keeps_client_domain_out_of_scope ... ok
+test compat::compat_p1_live::tests::declared_unused_probe_frames_match_source_tables ... ok
+test compat::compat_p1::tests::declared_unused_policy_classifies_kad_and_server_tables ... ok
+test compat::compat_p1_live::tests::notes_default_target_is_inside_peer_tolerance_zone ... ok
+test compat::compat_p1::tests::kad_keyword_probe_requires_public_for_non_local_target ... ok
+test compat::compat_p2_io::tests::batch_import_check_reports_priority_rules_and_false_evidence ... ok
+test compat::compat_p1::tests::kad_keyword_check_covers_words_tree_publish_search_and_results ... ok
+test compat::compat_p2_io::tests::partmet_check_covers_versions_gaps_and_false_evidence ... ok
+test compat::compat_p2_io::tests::preview_check_exercises_wire_and_grab_without_launching ... ok
+test compat::compat_p2_net::tests::proxy_connect_requires_public_for_non_local_proxy ... ok
+test compat::compat_p2_net::tests::proxy_check_emits_false_evidence_and_request_bytes ... ok
+test compat::compat_p2_net::tests::run_dispatch_rejects_unknown_subcommands ... ok
+test compat::compat_p2_net::tests::throttle_check_emits_false_evidence_and_real_computation ... ok
+test compat::compat_p2_net::tests::upnp_probe_requires_public_for_non_local_gateway ... ok
+test compat::compat_p2_net::tests::upnp_check_emits_false_evidence_and_fallback_chain ... ok
+test tests::kad_source_frame_uses_kad_header_not_ed2k_tcp_header ... ok
+test tests::get_sources_cli_request_body_matches_downloadqueue_layout ... ok
+test tests::offer_files_cli_packet_follows_emule_create_offered_file_layout ... ok
+test tests::pacer_defaults_match_g0_rate ... ok
+test tests::obfuscation_cli_uses_non_protocol_marker_and_basic_handshake ... ok
+test tests::parse_key_hex_accepts_exact_32_hex_and_rejects_junk ... ok
+test tests::parses_kad_search_res_with_a_real_tag_shape ... ok
+test tests::production_hello_req_never_sets_amule_asserting_misc_bit ... ok
+test tests::rejects_strn_tag_on_kad_path ... ok
+test tests::shared_browse_cli_decodes_captured_real_emule_answer ... ok
+test tests::shared_browse_cli_request_mapping_matches_emule_listensocket ... ok
+test tests::udp_search_result_framing_keeps_inter_record_headers ... ok
+test tests::udp_server_cli_frames_match_emule_server_list_codec ... ok
+test compat::compat_p2_io::tests::categories_check_and_load_report_false_evidence ... ok
+test compat::compat_p2_io::tests::partmet_inspect_parses_real_file_and_write_requires_out ... ok
+test tests::stun_on_kad_socket_reads_xor_mapped_address ... ok
+test compat::compat_p2_io::tests::categories_classify_uses_real_path_name ... ok
+test compat::compat_p2_io::tests::partmet_write_creates_file_only_with_explicit_out ... ok
+test compat::compat_p0::tests::kad_nodes_parses_real_local_file ... ok
+test compat::compat_p2_io::tests::corrupted_check_and_verify_report_false_evidence ... ok
+test compat::compat_p2_io::tests::preview_inspect_reads_wire_packet_and_reports_false_evidence ... ok
+test compat::compat_p2_io::tests::batch_import_writes_report_only_with_explicit_out ... ok
+test compat::compat_p0::tests::secure_ident_check_json_marks_non_csprng_and_no_pass ... ok
+
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.29s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_fairness_probe-1d3121c0be50417c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_nat-980a01ed9602644a.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_relay-7072f9b9c511b529.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevive_relaybench-dbe32d75c8368be7.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\coldrevived-242c8b13433b3cc7.exe)
+
+running 110 tests
+test beta_telemetry::tests::consent_defaults_are_off_in_config_shape ... ok
+test beta_telemetry::tests::day_index_stops_at_window_end ... ok
+test beta_telemetry::tests::path_vocabulary_never_conflates_static_dnat_or_relay ... ok
+test beta_telemetry::tests::failure_reason_drops_ip_port_and_limits_length ... ok
+test bt::tests::compact_tracker_response_is_valid_bencode_prefix ... ok
+test bt::tests::no_peer_yields_empty_bencode_peer_list ... ok
+test blacklist_tests::empty_blacklist_blocks_nobody ... ok
+test beta_telemetry::tests::node_hash_is_stable_and_salt_sensitive ... ok
+test beta_telemetry::tests::event_shape_matches_export_contract ... ok
+test blacklist_tests::blacklist_matches_ip_not_port ... ok
+test bt::tests::noncompact_tracker_response_contains_peer_dict ... ok
+test bt::tests::scrape_echoes_binary_info_hash ... ok
+test bt::tests::scrape_without_info_hash_is_empty_files_dict ... ok
+test byte_accounting_tests::byte_accounting_never_claims_peer_receipt ... ok
+test commands::tests::metrics_timeout_keeps_legacy_default_and_bounds_public_window ... ok
+test declared_unused_gate_tests::daemon_udp_gate_ignores_only_source_pinned_opcodes ... ok
+test declared_unused_gate_tests::daemon_udp_gate_leaves_stun_json_and_short_frames_untouched ... ok
+test dht_daemon::tests::disabled_status_is_explicit_and_silent ... ok
+test dht_daemon::tests::gate_audit_is_exposed_in_health_immediately ... ok
+test dht_daemon::tests::last_cycle_status_is_not_sticky ... ok
+test data_plane::tests::punched_socket_registration_carries_real_bytes ... ok
+test data_plane::tests::punched_inbound_splice_reaches_engine_listener ... ok
+test dht_daemon::tests::run_config_follows_p1_limits ... ok
+test data_plane::tests::punched_inbound_waking_restores_handshake_prefix ... ok
+test dht_daemon::tests::unreachable_bootstrap_is_recorded_as_failure ... ok
+test duplicate_task_tests::finished_task_without_output_is_reported_not_fabricated ... ok
+test ed2k_tasks::tests::link_uses_real_content_hash_and_reports_hashset_requirement ... ok
+test guard_bind_tests::explicit_engine_listen_does_not_drag_the_proxy_onto_loopback ... ok
+test guard_bind_tests::without_external_mapping_the_proxy_binds_exactly_where_the_engine_would ... ok
+test idle::tests::pause_failure_keeps_task_active_and_does_not_lie ... ok
+test idle::tests::seed_tasks_keyed_by_infohash_still_updates_shadow_state ... ok
+test idle::tests::sleeps_all_hot_tasks_and_keeps_shadow_entries ... ok
+test idle::tests::stale_scheduler_record_is_cleaned_without_fake_pause ... ok
+test logredact::tests::tag_is_stable_distinct_and_irreversible ... ok
+test nat_auto::tests::disabled_status_is_explicit ... ok
+test data_plane::tests::punched_socket_reregistration_serves_a_second_session ... ok
+test nat_auto::tests::status_label_reflects_real_attempt_records ... ok
+test nat_path::tests::advertisement_json_roundtrip_keeps_all_endpoints ... ok
+test nat_path::tests::discovered_port_override_accepts_only_nonzero_u16 ... ok
+test nat_path::tests::empty_report_has_no_public_egress_and_no_fake_mapping ... ok
+test nat_path::tests::holder_handoff_role_is_explicit_and_fail_closed ... ok
+test nat_path::tests::only_live_relay_only_declaration_skips_direct ... ok
+test nat_path::tests::plan_json_marks_evidence_as_not_valid_for_pass ... ok
+test declared_unused_gate_tests::daemon_udp_receive_loop_counts_gate_decisions ... ok
+test nat_path::tests::punch_targets_separate_syn_port_from_engine_bridge_key ... ok
+test nat_path::tests::shared_nonce_accepts_exactly_16_bytes_and_rejects_garbage ... ok
+test nat_path::tests::stun_datagram_detector_matches_rfc5389_binding_response ... ok
+test nat_path::tests::tampered_advertisement_is_rejected ... ok
+test p1_config::tests::beta_telemetry_explicit_consent_is_parsed ... ok
+test p1_config::tests::beta_telemetry_is_opt_in_by_default ... ok
+test p1_config::tests::defaults_keep_legacy_behavior ... ok
+test p1_config::tests::dht_limits_default_and_reject_zero ... ok
+test p1_config::tests::dht_public_announce_defaults_to_closed ... ok
+test p1_config::tests::explicit_values_are_parsed ... ok
+test p1_config::tests::health_never_carries_the_secret_value ... ok
+test p1_http_tests::jsonrpc_control_methods_are_dispatched_not_unsupported ... ok
+test nat_path::tests::public_status_ties_config_to_listen_and_announce ... ok
+test p1_http_tests::rpc_secret_blocks_mutating_calls_without_leaking_it ... ok
+test p1_http_tests::web_ui_and_openapi_do_not_shadow_existing_endpoints ... ok
+test punch_route::tests::nonce_is_not_all_zero ... ok
+test punch_route::tests::state_defaults_to_disabled_and_records_only_real_routes ... ok
+test p1_http_tests::websocket_upgrade_sends_real_rfc6455_text_frame ... ok
+test qos_seed::tests::default_ratio_sets_a_real_engine_cap ... ok
+test qos_seed::tests::observes_only_real_engine_deltas ... ok
+test qos_seed::tests::ratio_zero_leaves_engine_untouched ... ok
+test ratelimit::tests::burst_is_allowed_then_rejected_with_retry_hint ... ok
+test ratelimit::tests::ip_table_is_bounded ... ok
+test ratelimit::tests::limits_are_per_ip ... ok
+test ratelimit::tests::tokens_refill_over_time ... ok
+test relay_sub::tests::concrete_bind_is_used_verbatim ... ok
+test relay_sub::tests::dial_target_only_exists_for_enabled_holder ... ok
+test relay_sub::tests::holder_carrier_label_follows_opt_in_carrier ... ok
+test dht_daemon::tests::loopback_cycle_announces_real_active_seed ... ok
+test dht_daemon::tests::cycle_budget_caps_announce_attempts ... ok
+test relay_sub::tests::wildcard_bind_uses_loopback_for_local_delivery ... ok
+test rpc_tests::ack_url_follows_requester_network ... ok
+test rpc_tests::adduri_accepts_both_param_layouts ... ok
+test rpc_tests::adduri_fetches_and_parses_real_torrent ... ok
+test rpc_tests::health_answers_promptly_even_with_data_plane_enabled ... ok
+test rpc_tests::https_is_rejected_instead_of_silently_downgraded ... ok
+test rpc_tests::non_200_is_an_error_not_an_empty_torrent ... ok
+test rpc_tests::seed_task_is_chosen_by_infohash_and_never_by_luck ... ok
+test sched::tests::activate_failure_releases_the_slot_and_restores_evicted ... ok
+test sched::tests::already_active_but_engine_cold_self_heals ... ok
+test sched::tests::first_wake_activates_once ... ok
+test sched::tests::full_pool_pauses_the_evicted_task_before_activating ... ok
+test sched::tests::pause_failure_is_reported_but_wake_still_serves ... ok
+test data_plane::tests::udp_attach_registers_tunnel_when_holder_confirms ... ok
+test sched::tests::repeat_wake_does_not_re_activate_live_task ... ok
+test sysres::tests::cpu_rate_is_cpu_delta_over_wall_delta ... ok
+test sysres::tests::cpu_unavailable_is_not_zero_and_keeps_last_known_value ... ok
+test sysres::tests::first_observe_only_sets_baseline ... ok
+test sysres::tests::missing_rss_stays_none_and_is_not_zeroed ... ok
+test sysres::tests::rate_is_delta_over_elapsed ... ok
+test sysres::tests::too_short_interval_does_not_fabricate_spike ... ok
+test ui_api::tests::action_args_are_bounded_and_strings_only ... ok
+test ui_api::tests::config_json_never_leaks_credentials ... ok
+test ui_api::tests::server_search_rejects_bad_inputs_without_network ... ok
+test ui_api::tests::server_search_requires_explicit_public_opt_in ... ok
+test relay_sub::tests::tcp_subscription_splices_open_to_local_engine ... ok
+test data_plane::tests::punched_inbound_waking_refusal_does_not_splice ... ok
+test sched::tests::real_engine_eviction_pauses_the_previous_seed ... ok
+test data_plane::tests::punched_inbound_wrong_engine_listen_does_not_fabricate_success ... ok
+test data_plane::tests::udp_attach_without_peer_confirmation_fails_honestly ... ok
+test data_plane::tests::attach_without_peer_confirmation_fails_honestly ... ok
+test ed2k_tasks::tests::daemon_serve_download_roundtrip_records_real_result ... ok
+test ed2k_tasks::tests::serve_accepts_parallel_connections_and_reaps_queued_peers ... ok
+test relay_sub::tests::udp_subscription_survives_idle_reaping_and_still_delivers ... ok
+test nat_auto::tests::explicit_unavailable_location_reports_real_failure ... ok
+test relay_sub::tests::all_relays_down_reports_every_endpoint ... ok
+
+test result: ok. 110 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.17s
+
+     Running unittests src\lib.rs (target\debug\deps\cr_api-ccd2e4fce4e75435.exe)
+
+running 22 tests
+test rpc::tests::no_secret_keeps_legacy_behavior ... ok
+test rpc::tests::health_exposes_only_enabled_flag ... ok
+test rpc::tests::mutating_call_requires_matching_token ... ok
+test rpc::tests::exposure_requires_secret_only_outside_loopback ... ok
+test tests::default_exposure_is_loopback_only ... ok
+test rpc::tests::header_token_works_and_read_methods_are_free ... ok
+test webui::tests::disconnects_are_reported_not_hidden ... ok
+test webui::tests::all_emule_style_pages_exist_and_no_chat ... ok
+test webui::tests::assets_are_self_contained ... ok
+test rpc::tests::classification_covers_mutating_and_readonly ... ok
+test webui::tests::pages_read_real_endpoints_and_label_gaps ... ok
+test openapi::tests::document_is_valid_json_and_lists_key_endpoints ... ok
+test webui::tests::ui_uses_push_not_polling ... ok
+test webui::tests::ui_exposes_token_hint_and_task_actions ... ok
+test webui::tests::web_ui_does_not_shadow_existing_endpoints ... ok
+test ws::tests::base64_padding ... ok
+test ws::tests::handshake_uses_101_and_never_fakes_accept ... ok
+test ws::tests::key_from_request_is_case_insensitive ... ok
+test ws::tests::masked_client_text_frame_roundtrip ... ok
+test ws::tests::rfc6455_accept_example ... ok
+test ws::tests::unmasked_client_frame_is_rejected ... ok
+test ws::tests::text_frame_layout_and_no_server_mask ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\cr_bridge-77722a88661c24d3.exe)
+
+running 15 tests
+test cross_protocol::tests::malformed_identity_is_rejected_before_any_supplement ... ok
+test cross_protocol::tests::skeleton_never_claims_success ... ok
+test tests::unknown_target_never_waits ... ok
+test tests::awaiting_slot_does_not_block_when_rearm_is_off ... ok
+test tests::registered_relay_tunnel_carries_bytes_instead_of_dialling ... ok
+test tests::unknown_address_type_is_refused_with_code_8 ... ok
+test tests::non_connect_command_is_refused_with_code_7 ... ok
+test tests::slot_reports_in_use_until_the_session_ends ... ok
+test tests::registering_same_peer_twice_is_refused ... ok
+test tests::refill_never_drops_an_armed_socket ... ok
+test tests::splice_to_listener_delivers_both_directions ... ok
+test tests::registered_socket_carries_bytes_instead_of_dialling ... ok
+test tests::unregistered_target_falls_back_to_direct_dial ... ok
+test tests::consumed_slot_can_be_refilled_for_a_second_session ... ok
+test tests::waiting_connect_is_served_when_slot_is_refilled ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running unittests src\lib.rs (target\debug\deps\cr_core-f5225f57aa6b83e7.exe)
+
+running 17 tests
+test tests::constants_match_t0_contract ... ok
+test tests::identifiers_are_wide_enough ... ok
+test tests::json_string_parses_multibyte_utf8_without_rescanning_tail ... ok
+test tests::json_roundtrip ... ok
+test tests::missing_relay_udp_key_means_empty ... ok
+test tests::per_node_host_defaults_to_bind_and_can_override ... ok
+test tests::nat_section_is_optional_and_backward_compatible ... ok
+test tests::data_plane_carrier_is_opt_in_tcp_by_default ... ok
+test tests::relay_udp_endpoints_are_parsed_independently ... ok
+test tests::idle_sleep_is_opt_in_and_units_are_explicit ... ok
+test tests::relay_rendezvous_requires_doc_range_and_punch_route ... ok
+test tests::role_is_optional_but_never_silently_misspelled ... ok
+test tests::udp_congestion_control_is_opt_in_with_strict_params ... ok
+test tests::punch_route_is_opt_in_and_never_truthy_by_accident ... ok
+test tests::idle_priority_defaults_on_and_only_a_real_false_turns_it_off ... ok
+test tests::relay_list_is_parsed_and_junk_is_dropped ... ok
+test tests::guard_handshake_is_opt_in_and_never_truthy_by_accident ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src\lib.rs (target\debug\deps\cr_dht-e576600109d77931.exe)
+
+running 49 tests
+test bencode::tests::depth_limit_stops_stack_blowup ... ok
+test bencode::tests::rejects_trailing_bytes ... ok
+test bencode::tests::rejects_non_canonical_and_malformed ... ok
+test bencode::tests::int_and_string_edges ... ok
+test announce::tests::missing_token_is_reported_not_faked ... ok
+test id::tests::closer_to_uses_unsigned_numeric_distance ... ok
+test bencode::tests::roundtrip_nested ... ok
+test id::tests::compact_nodes_roundtrip_and_filter ... ok
+test id::tests::hex_roundtrip ... ok
+test bencode::tests::len_prefix_overflow_is_rejected ... ok
+test id::tests::prefix_bits_match_distance_high_bit ... ok
+test id::tests::random_ids_differ_within_process ... ok
+test id::tests::xor_distance_is_symmetric_and_zero_for_self ... ok
+test krpc::tests::error_message_roundtrip ... ok
+test krpc::tests::invalid_compact_entries_are_dropped_not_invented ... ok
+test krpc::tests::get_peers_and_announce_carry_20_byte_info_hash ... ok
+test krpc::tests::ping_roundtrip_keeps_tid_and_id ... ok
+test krpc::tests::rejects_bad_tid_and_id_lengths ... ok
+test krpc::tests::rejects_unknown_y_and_truncated_payloads ... ok
+test krpc::tests::response_carries_token_nodes_and_values ... ok
+test node::tests::announce_without_token_or_port_is_rejected ... ok
+test node::tests::implied_port_uses_source_port ... ok
+test node::tests::oversized_and_self_id_packets_are_ignored ... ok
+test announce::tests::unreachable_bootstrap_reports_real_failure ... ok
+test node::tests::token_is_bound_to_ip_not_port ... ok
+test node::tests::peer_key_count_is_capped_and_evicts_oldest ... ok
+test node::tests::peers_per_key_is_capped ... ok
+test node::tests::unknown_method_gets_204_and_garbage_is_dropped ... ok
+test public_gate::tests::audit_ring_is_bounded_and_keeps_the_tail ... ok
+test public_gate::tests::daily_cap_survives_minute_rollover ... ok
+test public_gate::tests::default_is_closed_and_says_why ... ok
+test public_gate::tests::gate_actions_are_audited_and_never_look_like_announces ... ok
+test public_gate::tests::kill_switch_is_immediate_and_revive_needs_authorization ... ok
+test public_gate::tests::minute_window_limits_and_rolls_over ... ok
+test public_gate::tests::public_addr_classifier_refuses_to_call_private_things_public ... ok
+test table::tests::add_dedupes_and_refreshes_address ... ok
+test table::tests::bucket_holds_at_most_k_then_drops_newcomer ... ok
+test table::tests::bucket_index_tracks_shared_prefix ... ok
+test table::tests::closest_sorts_by_xor_distance_and_truncates ... ok
+test table::tests::ignores_self_and_zero_id ... ok
+test table::tests::prefixed_helper_matches_bucket_index ... ok
+test table::tests::remove_drops_only_the_target ... ok
+test tests::dual_stack_id_widths_differ ... ok
+test tests::milestone_and_evidence_boundary_are_explicit ... ok
+test node::tests::get_peers_token_then_announce_then_query_returns_peer ... ok
+test node::tests::ping_roundtrip_over_real_udp_and_learns_caller ... ok
+test node::tests::announce_with_forged_token_is_rejected ... ok
+test node::tests::find_node_returns_compact_contacts ... ok
+test announce::tests::loopback_full_announce_path_is_verified ... ok
+
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src\lib.rs (target\debug\deps\cr_ed2k-99aa5a257208beca.exe)
+
+running 315 tests
+test a4af::tests::a4af_does_not_trigger_when_saving_cpu_or_reask_pending ... ok
+test a4af::tests::right_file_priority_and_nnp_scoring ... ok
+test a4af::tests::duplicate_source_is_deduped_without_swap ... ok
+test a4af::tests::applying_swap_moves_the_source_and_keeps_a4af_entry ... ok
+test a4af::tests::multiple_files_sharing_a_source_trigger_a4af ... ok
+test a4af::tests::add_file_link_wires_ip_hostname_and_url_sources ... ok
+test a4af::tests::link_sources_url_param_and_expiry ... ok
+test a4af::tests::low_id_sources_are_filtered_from_links ... ok
+test a4af::tests::hostname_sources_stay_unresolved_and_queue_is_deduplicated ... ok
+test a4af::tests::link_sources_are_parsed_with_hostname_and_invalid_counts ... ok
+test aich::tests::aich_request_answer_wire_roundtrip ... ok
+test batch_import::tests::category_zero_filter_exception_matches_other_categories ... ok
+test batch_import::tests::collection_binary_parsing_reads_tags ... ok
+test batch_import::tests::collection_text_parsing_skips_comments_and_bad_lines ... ok
+test batch_import::tests::conversion_queue_reports_terminal_states ... ok
+test batch_import::tests::duplicate_link_is_detected_and_sources_merged ... ok
+test batch_import::tests::empty_input_returns_empty_report ... ok
+test batch_import::tests::malformed_links_are_rejected ... ok
+test batch_import::tests::multiple_links_are_parsed_in_order ... ok
+test batch_import::tests::partial_failure_summary_keeps_good_links ... ok
+test batch_import::tests::priority_sort_orders_category_then_file_priority ... ok
+test batch_import::tests::start_next_file_pref_limits_to_one_resume_per_call ... ok
+test batch_import::tests::start_next_file_respects_category_force_and_filter ... ok
+test callback::tests::every_required_opcode_has_a_distinct_constant ... ok
+test callback::tests::low_id_boundary_matches_updownclient_h ... ok
+test callback::tests::opcode_0x1c_legal_vector_and_truncation ... ok
+test callback::tests::opcode_0x35_legacy_and_extended_forms_differ ... ok
+test callback::tests::opcode_0x35_truncated_and_malformed ... ok
+test callback::tests::opcode_0x36_is_empty ... ok
+test callback::tests::opcode_0x95_legal_vector_options_and_truncation ... ok
+test callback::tests::opcode_0x94_legal_vector_and_truncation ... ok
+test callback::tests::opcode_0x99_legal_vector_xor_check_and_truncation ... ok
+test callback::tests::opcode_0x9a_legal_vector_and_truncation ... ok
+test callback::tests::session_records_server_callback_and_failure_without_success_claim ... ok
+test callback::tests::session_records_buddy_reask_and_direct_callback_payloads ... ok
+test categories::tests::extension_match ... ok
+test categories::tests::path_and_category_moves ... ok
+test categories::tests::priority_override ... ok
+test categories::tests::filter_and_filter_neg ... ok
+test categories::tests::regex_and_wildcard_autocat ... ok
+test categories::tests::field_roundtrip ... ok
+test categories::tests::status_scope_and_validation ... ok
+test categories::tests::tag_roundtrip ... ok
+test categories::tests::unknown_category ... ok
+test categories::tests::truncated_config ... ok
+test codecs::tests::highid_source_tags_match_amule_storefile_shape ... ok
+test codecs::tests::publish_result_roundtrip ... ok
+test codecs::tests::publish_source_rejects_missing_sourcetype_and_trailing_bytes ... ok
+test codecs::tests::publish_source_roundtrip_and_indexability ... ok
+test codecs::tests::search_source_applies_high_bit_mask ... ok
+test codecs::tests::search_result_roundtrip_and_count_cap ... ok
+test comments::tests::aggregate_rating_comment_avail_knownfile_and_searchfile ... ok
+test codecs::tests::unsupported_features_never_claim_success ... ok
+test comments::tests::local_review_change_detection_and_publish_gate ... ok
+test comments::tests::malformed_payloads_return_errors ... ok
+test comments::tests::notes_payload_omits_empty_tags ... ok
+test comments::tests::comment_utf8_and_truncation ... ok
+test comments::tests::notes_payload_reads_source_ip_port_and_consumes_malformed_utf8 ... ok
+test comments::tests::notes_payload_roundtrip_and_tag_order ... ok
+test comments::tests::notes_payload_truncates_remote_description ... ok
+test comments::tests::notes_payload_unknown_tag_is_inert_and_bad_type_rejected ... ok
+test comments::tests::rating_pack_unpack_hibyte_percent_lobyte_average ... ok
+test comments::tests::spam_threshold_and_comment_filter ... ok
+test comments::tests::rating_zero_to_five_boundaries ... ok
+test corrupted::tests::bad_lengths_are_rejected ... ok
+test corrupted::tests::all_checks_pass ... ok
+test corrupted::tests::corrupted_tag_roundtrip ... ok
+test corrupted::tests::csv_filters_invalid_out_of_range_and_duplicate_parts ... ok
+test corrupted::tests::dual_hash_conflict_is_not_accepted ... ok
+test corrupted::tests::hash_primitives_match_known_answers ... ok
+test corrupted::tests::redownload_decisions ... ok
+test corrupted::tests::single_part_aich_mismatch ... ok
+test corrupted::tests::single_part_md4_mismatch ... ok
+test corrupted::tests::truncated_packets_are_errors ... ok
+test credit::tests::ident_states_disable_untrusted_credit ... ok
+test credit::tests::ledger_persists_stably ... ok
+test credit::tests::ratio_matches_emule_thresholds ... ok
+test declared_unused::tests::client_domain_senders_are_out_of_scope_not_ignored ... ok
+test declared_unused::tests::dispatch_gate_records_decisions_without_generating_replies ... ok
+test declared_unused::tests::every_declared_unused_ed2k_opcode_is_ignored ... ok
+test declared_unused::tests::every_kad1_noop_opcode_is_ignored_inbound ... ok
+test declared_unused::tests::kad1_send_only_opcodes_are_not_mislabelled_as_unused ... ok
+test declared_unused::tests::opcode_values_match_emule_opcodes_h ... ok
+test declared_unused::tests::tables_carry_source_locations_and_unique_entries ... ok
+test declared_unused::tests::unknown_opcode_is_not_treated_as_ignored_or_as_an_error ... ok
+test emule_queue::tests::add_client_enforces_bans_limits_and_lowid_purge ... ok
+test emule_queue::tests::credit_snapshot_matches_credit_entry_formula ... ok
+test emule_queue::tests::downloading_bonus_is_capped_at_fifteen_minutes ... ok
+test emule_queue::tests::dynamic_slot_formulas_follow_emule ... ok
+test emule_queue::tests::friend_slot_beats_everything_but_only_for_high_id ... ok
+test emule_queue::tests::queue_rank_is_twelve_le_bytes_with_truncated_rank ... ok
+test emule_queue::tests::lowid_offline_system_score_is_zero ... ok
+test emule_queue::tests::resort_is_stable_and_throttled ... ok
+test emule_queue::tests::score_formula_boundaries_and_file_priority ... ok
+test emule_queue::tests::waiting_position_uses_strict_score_comparison ... ok
+test i64wire::tests::compressed_part_keeps_declared_uncompressed_size ... ok
+test i64wire::tests::file_identifier_with_and_without_aich ... ok
+test i64wire::tests::grouped_three_offsets_roundtrip ... ok
+test i64wire::tests::multipacket_multiple_subpackets_roundtrip_both_directions ... ok
+test i64wire::tests::opcode_selection_matches_source_conditions ... ok
+test i64wire::tests::u64_boundaries_are_encoded_le_and_roundtrip ... ok
+test i64wire::tests::truncated_and_bad_lengths_are_errors ... ok
+test kad::crypto_tests::md5_known_vectors ... ok
+test kad::crypto_tests::obfuscate_verify_roundtrip ... ok
+test inflate::tests::rejects_corrupted_adler_and_oversized_output ... ok
+test kad::crypto_tests::store_crypt_value_zero_and_known ... ok
+test kad::crypto_tests::rc4_is_reciprocal ... ok
+test kad::crypto_tests::obfuscate_roundtrip ... ok
+test kad::tests::all_message_roundtrips ... ok
+test kad::tests::contact_ip_wire_order_is_reversed ... ok
+test kad::tests::contact_roundtrip_is_25_bytes ... ok
+test kad::tests::ed2k_hash_matches_amule_documented_one_part_file ... ok
+test inflate::tests::inflates_stored_fixed_and_dynamic_blocks ... ok
+test kad::tests::frame_roundtrip ... ok
+test kad::tests::md4_known_vectors ... ok
+test kad::tests::keyword_hash_is_unnamespaced_md4 ... ok
+test kad::tests::publish_source_req_matches_amule_layout ... ok
+test kad::tests::namespace_changes_key_id ... ok
+test kad::tests::search_source_req_layout ... ok
+test kad::tests::tag_decode_rejects_types_amule_cannot_read ... ok
+test kad::tests::tag_kad_layout_matches_amule_readtag ... ok
+test kad::tests::tag_roundtrip_all_types ... ok
+test kad::tests::tolerance_zone_and_lan_bypass ... ok
+test kad_keyword::tests::keyword_hash_is_unnamespaced_md4 ... ok
+test kad_keyword::tests::expression_tree_bytes_and_decode ... ok
+test kad_keyword::tests::publish_and_search_roundtrip ... ok
+test kad_keyword::tests::notes_integration_and_spam_filter ... ok
+test kad_keyword::tests::result_match_and_mismatch ... ok
+test kad_keyword::tests::search_result_roundtrip_and_fragments ... ok
+test kad_keyword::tests::truncated_packets_are_rejected ... ok
+test kad_keyword::tests::tokenization_get_words_rules ... ok
+test kad_keyword::tests::udp_key_version_semantics ... ok
+test kad_source::tests::bootstrap_retry ... ok
+test kad_source::tests::find_value_more ... ok
+test kad_source::tests::closest_k ... ok
+test kad_source::tests::firewall_open_firewalled ... ok
+test kad_source::tests::nodes_dat_roundtrip ... ok
+test kad_source::tests::publish_ack ... ok
+test kad_source::tests::source_search_results ... ok
+test kad_source::tests::truncated_packets ... ok
+test kad_source::tests::udp_key_version ... ok
+test obfuscation::tests::client_key_derivation_known_answers ... ok
+test obfuscation::tests::fallback_order ... ok
+test obfuscation::tests::marker_and_random_key_part ... ok
+test obfuscation::tests::md5_matches_known_answer ... ok
+test obfuscation::tests::server_key_derivation_known_answers ... ok
+test obfuscation::tests::magicvalue_sync_is_pinned_and_embedded_in_frames ... ok
+test obfuscation::tests::rc4_roundtrip_and_1024_discard ... ok
+test obfuscation::tests::udp_key_derivation_known_answers ... ok
+test obfuscation::tests::udp_server_roundtrip ... ok
+test obfuscation::tests::tcp_client_a_to_b_handshake ... ok
+test obfuscation::tests::tcp_wrong_magic_during_handshake_is_rejected ... ok
+test obfuscation::tests::udp_three_candidates ... ok
+test obfuscation::tests::tcp_client_to_server_handshake_with_injected_dh ... ok
+test partmet::tests::large_file_uses_64bit_tags ... ok
+test partmet::tests::minimal_roundtrip ... ok
+test partmet::tests::new_partmet_matches_create_part_file ... ok
+test partmet::tests::multiple_gaps_and_set_gaps ... ok
+test obfuscation::tests::wrong_magic_is_rejected ... ok
+test partmet::tests::newold_magic_detected_at_offset_24 ... ok
+test partmet::tests::splitted_temp_nonzero_date_hash_and_trailing_hashes ... ok
+test partmet::tests::splitted_temp_zero_header_hashset ... ok
+test partmet::tests::truncated_packet_is_rejected ... ok
+test partmet::tests::unknown_tags_are_preserved ... ok
+test partmet::tests::wrong_version_is_rejected ... ok
+test preview::tests::answer_wire_bytes_match_opcodes_header ... ok
+test preview::tests::can_preview_boundaries_match_source_conditions ... ok
+test preview::tests::config_update_reloads_only_when_empty_or_newer ... ok
+test preview::tests::frame_grab_state_machine_tracks_partial_and_failed_grabs ... ok
+test preview::tests::extension_mapping_is_case_insensitive_and_last_match_wins ... ok
+test preview::tests::config_roundtrip_preserves_fields_and_skips_bad_lines ... ok
+test preview::tests::invalid_png_frames_are_rejected_without_decoding ... ok
+test preview::tests::preview_copy_plan_follows_head_tail_geometry ... ok
+test preview::tests::menu_entries_and_external_app_mapping ... ok
+test preview::tests::request_wire_bytes_are_a_bare_hash ... ok
+test preview::tests::truncated_and_malformed_answers_are_rejected ... ok
+test preview::tests::zero_frame_grab_produces_failure_answer ... ok
+test proxy::tests::basic_auth_is_base64_without_line_breaks ... ok
+test proxy::tests::config_validation_and_constructors ... ok
+test proxy::tests::error_codes_and_messages_match_source ... ok
+test proxy::tests::http_connect_handshakes_for_both_versions_and_auth ... ok
+test proxy::tests::http_connect_reply_success_failure_and_truncation ... ok
+test proxy::tests::proxy_type_codes_match_opcodes_header ... ok
+test proxy::tests::socks4_domain_without_4a_needs_local_resolution ... ok
+test preview::tests::menu_entry_count_is_capped_at_fifty ... ok
+test proxy::tests::socks4_failure_responses_and_truncation ... ok
+test proxy::tests::socks4_handshake_with_ip_target_and_port_byte_order ... ok
+test proxy::tests::socks4a_handshake_with_domain_target ... ok
+test proxy::tests::socks5_connect_reply_ip_domain_ipv6_and_failures ... ok
+test proxy::tests::socks5_connect_request_ip_and_domain_targets ... ok
+test proxy::tests::socks5_greeting_bytes_are_byte_exact ... ok
+test proxy::tests::socks5_method_auth_and_error_texts ... ok
+test proxy::tests::socks5_user_password_auth_bytes ... ok
+test proxy::tests::state_machine_http_and_direct_connection ... ok
+test proxy::tests::state_machine_socks4_and_socks4a ... ok
+test proxy::tests::state_machine_socks5_authentication_failures ... ok
+test proxy::tests::state_machine_socks5_with_auth_and_truncated_connect_reply ... ok
+test proxy::tests::state_machine_socks5_without_auth ... ok
+test secure_ident::tests::modular_inverse_matches_independently_generated_key ... ok
+test secure_ident::tests::replayed_challenge_is_rejected_even_from_another_ip ... ok
+test secure_ident::tests::sha1_and_digest_info_prefix_match_known_answers ... ok
+test aich::tests::aich_rejects_corrupt_recovery ... ok
+test secure_ident::tests::truncated_and_malformed_packets_are_rejected ... ok
+test secure_ident::tests::unverified_credit_is_never_identified ... ok
+test secure_ident::tests::tampered_key_signature_and_ip_are_rejected ... ok
+test server::tests::id_change_reads_extended_fields ... ok
+test server::tests::login_frame_matches_emule_060d_byte_for_byte ... ok
+test server::tests::reads_zlib_packed_server_frame ... ok
+test server::tests::search_request_is_plain_utf8_string_param_without_nul ... ok
+test server::tests::search_result_parses_old_style_tags_and_more_flag ... ok
+test server::tests::server_session_logs_in_and_searches_against_fake_server ... ok
+test server_list::tests::dyn_ip_tag_is_kept_as_string_and_ip_is_zero ... ok
+test server_list::tests::global_search_builders_select_the_three_opcodes ... ok
+test server_list::tests::global_search_res_parses_hash_client_and_tags ... ok
+test server_list::tests::inline_string_and_named_users_files_tags_are_decoded ... ok
+test server_list::tests::met_header_0e_and_0f_are_both_accepted ... ok
+test server_list::tests::query_more_is_empty_and_capped_at_five ... ok
+test server_list::tests::server_list_and_ident_packets_follow_opcode_layouts ... ok
+test server_list::tests::udp_key_and_obfuscation_port_tags_are_parsed ... ok
+test server_list::tests::udp_stat_request_and_response_match_source_layout ... ok
+test server_list::tests::unknown_tag_type_is_skipped_without_misaligning_following_tags ... ok
+test server_sources::tests::count_larger_than_available_bytes_is_dropped ... ok
+test server_sources::tests::count_smaller_than_payload_ignores_trailing_bytes_as_emule_does ... ok
+test server_sources::tests::get_sources_payload_matches_downloadqueue_byte_order ... ok
+test server_sources::tests::low_id_is_reported_but_not_dropped_by_the_wire_parser ... ok
+test server_sources::tests::obfuscated_found_sources_only_reads_hash_for_bit_0x80 ... ok
+test server_sources::tests::obfuscated_request_is_byte_identical_to_plain_request ... ok
+test server_sources::tests::plain_found_sources_decodes_multiple_records ... ok
+test server_sources::tests::truncated_packets_are_dropped_like_emule_cfileexception ... ok
+test server_sources::tests::zero_count_is_a_valid_empty_result ... ok
+test sha1::tests::known_answer_vectors ... ok
+test shared_browse::tests::ask_shared_files_dir_round_trips_raw_bytes ... ok
+test shared_browse::tests::count_and_payload_mismatch_are_rejected ... ok
+test shared_browse::tests::denied_answer_is_null_payload ... ok
+test shared_browse::tests::directory_of_uses_parent_or_incoming_bucket ... ok
+test shared_browse::tests::empty_directory_answer_has_u32_zero_count ... ok
+test shared_browse::tests::file_size_uses_high_tag_when_present ... ok
+test shared_browse::tests::local_file_entry_round_trips_large_size ... ok
+test shared_browse::tests::multiple_files_roundtrip_with_source_tag_order ... ok
+test shared_browse::tests::new_ed2k_tag_encoding_matches_packets_cpp ... ok
+test shared_browse::tests::pseudo_directory_requests_and_answers ... ok
+test shared_browse::tests::serve_policy_defaults_to_nobody_without_leaking_identity ... ok
+test shared_browse::tests::truncated_payloads_are_rejected ... ok
+test shared_browse::tests::unknown_tag_type_is_rejected ... ok
+test shared_publish::tests::directory_entries_add_remove ... ok
+test shared_publish::tests::hash_failure_state ... ok
+test shared_publish::tests::known_library_roundtrip ... ok
+test shared_publish::tests::lazy_aich_hashset ... ok
+test shared_publish::tests::md4_and_sha1_known_answers ... ok
+test shared_publish::tests::offer_files_multi_file_packet ... ok
+test shared_publish::tests::publish_from_scanned_library ... ok
+test shared_publish::tests::scan_adds_and_removes_entries ... ok
+test shared_publish::tests::scan_skips_duplicate_and_unshared ... ok
+test shared_publish::tests::single_hash_mutex ... ok
+test shared_publish::tests::unknown_tag_skip ... ok
+test source_exchange::tests::sx2_drops_low_id_and_caps_500 ... ok
+test source_exchange::tests::sx2_rejects_wrong_record_length ... ok
+test source_exchange::tests::sx2_request_wire_is_19_bytes ... ok
+test source_exchange::tests::sx2_v4_answer_roundtrip_preserves_hybrid_ip_byte_order ... ok
+test stack::tests::blocks_cover_file_exactly ... ok
+test stack::tests::browse_answer_everybody_decodes_back_to_served_files ... ok
+test stack::tests::browse_answer_nobody_matches_emule_seeshare2 ... ok
+test stack::tests::callback_controller_keeps_reask_and_direct_callback_distinct ... ok
+test stack::tests::callback_controller_rejects_failed_and_unverified_buddy_hints ... ok
+test stack::tests::callback_controller_turns_server_requested_into_connection_hint ... ok
+test secure_ident::tests::v1_and_v2_messages_are_distinct_and_ip_bound ... ok
+test aich::tests::aich_tree_master_uses_sha1_left_right ... ok
+test stack::tests::read_timeout_classification_covers_windows ... ok
+test stack::tests::request_rewind_is_scoped_to_one_range ... ok
+test stack::tests::serve_config_budget_defaults_and_opt_in ... ok
+test stack::tests::small_file_has_no_hashset ... ok
+test stack::tests::upload_frames_follow_real_client_chunking ... ok
+test aich::tests::aich_recovery_roundtrip_verifies_blocks ... ok
+test stack::tests::upload_queue_ranks_overflow_fifo ... ok
+test stack::tests::window_plan_never_exceeds_budget_across_ranges ... ok
+test stack::tests::window_plan_respects_budget_and_preserves_partial_progress ... ok
+test tests::ed2k_hash_matches_known_answer ... ok
+test tests::promoted_stack_exposes_both_directions ... ok
+test throttle::tests::control_packet_preemption ... ok
+test throttle::tests::download_delay ... ok
+test throttle::tests::slot_limit_boundaries ... ok
+test throttle::tests::time_rollback_and_large_step ... ok
+test throttle::tests::upload_limit_sleep_count ... ok
+test throttle::tests::zero_limit_passthrough ... ok
+test upnp::tests::both_implementations_fail ... ok
+test upnp::tests::forty_second_timeout_keeps_timer_across_fallback ... ok
+test upnp::tests::lowid_refreshes_exactly_once ... ok
+test upnp::tests::mapping_add_delete_and_optional_web_failure ... ok
+test upnp::tests::miniupnp_success ... ok
+test upnp::tests::renewal_cycle_and_refresh_timeout ... ok
+test upnp::tests::winserv_com_fallback ... ok
+test upnp::tests::wrapper_init_reset_and_selection ... ok
+test wire::tests::compact_meta_tag_form_is_accepted ... ok
+test wire::tests::compressed_part_matches_stock_field_layout ... ok
+test wire::tests::file_name_answer_roundtrip ... ok
+test wire::tests::file_status_answer_is_hash_plus_zero_part_status ... ok
+test wire::tests::frame_roundtrip_and_length_semantics ... ok
+test wire::tests::hello_roundtrip_both_directions ... ok
+test wire::tests::request_parts_accepts_fewer_than_three_pairs ... ok
+test wire::tests::request_parts_uses_grouped_offset_layout ... ok
+test wire::tests::sending_part_and_hashset_roundtrip ... ok
+test wire::tests::udp_frame_has_two_byte_header ... ok
+test wire::tests::zlib_compact_beats_stored_on_patterned_block ... ok
+test wire::tests::zlib_stored_uses_final_block_and_adler32 ... ok
+test stack::tests::upload_queue_credit_ratio_beats_fifo ... ok
+test secure_ident::tests::full_handshake_dispatch_reaches_trusted_state ... ok
+test secure_ident::tests::known_rsa_vectors_verify_and_sign ... ok
+test stack::tests::obfuscated_link_roundtrips_ed2k_frames_after_server_handshake ... ok
+test obfuscation::tests::dh768_generated_keypair_and_client_to_server_handshake ... ok
+test stack::tests::exact_part_boundary_has_extra_part_hash ... ok
+test aich::tests::aich_recovery_roundtrip_multipart_partial_tree ... ok
+test secure_ident::tests::cryptkey_roundtrip_is_pkcs8 ... ok
+test secure_ident::tests::generated_keypair_signs_and_verifies_with_bounded_entropy ... ok
+test kad::tests::ed2k_hash_single_and_multi_part ... ok
+test corrupted::tests::multi_part_recheck_marks_and_recovers ... ok
+
+test result: ok. 315 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.67s
+
+     Running tests\congestion.rs (target\debug\deps\congestion-6efed52cbc6ab45d.exe)
+
+running 4 tests
+test repeated_request_resends_the_same_block ... ok
+test compressed_parts_emit_stock_amule_frame_layout ... ok
+test stalled_reader_bounds_outstanding_bytes_and_terminates ... ok
+test opt_in_request_gated_pacing_sends_one_block_and_no_unsolicited_resend ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.09s
+
+     Running tests\loopback_transfer.rs (target\debug\deps\loopback_transfer-43388e0995a731c1.exe)
+
+running 8 tests
+test ed2k_file_link_roundtrip_and_rejects_forged_file_id ... ok
+test sx2_source_exchange_roundtrip_against_production_server ... ok
+test aich_recovery_request_roundtrip_against_production_server ... ok
+test downloader_accepts_peer_fragmented_sending_parts ... ok
+test blind_download_from_ed2k_link_without_local_reference ... ok
+test production_ed2k_stack_loopback_single_and_multipart ... ok
+test server_satisfies_amule_block_accounting ... ok
+test server_satisfies_amule_style_sliding_window ... FAILED
+
+failures:
+
+---- server_satisfies_amule_style_sliding_window stdout ----
+
+thread 'server_satisfies_amule_style_sliding_window' (53344) panicked at src\crates\cr-ed2k\tests\loopback_transfer.rs:234:5:
+serve 报错: Some("write eD2k frame (peer stopped reading?): A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (os error 10060)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    server_satisfies_amule_style_sliding_window
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.89s
+
+error: test failed, to rerun pass `-p cr-ed2k --test loopback_transfer`

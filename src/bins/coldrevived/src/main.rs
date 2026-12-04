@@ -137,6 +137,9 @@ pub struct NodeState {
     /// 被黑名单拒绝的唤醒帧数（只增）。与 `blacklist.len()` 分开报：
     /// 「拉黑了几个」和「拦了几次」是两件事，合成一个数会让证据对不上。
     pub blacklist_rejects: u64,
+    /// P1-06：生产 daemon 通用 UDP 分发器的声明未使用 opcode 计数。
+    /// 只记录 `dispatch_inbound` 的决策，不生成回复、不改变帧内容。
+    pub declared_unused_gate: cr_ed2k::declared_unused::DispatchStats,
     /// W4.2：信誉最小模型（评分 + 衰减 + 逐行持久化）。不参与准入，见 `ENFORCEMENT`。
     pub reputation: cr_api::reputation::ReputationLedger,
     pub last_file_hash: Option<String>,
@@ -294,6 +297,7 @@ fn main() {
         stale_pids,
         blacklist: HashSet::new(),
         blacklist_rejects: 0,
+        declared_unused_gate: cr_ed2k::declared_unused::DispatchStats::default(),
         // 读回上一轮的真实证据：文件不存在就是全新账本，不报错也不补 0 分。
         reputation: cr_api::reputation::ReputationLedger::with_store(
             &cfg.workdir.join(format!("reputation-{}.tsv", node_id))),
@@ -1339,6 +1343,20 @@ fn handle_conn(mut stream: TcpStream, cfg: Config, state: Arc<Mutex<NodeState>>)
              ("cross_protocol", cross_protocol_json),
              ("reputation", reputation_json),
              ("security", security_json),
+             // P1-06：生产 daemon 通用 UDP gate 的只读计数。只报实际决策；
+             // 不生成回复、不代表对端收到，也不外推公网行为。
+             ("declared_unused_gate", {
+                 let g = state.lock().unwrap().declared_unused_gate;
+                 Json::obj(vec![
+                     ("ignored", Json::n(g.ignored as f64)),
+                     ("out_of_scope", Json::n(g.out_of_scope as f64)),
+                     ("unknown", Json::n(g.unknown as f64)),
+                     ("note", Json::s(concat!(
+                         "P1-06: source-pinned declared-unused/send-only-inbound-ignored ",
+                         "opcode gate on binary 0xE3/0xE4 daemon UDP frames; ",
+                         "counters only, no reply generated."))),
+                 ])
+             }),
              // FR-05/06：周期重发布的真实结果（cycles=0 表示还没到第一个周期）。
              ("kad_publish", kad_republish::stats_json()),
          ]).dump().into_bytes(), "application/json")
@@ -2213,6 +2231,28 @@ pub fn http_post_json(url: &str, body: &Json) -> Result<Json, String> {
 // UDP（KAD 发现 + 私有唤醒）
 // ---------------------------------------------------------------------------
 
+/// P1-06：生产 daemon 通用 UDP 分发器的第一道按域 gate。
+///
+/// 只对 eD2k server UDP (`0xE3`) 与 KAD UDP (`0xE4`) 的二进制帧生效；
+/// STUN、私有 JSON 唤醒/打洞帧保持原分发路径。返回 `true` 仅表示
+/// 源码钉住的 declared-unused / send-only-inbound-ignored opcode，调用方
+/// 必须静默丢弃且不生成任何回复。
+pub(crate) fn declared_unused_udp_gate(
+    frame: &[u8],
+    stats: &mut cr_ed2k::declared_unused::DispatchStats,
+) -> bool {
+    use cr_ed2k::declared_unused::{dispatch_inbound, Domain, PolicyAction};
+    if frame.len() < 2 {
+        return false;
+    }
+    let domain = match frame[0] {
+        0xE3 => Domain::Ed2kServerUdp,
+        0xE4 => Domain::KademliaUdp,
+        _ => return false,
+    };
+    dispatch_inbound(domain, frame[1], stats) == PolicyAction::Ignore
+}
+
 fn spawn_udp(hub: UdpHub, cfg: Config, state: Arc<Mutex<NodeState>>) {
     thread::spawn(move || {
         let sock = &hub.socket;
@@ -2223,6 +2263,12 @@ fn spawn_udp(hub: UdpHub, cfg: Config, state: Arc<Mutex<NodeState>>) {
         let mut back_rate = cr_nat::holepunch::BackRate::new();
         loop {
             let (n, src) = match sock.recv_from(&mut buf) { Ok(v) => v, Err(_) => continue };
+            // P1-06：生产 daemon 通用 UDP 分发器入口。只按协议头分域过 gate；
+            // `Ignore` 帧静默丢弃，`Unknown`/非二进制帧继续走原来的 STUN/JSON 路径。
+            if declared_unused_udp_gate(&buf[..n],
+                                        &mut state.lock().unwrap().declared_unused_gate) {
+                continue;
+            }
             // M2: STUN Binding 响应交给正在进行的 nat probe（复用同一监听 socket）
             if nat_path::is_stun_datagram(&buf[..n]) {
                 if let Some(tx) = hub.stun_sink.lock().unwrap().as_ref() {
@@ -2441,6 +2487,77 @@ mod byte_accounting_tests {
 }
 
 #[cfg(test)]
+mod declared_unused_gate_tests {
+    use super::*;
+
+    #[test]
+    fn daemon_udp_gate_ignores_only_source_pinned_opcodes() {
+        let mut stats = cr_ed2k::declared_unused::DispatchStats::default();
+        let ignored: &[([u8; 2], &str)] = &[
+            ([0xE3, 0x9C], "server OP_GLOBCALLBACKREQ"),
+            ([0xE3, 0xA1], "server OP_SERVER_LIST_RES"),
+            ([0xE4, 0x30], "kad KADEMLIA_SEARCH_REQ"),
+            ([0xE4, 0x42], "kad publish notes deprecated"),
+        ];
+        for (frame, label) in ignored {
+            assert!(declared_unused_udp_gate(frame, &mut stats), "{}", label);
+        }
+        let unknown: &[([u8; 2], &str)] = &[
+            ([0xE3, 0x92], "server in-use opcode"),
+            ([0xE4, 0xA1], "kad table has no 0xA1"),
+        ];
+        for (frame, label) in unknown {
+            assert!(!declared_unused_udp_gate(frame, &mut stats), "{}", label);
+        }
+        assert_eq!(stats.ignored, 4);
+        assert_eq!(stats.unknown, 2);
+        assert_eq!(stats.out_of_scope, 0);
+    }
+
+    #[test]
+    fn daemon_udp_gate_leaves_stun_json_and_short_frames_untouched() {
+        let mut stats = cr_ed2k::declared_unused::DispatchStats::default();
+        let passthrough: Vec<&[u8]> = vec![
+            b"{\"t\":\"KAD_FIND\"}",
+            &[0x00, 0x01, 0x00, 0x08],
+            &[0xE3],
+            &[],
+            &[0x7B, 0x9C, 0x00],
+        ];
+        for frame in passthrough {
+            assert!(!declared_unused_udp_gate(frame, &mut stats));
+        }
+        assert_eq!(stats, cr_ed2k::declared_unused::DispatchStats::default());
+    }
+
+    #[test]
+    fn daemon_udp_receive_loop_counts_gate_decisions() {
+        let (state, cfg, _dir) =
+            p1_http_tests::state_with(p1_config::P1Config::default());
+        let (addr, hub) = {
+            let st = state.lock().unwrap();
+            (st.hub.socket.local_addr().unwrap(), st.hub.clone())
+        };
+        spawn_udp(hub, cfg, state.clone());
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sender.send_to(&[0xE3, 0x9C, 0x00, 0x00], addr).unwrap();
+        sender.send_to(&[0xE4, 0x30, 0x00, 0x00], addr).unwrap();
+        sender.send_to(&[0xE3, 0x92, 0x00, 0x00], addr).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let gate = state.lock().unwrap().declared_unused_gate;
+            if gate.ignored == 2 && gate.unknown == 1 {
+                break;
+            }
+            assert!(Instant::now() < deadline,
+                    "gate counters did not update: {:?}", gate);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[cfg(test)]
 mod rpc_tests {
     use super::*;
 
@@ -2515,6 +2632,7 @@ mod rpc_tests {
             stale_pids: Vec::new(),
             blacklist: HashSet::new(),
             blacklist_rejects: 0,
+            declared_unused_gate: cr_ed2k::declared_unused::DispatchStats::default(),
             reputation: cr_api::reputation::ReputationLedger::new(),
             last_file_hash: None,
             nat: nat_path::NatContext::from_config(&cfg),
@@ -2702,7 +2820,7 @@ mod duplicate_task_tests {
 mod p1_http_tests {
     use super::*;
 
-    fn state_with(p1: p1_config::P1Config) -> (Arc<Mutex<NodeState>>, Config, std::path::PathBuf) {
+    pub(super) fn state_with(p1: p1_config::P1Config) -> (Arc<Mutex<NodeState>>, Config, std::path::PathBuf) {
         let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("cr_p1_http_{id}"));
         fs::create_dir_all(&dir).unwrap();
@@ -2729,6 +2847,7 @@ mod p1_http_tests {
             nonces: HashSet::new(), remote_keys: HashMap::new(), last_ack: None,
             sample: None, torrent: None, bt_seeding: false, download: None,
             stale_pids: Vec::new(), blacklist: HashSet::new(), blacklist_rejects: 0,
+            declared_unused_gate: cr_ed2k::declared_unused::DispatchStats::default(),
             reputation: cr_api::reputation::ReputationLedger::new(), last_file_hash: None,
             nat: nat_path::NatContext::from_config(&cfg),
             hub: UdpHub { socket: Arc::new(udp), stun_sink: Arc::new(Mutex::new(None)) },

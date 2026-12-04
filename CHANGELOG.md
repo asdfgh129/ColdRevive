@@ -1,3 +1,24 @@
+## [2.4.223] - 2026-12-04 — P1-06 daemon gate / P0-05 强制入站混淆接线
+
+> 在未到点的 K-03/K-08 定时窗口之外，继续补两项生产接线：P1-06 把
+> `declared_unused::dispatch_inbound` 接到 coldrevived 通用 UDP 收包循环；
+> P0-05 给生产 `serve` 增加 `--require-obfuscation`，在读取任何 eD2k 帧前
+> 完成 client→server 混淆握手。两者都有定向/真实 socket 测试，但
+> “接线完成”不等于真机 pass：真 eMule 强制加密入站、多 server、公网行为
+> 仍未复测。G4 / R-02 / 六字段与 K-03 / K-08 窗口不变。
+
+- P1-06：`coldrevived::spawn_udp` 在 STUN/JSON 分发前对二进制 `0xE3`/`0xE4`
+  帧按域过 gate；`Ignore` 静默丢弃，其余保持原路径。`/status` 新增
+  `declared_unused_gate` 只读计数。3 条测试覆盖源码表、STUN/JSON 放行与
+  真实 UDP socket 收包计数。
+- P0-05：`obfuscation::accept_server_handshake` 用 OS RNG 完成 768-bit DH
+  服务端握手；`ServeConfig.require_obfuscation` 与 `serve --require-obfuscation`
+  在明文帧之前强制握手，`Link` 对加密帧做 RC4 收发。本地真实 TCP 回环测试
+  完成握手并双向往返 eD2k 帧。明文默认路径逐字节不变。
+- 文档：PROTO v2.26、DOC-49 v2.7 新增 §0.1.16；证据归档
+  `p1-06-daemon-gate-20261204` / `p0-05-obfuscation-serve-20261204`。
+  均 `evidence_valid_for_pass=false`，不判 pass、不外推公网。
+
 ## [2.4.222] - 2026-12-04 — P0-03/P0-04/P1-01 继续定向观测
 
 > 按建议顺序在 K-03/K-08 定时收口之外继续推进三项：P0-03 真 server 回调、

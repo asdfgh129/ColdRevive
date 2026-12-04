@@ -76,3 +76,10 @@ p0-07-real-emule-rank-20261204T1437Z/* -text
 
 # K-03/K-08 running-test monitor (2026-12-04)
 kpi-monitor-20261204T1438Z/* -text
+
+# P1-06 daemon gate / P0-05 forced inbound obfuscation wiring (2026-12-04, DOC-49 v2.7)
+p1-06-daemon-gate-20261204/* -text
+p0-05-obfuscation-serve-20261204/* -text
+
+# Full regression historical flaky rerun after v2.4.223 (2026-12-04)
+regression-20261204T2256/* -text

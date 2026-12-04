@@ -688,6 +688,8 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
     let (stream, peer) = listener.accept().map_err(|e| format!("accept: {e}"))?;
     let queue = Arc::new(Mutex::new(UploadQueue::new(2)));
     let request_gated_pacing = serve_config.request_gated_pacing;
+    let require_obfuscation = args.iter().any(|a| a == "--require-obfuscation");
+    serve_config.require_obfuscation = require_obfuscation;
     let cryptkey_loaded = serve_config.secure_ident.is_some();
     let out = serve_with_config(stream, &[shared], &our_hello, &queue, Duration::from_millis(timeout_ms), serve_config);
     if let Ok(ledger) = ledger.lock() {
@@ -712,6 +714,8 @@ fn run_serve(args: &[String]) -> Result<Json, String> {
         ("secure_ident_verified", match out.secure_ident_verified { Some(v) => Json::b(v), None => Json::Null }),
         ("secure_ident_peer_key_len", match out.secure_ident_peer_key_len { Some(v) => Json::n(v as f64), None => Json::Null }),
         ("cryptkey_loaded", Json::b(cryptkey_loaded)),
+        ("require_obfuscation", Json::b(require_obfuscation)),
+        ("obfuscation_handshake_complete", Json::b(out.obfuscation_handshake_complete)),
         ("emule_queue_used", Json::b(out.emule_queue_used)),
         ("emule_queue_seed_uploaders", Json::n(seed_uploaders as f64)),
         ("browse_requests", Json::n(out.browse_requests as f64)),

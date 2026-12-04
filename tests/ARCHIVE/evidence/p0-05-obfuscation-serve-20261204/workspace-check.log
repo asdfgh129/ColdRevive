@@ -1,0 +1,13 @@
+    Checking cr-ed2k v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\crates\cr-ed2k)
+    Checking cr-reputation v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\crates\cr-reputation)
+    Checking cr-wake v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\crates\cr-wake)
+    Checking coldrevive-dht v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-dht)
+    Checking coldrevive-relaybench v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-relaybench)
+    Checking coldrevive-relay v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-relay)
+    Checking coldrevive-nat v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-nat)
+    Checking coldrevive-cli v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-cli)
+    Checking coldrevive-agent v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-agent)
+    Checking cr-api v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\crates\cr-api)
+    Checking coldrevived v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevived)
+    Checking coldrevive-ed2k v0.1.0 (C:\Users\bemin\WorkBuddy\ColdRevive\src\bins\coldrevive-ed2k)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.05s
