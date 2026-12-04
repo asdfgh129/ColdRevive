@@ -108,6 +108,12 @@ enum KadEnvelope {
     Try2(u32),
 }
 
+/// KAD 源/关键词索引帧统一构造入口：`<0xE4><opcode><payload>`。
+/// 不能复用 eD2k TCP 的 `wire::frame`（那是 `<0xE3><len32><opcode>`）。
+fn kad_source_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
+    cr_kad::kad_ed2k::frame(opcode, payload)
+}
+
 fn kad_wire(frame: &[u8], envelope: KadEnvelope) -> Vec<u8> {
     match envelope {
         KadEnvelope::Plain => frame.to_vec(),
@@ -211,7 +217,9 @@ impl<'a> Cur<'a> {
 }
 
 fn name_display(name: &[u8]) -> String {
-    if name.len() == 1 && name[0].is_ascii_graphic() {
+    // KAD 数值 tag 名常是 0x02/0x05/0xf3 这类非 ASCII 单字节；
+    // 一律用 hex 展示，避免 JSON 里出现无法辨认的替换字符。
+    if name.len() == 1 {
         format!("num:0x{:02x}", name[0])
     } else {
         String::from_utf8_lossy(name).into_owned()
@@ -1165,7 +1173,10 @@ fn run_kad_source(args: &[String], publish: bool) -> Result<Json, String> {
         })
     };
     let opcode = if publish { sx::PUBLISH_SOURCE_REQ } else { sx::SEARCH_SOURCE_REQ };
-    let frame = cr_ed2k::wire::frame(cr_ed2k::wire::PROT_EDONKEY, opcode, &payload);
+    // KAD UDP 帧是 <0xE4><opcode><payload>，不是 eD2k TCP 的 <0xE3><len32><opcode>。
+    // 2026-12-04 真机复核发现此前把源发布/检索误套 E3 帧，aMule/eMule 因此静默丢弃；
+    // 这里统一走 cr-kad 已 pin 的 KAD 帧构造器，避免两个入口再次分叉。
+    let frame = kad_source_frame(opcode, &payload);
     let expect = if publish { OP_PUBLISH_RES } else { OP_SEARCH_RES };
 
     let mut attempts = Vec::new();
@@ -1239,8 +1250,14 @@ fn run_kad_source(args: &[String], publish: bool) -> Result<Json, String> {
                                     ])
                                 }).collect();
                                 let tcp = numeric(sx::TAG_SOURCEPORT).unwrap_or(0);
+                                // aMule 会把源 IP 作为 TAG_SOURCEIP 补回；不要用应答节点
+                                // 的 IP 冒充源 IP。只有 tag 缺失时才退回观测节点 IP。
+                                let source_ip = numeric(sx::TAG_SOURCEIP)
+                                    .and_then(|v| u32::try_from(v).ok())
+                                    .map(Ipv4Addr::from)
+                                    .unwrap_or_else(|| *t.addr.ip());
                                 let host = if tcp == 0 { String::new() }
-                                    else { format!("{}:{}", t.addr.ip(), tcp) };
+                                    else { format!("{source_ip}:{tcp}") };
                                 sources.push(Json::obj(vec![
                                     ("source_id", Json::s(&hex(&a.answer_id))),
                                     ("observed_kad_node", Json::s(&t.addr.to_string())),
@@ -1287,8 +1304,8 @@ fn run_kad_source(args: &[String], publish: bool) -> Result<Json, String> {
         ("sources", Json::arr(sources)),
         ("evidence_valid_for_pass", Json::b(false)),
         ("note", Json::s(concat!(
-            "只按 PROTO §2.2.1 已 pin 的 0x44/0x34 线格式发包并如实回写应答；",
-            "candidate_host 是应答节点来源 IP + TAG_SOURCEPORT 拼出的候选，不是已验证可下载源。"))),
+            "只按 PROTO §2.2.1 已 pin 的 E4 帧 + 0x44/0x34 线格式发包并如实回写应答；",
+            "candidate_host 由应答里的 TAG_SOURCEIP + TAG_SOURCEPORT 拼出，缺失时退回观测节点 IP；仍是未验证可下载源。"))),
     ]))
 }
 
@@ -2807,6 +2824,24 @@ mod tests {
         let frame = shared_publish::offer_files_frame(&round).unwrap();
         assert_eq!(frame[0], 0xe3);
         assert_eq!(frame[5], 0x15);
+    }
+
+    #[test]
+    fn kad_source_frame_uses_kad_header_not_ed2k_tcp_header() {
+        use cr_ed2k::codecs::source_exchange as sx;
+        let req = sx::PublishSourceRequest {
+            file_id: [0x11; 16],
+            source_id: [0x22; 16],
+            tags: sx::highid_source_tags(4662, 4665, 1024),
+        };
+        let payload = sx::encode_publish_source(&req);
+        let frame = kad_source_frame(sx::PUBLISH_SOURCE_REQ, &payload);
+        assert_eq!(frame[0], 0xe4);
+        assert_eq!(frame[1], 0x44);
+        assert_eq!(&frame[2..18], &[0x11; 16]);
+        assert_eq!(&frame[18..34], &[0x22; 16]);
+        // eD2k TCP 帧会在 opcode 前插入 4 字节长度；KAD 路径不得出现该头。
+        assert_ne!(frame[0], cr_ed2k::wire::PROT_EDONKEY);
     }
 
     #[test]

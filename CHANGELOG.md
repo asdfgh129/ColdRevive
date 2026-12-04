@@ -1,3 +1,24 @@
+## [2.4.211] - 2026-12-04 — KAD E4 帧修复、真机闭环与剩余模块诊断
+
+> 修复生产 CLI 的 KAD UDP 帧头误用；取得真 eMule/aMule 源字典闭环与真 eMule 关键词闭环。
+> 不判 pass，G4 / R-02 / 六字段门禁不变，K-03/K-08 未触碰。
+
+- 修复 `publish-source` / `search-source` 误用 eD2k TCP `<0xE3><len32><opcode>` 的问题，
+  统一改走 `cr_kad::kad_ed2k::frame` 的 `<0xE4><opcode><payload>`，并加单测锁死帧头。
+  `cr_ed2k::codecs::source_exchange::TAG_SOURCEIP` 按真 eMule 回显修正为 `0xFE`；
+  `candidate_host` 改为优先取 `TAG_SOURCEIP + TAG_SOURCEPORT`，缺失才退回观测节点 IP。
+- 真机：209 eMule 0.60d 源发布回 `0x4B`、反向 `0x34` 命中 1 条，`source_id` 与声明 sourceID
+  逐字节一致；222 aMule 源字典同样闭环；209 eMule 在责任区内 `--key-hex` 下关键词
+  `0x43` ACK + `0x33` 命中 1 条。222 aMule 关键词与 119 公网 aMule 的源/关键词仍为负面观测，
+  119 aMule 日志有 `AddContact2` 断言；全部如实归档，不外推公网普遍可用。
+- 17 个源码 pin 模块的 19 条本地诊断与 5 GiB `i64wire check` 全部执行完毕；
+  P0-04 credit 互认、P0-07 队列接管、P0-08 真机传输、P1-01 反向浏览、P1-02 A4AF 调度、
+  P1-03 notes、P1-06 dispatcher 策略仍未闭合。
+- 文档：PROTO v2.15、DOC-49 v1.6；证据归档 `TEST-RUNS-2026-12-04.md`
+  （KAD-FRAMEFIX / COMPAT-LOCAL，INFO）。
+- 验证：全工作区回归 905 passed / 0 failed，`scripts/build_docs.py --check` 通过；
+  报告 `tests/e2e/w25-daemon/reports/regression-full-20261204-kad-framefix.log`。
+
 ## [2.4.210] - 2026-12-04 — P0-03 callback 运行时会话与真机/真 server 探测
 
 > 新增记录型状态机与真实 socket 探针；未接 `stack.rs` 连接状态机，不判 pass。

@@ -74,6 +74,9 @@ pub mod source_exchange {
     pub const TAG_SOURCETYPE: u8 = 0xFF;
     pub const TAG_SOURCEPORT: u8 = 0xFD;
     pub const TAG_SOURCEUPORT: u8 = 0xFC;
+    /// aMule/eMule 在命中 `TAG_SOURCETYPE` 后自行补回的源 IP（u32，网络序数值）。
+    /// 真 eMule 0.60d 0x3B 应答中实测 tag 名为 `0xFE`。
+    pub const TAG_SOURCEIP: u8 = 0xFE;
     /// aMule `Search.cpp` STOREFILE 非 firewalled 分支带的两个附加 tag。
     pub const TAG_FILESIZE: u8 = 0x02;
     pub const TAG_ENCRYPTION: u8 = 0xF3;
@@ -396,6 +399,8 @@ mod tests {
 
     #[test]
     fn highid_source_tags_match_amule_storefile_shape() {
+        // 2026-12-04 真 eMule 0.60d 0x3B 应答里回显的源 IP tag 名。
+        assert_eq!(TAG_SOURCEIP, 0xfe);
         let tags = highid_source_tags(4662, 4672, 262_144);
         assert_eq!(tags.len(), 5);
         let req = PublishSourceRequest { file_id: hash(1), source_id: hash(2), tags };

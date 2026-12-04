@@ -635,13 +635,87 @@ fn kad_probe(args: &[String]) -> Result<Json, String> {
     ))
 }
 
+/// 从固定 UDP 端口 bootstrap，并对目标 KAD 节点发来的 firewall check
+/// (`0x50/0x53`) 回 `0x62` 探针，帮助真 aMule/eMule 把自己判为 UDP open。
+/// 只记录真实收到/发出的帧，不声称 KAD 联通或功能 pass。
+fn kad_firewall_assist(args: &[String]) -> Result<Json, String> {
+    let raw = opt(args, "--bootstrap")
+        .ok_or_else(|| "用法: coldrevive-ed2k compat kad-source firewall-assist --bootstrap ip:port --bind-port N [--public] [--timeout-ms N]".to_string())?;
+    let addr = parse_endpoint(raw, "--bootstrap")?;
+    gate_public(addr, args)?;
+    let bind_port: u16 = opt(args, "--bind-port")
+        .ok_or("--bind-port 缺端口号")?
+        .parse().map_err(|e| format!("--bind-port 非法: {e}"))?;
+    if bind_port == 0 {
+        return Err("--bind-port 必须非零".into());
+    }
+    let budget = timeout(args)?.min(Duration::from_secs(60));
+    let sock = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, bind_port))
+        .map_err(|e| format!("绑定 UDP {bind_port}: {e}"))?;
+    sock.set_read_timeout(Some(Duration::from_millis(250)))
+        .map_err(|e| format!("设置 UDP 超时: {e}"))?;
+    let boot = [0xe4u8, 0x01u8];
+    sock.send_to(&boot, addr)
+        .map_err(|e| format!("发送 BOOTSTRAP_REQ: {e}"))?;
+
+    let mut events = Vec::new();
+    let mut probe_sent = 0u64;
+    let started = Instant::now();
+    while started.elapsed() < budget {
+        let mut buf = [0u8; 4096];
+        match sock.recv_from(&mut buf) {
+            Ok((n, peer)) => {
+                let opcode = buf.get(1).copied().map(op_hex).unwrap_or_default();
+                let mut rec = vec![
+                    ("from", Json::s(&peer.to_string())),
+                    ("len", Json::n(n as f64)),
+                    ("opcode", Json::s(&opcode)),
+                    ("hex_head", Json::s(&hex(&buf[..n.min(12)]))),
+                ];
+                match buf.get(1).copied() {
+                    Some(kad::KADEMLIA_FIREWALLED_REQ) | Some(kad::KADEMLIA_FIREWALLED2_REQ)
+                        if n >= 4 =>
+                    {
+                        let port = u16::from_le_bytes([buf[2], buf[3]]);
+                        let probe = kad::build_firewall_udp_probe(0, port);
+                        sock.send_to(&probe, peer)
+                            .map_err(|e| format!("发送 0x62 探针: {e}"))?;
+                        probe_sent += 1;
+                        rec.push(("check_port", Json::n(port as f64)));
+                        rec.push(("probe_sent", Json::b(true)));
+                    }
+                    _ => rec.push(("probe_sent", Json::b(false))),
+                }
+                events.push(Json::obj(rec));
+            }
+            Err(e) if matches!(e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => {
+                events.push(Json::obj(vec![("read_error", Json::s(&e.to_string()))]));
+                break;
+            }
+        }
+    }
+    Ok(module_json("kad-source", "P0-02", "firewall-assist", vec![
+        ("target", Json::s(raw)),
+        ("bind_port", Json::n(bind_port as f64)),
+        ("public_target_contacted", Json::b(!is_local(*addr.ip()))),
+        ("explicit_public_flag", Json::b(has(args, "--public"))),
+        ("elapsed_ms", Json::n(started.elapsed().as_millis() as f64)),
+        ("probe_sent", Json::n(probe_sent as f64)),
+        ("events", Json::arr(events)),
+        ("boundary_note", Json::s("回 0x62 只说明收到了 firewall check；不等于 KAD 发布/检索闭环或 pass")),
+    ]))
+}
+
 pub fn run_kad_source(args: &[String]) -> Result<Json, String> {
     match args.first().map(String::as_str) {
         None | Some("check") => kad_check(),
         Some("nodes") => kad_nodes(args),
         Some("probe") => kad_probe(args),
+        Some("firewall-assist") => kad_firewall_assist(args),
         Some(other) => Err(format!(
-            "未知 kad-source 子命令 {other}；可用: check | nodes --file <path> | probe --bootstrap ip:port [--public]"
+            "未知 kad-source 子命令 {other}；可用: check | nodes --file <path> | probe --bootstrap ip:port [--public] | firewall-assist --bootstrap ip:port --bind-port N [--public]"
         )),
     }
 }

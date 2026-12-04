@@ -83,8 +83,14 @@
   P0-06 `offer-files`（known.met 0x0e 往返 + 真实 0x15；一次发布被独立连接持续见到、一次干净 A/B 未复现，
   正反都归档）；P0-05 `obfuscated-handshake`（真 eMule 接受非 DH basic 握手，DH 仍注入）。
   共五项真机观测，均不判 pass；剩余 17 个模块未接 socket/真机。
+- 2026-12-04 KAD E4 帧修复：生产 `publish-source/search-source` 曾把 KAD UDP 误套 eD2k TCP
+  `<E3><len32>`；改 `<E4><opcode>` 后，209 真 eMule 0.60d 与 222 真 aMule 源字典均取得
+  `0x4B` ACK + 反向 `0x3B` 命中（source_id 与声明 ID 一致）；209 在责任区 `--key-hex` 下
+  关键词 `0x43/0x33` 闭合；222 关键词与 119 公网 aMule 仍负面（119 有 AddContact2 断言）。
+  `TAG_SOURCEIP` 实测 `0xFE`，`candidate_host` 用它而非节点 IP。**不写公网普遍可用，不判 pass**；
+  P0-04/P0-07/P0-08/P1-01/P1-02/P1-03/P1-06 真闭环仍未做。
 - 2026-12-03 20:50 WebUI：`cr-api::webui` 已扩为八页（搜索/传输/共享/KAD/服务器/连接端口/目录/限速设置，无消息/IRC），数据走 `coldrevived::ui_api` 的 `coldrevive.ui*` 只读 JSON-RPC；`uiAction` 是唯一写方法且纳入 mutating 鉴权。`uiServerSearch` 复用真 server 登录/搜索，公网 server 必须显式 allow_public。页面完成 ≠ eMule 功能完备，DOC-49 §0.2 已逐页列出 P0-06/P2-02 等未闭合项；WebUI 冒烟不判 pass。
-- 回归历史 869/0/0（2026-12-03 v2.4.207，P0-05/06/09 CLI 接线后；865/0/0 为 v2.4.206 WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
+- 回归历史 905/0/0（2026-12-04 v2.4.211，KAD E4 帧修复后；869/0/0 为 2026-12-03 v2.4.207，P0-05/06/09 CLI 接线后；865/0/0 为 v2.4.206 WebUI 八页接线后；v2.4.205 为 859/0/3，早期 629/0/3 曾遇瞬时 LNK1104，重跑通过）；
   `cr-ed2k::server_satisfies_amule_style_sliding_window` 是历史 flaky（os error 10060），
   隔离单跑与全量复跑均过，不隐藏也不宣称已修。
 - W6.7 punched-TCP BT 一条路径一个环境闭合（1 048 576 B、md5 一致）；不外推成功率/多 NAT。

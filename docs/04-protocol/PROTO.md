@@ -2,15 +2,15 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.14
+version: 2.15
 status: 待评审
 owner: 架构组 / 内核组
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.14 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-03
+> 编号 DOC-09 · 版本 2.15 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -43,6 +43,10 @@ updated: 2026-12-03
 > corrupted part。逐项源码定位与“源码 pin 模块完成≠socket 集成/真机闭环”的边界见
 > `docs/06-plan/ED2K-EMULE-GAP-CHECKLIST-2026-12-03.md`。`PROTOCOL_VERSION = 1`、
 > `§3` 私有字段与 T0 golden 不变。
+> **v2.15 修正 §2.2.1 的实现帧头与实测边界，不改外部协议字节**：生产 CLI 的 KAD 源发布/检索
+> 曾误套 eD2k TCP `<0xE3><len32><opcode>`，现统一为 KAD UDP `<0xE4><opcode>`；真 eMule 0.60d
+> 与 222 aMule 已取得 `0x4B` ACK + 反向 `0x3B` 命中，aMule 回显源 IP tag 名为 `0xFE`。
+> 公网 aMule 仍无 ACK，`PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 不变。
 > **v2.13 只追加三项 CLI 接线说明，不改外部协议字节**：`server_sources` 与
 > `shared_browse` 已接入 `coldrevive-ed2k get-sources` / `shared-browse`，
 > 分别在真实公网 server 与 209 真 eMule 0.60d 上收到对应 opcode 的真实应答；
@@ -171,11 +175,14 @@ SEARCH_RES         (0x3B) = <senderID 16><target 16><count u16>[<answer 16><tagc
 | `CIndexed::AddSources` 还要 `TCPport != 0 && UDPport != 0 && tagcount != 0` | `Indexed.cpp::AddSources` | 静默拒绝 |
 | `0x34` 的 `startPosition` 按 `& 0x7FFF` 掩码 | `Process2SearchSourceRequest` | 高位被解释为分页 |
 
-> **v2.8 生产接线**：`coldrevive-ed2k publish-source --file … --tcp-port … --bootstrap ip:port --public`
+> **v2.15 生产接线**：`coldrevive-ed2k publish-source --file … --tcp-port … --bootstrap ip:port --public`
 > 与 `coldrevive-ed2k search-source (--link … | --file …) --bootstrap … --public` 已真发 `0x44` / `0x34`
 > 并收 `0x4B` / `0x3B`；tag 集由 `cr_ed2k::codecs::source_exchange::highid_source_tags` 生成。
-> `candidate_host` 由**应答节点来源 IP + TAG_SOURCEPORT** 拼出，只是候选，不等于已验证可下载源；
-> 真实 aMule/eMule 闭环证据尚未取得，2026-12-01 已按 `BLOCKED` 归档。
+> **帧头必须是 KAD UDP `<0xE4><opcode>`，不是 eD2k TCP `<0xE3><len32><opcode>`**；2026-12-04
+> 修复误套 E3 帧后，209 真 eMule 0.60d 与 222 真 aMule 均完成 PUBLISH_RES ACK + 反向 `0x3B` 命中，
+> `source_id` 与发布时声明的 sourceID 一致。aMule 回显的源 IP tag 名实测为 `TAG_SOURCEIP=0xFE`
+> （u32 十进制 IP），`candidate_host` 由该 tag + `TAG_SOURCEPORT=0xFD` 拼出，缺失才退回观测节点 IP；
+> 仍是**未验证可下载候选**。119 公网 aMule 仍无 ACK，不外推公网普遍可用，六字段门禁不变。
 
 非防火墙（HighID）源的标准 tag 集（`Search.cpp` case `STOREFILE` 的 `!IsFirewalled()` 分支）：
 `TAG_SOURCETYPE=1`、`TAG_SOURCEPORT (0xFD)=TCP 端口`、

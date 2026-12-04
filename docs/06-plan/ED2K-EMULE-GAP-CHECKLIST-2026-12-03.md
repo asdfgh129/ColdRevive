@@ -2,10 +2,10 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.5
+version: 1.6
 status: 持续维护
 owner: 架构组 / 内核组
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
@@ -110,6 +110,26 @@ updated: 2026-12-03
 > 已归档到 `tests/ARCHIVE/TEST-RUNS-2026-12-04.md`（CALLBACK-P0，INFO）。
 > P0-03 仍未闭合；`probe-server` 的 `--login` 会在有 `--low-id` 时尊重显式值，否则使用 server 刚分配的 ID。
 
+### 0.1.5 KAD E4 帧修复与真机闭环（2026-12-04）
+
+> 根因：`publish-source` / `search-source` 曾把 KAD UDP 索引帧误套 eD2k TCP 的
+> `<0xE3><len32><opcode>`；真机表现为 HELLO try2 成功但 `0x44/0x34` 永远超时。
+> 现统一走 `cr_kad::kad_ed2k::frame` 的 `<0xE4><opcode><payload>`，并加单测锁死帧头。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| 真 eMule 源字典 | 209 `192.168.1.209:41296`，132 B 文件，`--hello-try2` | `0x44` 回 `0x4B`（`ack=true`, `load=0/1`）；`0x34` 回 `0x3B`，`answers=1`，`source_id=8b16f5d52b1255dc09b7439cda389c23` 等于发布时声明的 sourceID（MD4 复核一致） | 单一 LAN 真 eMule；candidate 未做 TCP 下载验证 |
+| 真 aMule 源字典 | 222 `192.168.1.222:4672`（已用真 eMule `nodes.dat` 播种），1 MiB 文件 | `0x4B` `load=1`；`0x34` 命中 1 条，tag `0xFE=192.168.1.210`、`0xFD=4662`、`0xFC=46710` | aMule 自报 `Kad: Connected (firewalled)`；不外推其防火墙/路由完备 |
+| 真 eMule 关键词 | 209，`--key-hex ddbb80f9…`（top_chunk=1，责任区内），`--publish-file` + 随后 `search` | `0x43` ACK=1；`0x33` 回 1 条，fileID/文件名/大小与已发布文件一致 | key 是显式 hex 覆盖（`key_source=hex_override`），不是自然 MD4(term) 的公网命中 |
+| 真 aMule 关键词 | 222，`--key-hex fb1ae88c…`（top_chunk=7） | 未收到 `0x4B`/`0x3B` | 负面观测如实归档；aMule 关键词索引仍未闭合 |
+| 公网 aMule | 119 `119.29.150.254:6881`，STUN 映射 + 责任区内文件ID 重采 | HELLO try2 成功，但源发布/检索均超时；aMule 日志出现 `AddContact2` 断言 | 公网 KAD 仍 BLOCKED，不写「公网普遍可用」；无成功率/可达率 |
+
+> 证据：`tests/e2e/w25-daemon/reports/kad-source-*-framefix-20261204.json`、
+> `kad-keyword-*-real-*-tolerance-20261204.json`、`kad-source-publish-public-amule-119-tolerance-*.json`、
+> `kad-firewall-assist-amule-119-20261204.json`，已归档 `TEST-RUNS-2026-12-04.md`（KAD-FRAMEFIX，INFO）。
+> 同时 19 条 `compat` 本地诊断与 5 GiB `i64wire check` 全部执行并归档（COMPAT-LOCAL，INFO）；
+> 全量回归 905 passed / 0 failed，docs `--check` 通过（REGRESSION）。六字段门禁与 G4/R-02 不变。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -135,7 +155,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | ID | 模块 | 新增单测 | 源码比对结论 | 未闭合边界 |
 |---|---|---:|---|---|
 | P0-01 | `server_sources.rs` | 9 | 0x19/0x23 请求体与 0x42/0x44 应答解析按 `DownloadQueue.cpp`/`ServerSocket.cpp` pin；确认 0x44 以 `0x80` 判 userhash（注释写 0x08，以代码为准） | CLI 接线 + 真机观测已完成；候选未验证可达、未判 pass |
-| P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 无真实 UDP/ACK/可检索闭环 |
+| P0-02 | `kad_source.rs` | 9 | routing table、nodes.dat 多版本、bootstrap、0x44/0x4B/0x34/0x3B、FIND_VALUE_MORE、firewall/UDP key 按源码 pin | 真 eMule 0.60d 与 222 aMule 源字典 ACK+反向检索闭环（§0.1.5）；公网 aMule、路由维护/FIND_VALUE_MORE 仍未闭合 |
 | P0-03 | `callback.rs` | 10 | 0x1C/0x35/0x99/0x9A/0x94/0x95 与 23-byte 0x35、crypt options、低 ID 边界按源码 pin | 未接入连接状态机；UDP tail 字段保持 opaque |
 | P0-04 | `secure_ident.rs` | 10 | 0x85/0x86/0x87、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定、challenge/badguy 按源码 pin | 384-bit keygen 用注入熵；非 CSPRNG `cryptkey.dat`；未真机 credit 互认 |
 | P0-05 | `obfuscation.rs` | 14 | marker/key part/MAGICVALUE_SYNC、MD5 派生、RC4 1024 丢弃、TCP/UDP 握手与 fallback 按源码 pin | CLI 接线 + 真 eMule basic obfuscation 握手观测完成；768-bit DH 私钥/模幂仍注入，client↔server 路径未闭合 |
@@ -147,7 +167,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P1-02 | `a4af.rs` | 10 | A4AF 触发/评分/DoSwap、sources 参数、hostname 保留按源码 pin | 无真实 DNS；IP filter/crypt 协商简化 |
 | P1-03 | `comments.rs` | 12 | rating 打包（HIBYTE=percent）、spam threshold、notes tag 顺序按源码 pin | 持久化学习循环简化；未真机 KAD notes |
 | P1-04 | `i64wire.rs` | 7 | 0x92/0x93/0xA4/0xA9/0xB0 选择与 payload 按源码 pin | legacy 子包 schema 未逐一展开 |
-| P1-05 | `kad_keyword.rs` | 9 | get_words、布尔表达式树、publish/search/results、notes 集成按源码 pin | KadId 字序边界；无真实 UDP/search map |
+| P1-05 | `kad_keyword.rs` | 9 | get_words、布尔表达式树、publish/search/results、notes 集成按源码 pin | 209 真 eMule 责任区内 key-hex 发布/检索闭环（§0.1.5）；自然 term 公网命中、表达式树/notes、222 aMule 仍未闭合 |
 | P1-06 | `declared_unused.rs` | 7 | 0x9C/0x9E/0xA0/0xA1/0xA4 与 Kad1 no-op 逐项核对；纠正 0x30/0x32/0x40 为 send-only | 仅策略表，未接包分发器 |
 | P2-01 | `partmet.rs` | 10 | 三种 part.met 版本、gap、未知 tag、64-bit size 按源码 pin | 未接文件 IO；无真 eMule part.met 交换 |
 | P2-02 | `throttle.rs` | 6 | 上行 token/credit/sleep、控制包优先、下行延迟、slot limit 按源码 pin | socket 为 trait 边界；未稳态速率 A/B |
@@ -163,7 +183,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | ID | 功能 | eMule 源码定位 | ColdRevive 现状 | 1:1 验收点 | 证据要求 |
 |---|---|---|---|---|---|
 | P0-01 | Server 文件源发现 `0x19 GETSOURCES` / `0x42 FOUNDSOURCES`，混淆变体 `0x23/0x44` | `Opcodes.h:164,184-187`；`ServerSocket.cpp:368-380`；`DownloadQueue.cpp::CheckAndAddSource` | 源码 pin + CLI `get-sources` 接线；真实 server 已回 0x42/0x44，候选未验证 | 请求/应答字节、source count 与 hybrid ID 解析、0x23/0x44 的 userhash/obf 字段、错误包/空结果分支逐项一致 | 单元对拍 + 真实 server 请求同一已索引文件（见 §0.1.1）；仍未验证候选可达 |
-| P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | 部分：编解码与 CLI 已有，无真机 ACK/命中闭环，路由维护不完整 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索，归档 JSON |
+| P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | E4 帧修复后已有真 eMule 0.60d 与 222 aMule 的 ACK+反向检索闭环（§0.1.5）；公网 aMule 与路由维护仍未闭合 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索已归档；公网普遍可用仍需独立证据 |
 | P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 未实现；仅 `is_low_id()` 判定与 SX2 低 ID 过滤 | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 双机 LowID 场景真机闭环 |
 | P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 未实现；`codecs.rs` 返回 `Unsupported` | 384-bit RSA 密钥生成、PKCS#1 v1.5 SHA-1 签名、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | 真 eMule credit 互认：改 IP 后 score 仍归属同一 userhash |
 | P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 源码 pin + CLI `obfuscated-handshake`；真 eMule 0.60d 接受 client↔client basic 握手（见 §0.1.1）；client↔server DH 仍为注入 S | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 真 eMule 强制加密连接与 UDP 包；本轮只闭合 basic client↔client 握手 |
@@ -180,7 +200,7 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 | P1-02 | A4AF / source swap、URL source 解析（含 hostname） | `DownloadQueue.cpp:267,285,297-302,460,547,1531`；`BaseClient.cpp:1596,1851` | 未实现 | A4AF 触发条件、source 复用排序、URL host resolve 流程一致 | 多文件同源真机下载 |
 | P1-03 | 文件评论、评分、KAD notes | `KnownFile.cpp:171,1198,1211`；`SearchFile.cpp:205-215,319`；`CommentDialog*.cpp`；`FT_FILECOMMENT 0xF6`、`FT_FILERATING 0xF7` | 未实现 | rating 打包（HIBYTE=percent, LOBYTE=average）、spam threshold、notes tag 顺序一致 | KAD notes 真机发布/读取 |
 | P1-04 | Multipacket 批处理 `0x92/0x93/0xA4/0xA9/0xB0` | `Opcodes.h:262-263,280,285-286`；`ListenSocket.cpp:930-1128` | 未实现 | 多包长度、FileIdentifier 复用、deprecated 兼容路径一致 | 真 eMule 批量请求/应答 |
-| P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据，表达式树/notes 不完整 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍 |
+| P1-05 | KAD keyword publish/search 完整表达式树与 notes | `Search.cpp:473,1372`；`SearchManager.cpp:116,245,274,454`；`Indexed.cpp::SendValidKeywordResult`；`KademliaUDPListener.cpp:1060,1147,1187` | 部分：FR-24 有双轨发布与关键词搜索证据；209 真 eMule 责任区内 key-hex 闭环已归档（§0.1.5），自然 term/表达式树/notes 仍未闭合 | GetWords 切词、布尔表达式树、UDP key、STOREFILE/STORENOTES、CKeyEntry 匹配一致 | 真 eMule 关键词检索结果对拍（key 覆盖臂）；公网自然 term 命中仍需独立证据 |
 | P1-06 | 安全相关 declared-but-unused 操作码处理策略（`0x9C/0x9E/0xA0/0xA1/0xA4`） | `Opcodes.h`；`KademliaUDPListener.cpp:396-408` | 未实现/未对齐 | 与 eMule 一样：声明但不处理，不得擅自扩展语义 | 源码 diff 表 |
 
 ## P2：本地健壮性与 UX
