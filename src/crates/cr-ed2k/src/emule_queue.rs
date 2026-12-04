@@ -563,6 +563,19 @@ impl EmuleUploadQueue {
         self.highest_fully_activated_slots = slots;
     }
 
+    /// Seed an already-uploading client (the runtime promotes clients through
+    /// `add_up_next_client`; this entry point exists for controlled harnesses
+    /// that need a pre-occupied slot to observe queue ranking). The client's
+    /// state is normalised to `UploadState::Uploading` with a fresh slot number.
+    pub fn seed_uploading_client(&mut self, mut client: QueueClient, now_ms: u64) {
+        self.refresh_max_client_score(now_ms);
+        client.state = UploadState::Uploading;
+        client.upload_time_ms = now_ms;
+        client.slot_number = Some((self.uploading.len() + 1) as u32);
+        self.uploading.push(client);
+        self.last_start_upload_ms = now_ms;
+    }
+
     /// `GetUploadQueueLength()` in eMule is the *uploading* list count.
     pub fn target_client_data_rate(&self, min_datarate: bool) -> u32 {
         let open_slots = self.uploading.len() as u32;

@@ -1,3 +1,25 @@
+## [2.4.214] - 2026-12-04 — P0-03/P0-04/P0-07 跨机 socket 推进
+
+> 把三个 P0 从源码 pin / 回环推进到 209↔210 真实 socket 观测。受控 relay / 注入密钥 /
+> 受控上传端均不是 eMule 运行时替换；全部输出 `evidence_valid_for_pass=false`，不判 pass。
+> G4 / R-02 / 六字段门禁不变，K-03/K-08 未触碰。
+
+- `compat callback-live` 新增 `relay-server` / `lowid-client` / `callback-target`：209 的 LowID A
+  发 `0x1C(B 的 ID)`，210 受控 relay 按 eMule `0x1C→0x35` 语义回 extended 23 B `0x35`
+  （携带 `192.168.1.209:47852`），210 的 HighID B 经 `CallbackController` 解析后真实跨机回连，
+  双方完成 `0x01/0x4C` 且 userhash 一致。公网 server 重采仍只有 `0x34/0x38`、无 callback hint。
+- `compat secure-ident-live` 新增握手双端：跨机真实 TCP 走 `0x87/0x85/0x86`，双方
+  `signature_verified=true`、`ident_state=Identified`。RSA 密钥由 `from_components` 注入，
+  不是真 eMule `cryptkey.dat`，因此 credit 互认仍未闭合。
+- `compat queue-live` 新增 `rank-server` / `rank-client`：真实 TCP 发收 12 B `OP_QUEUERANKING`，
+  rank 3 的 payload `030000000000000000000000` 被 `QueueRank::decode` 正确解析；未替换
+  `stack.rs::UploadQueue`，未与真 eMule 排队位置对拍。
+- 支撑 API：`ClientCredits::set_challenge_for` 让 responder 记录自身 challenge；
+  `EmuleUploadQueue::seed_uploading_client` 供受控 harness 预置占用槽位。
+- 文档：PROTO v2.17、DOC-49 v1.8；证据归档 `TEST-RUNS-2026-12-04.md`
+  （P0-LIVE-209-210，INFO；首次公网探测超时与 15 s 重试均保留）。
+- 验证：全工作区回归 909 passed / 0 failed，`scripts/build_docs.py --check` 通过。
+
 ## [2.4.213] - 2026-12-04 — callback 连接提示与 KAD HELLO 真机修复
 
 > 修复真机发现的两个具体问题：callback 只停在编解码层、HELLO_REQ 触发 aMule AddContact2 断言。

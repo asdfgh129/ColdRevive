@@ -1,0 +1,222 @@
+{
+  "stamp": "20261204T070517Z",
+  "results": [
+    {
+      "name": "compat-p0-callback-relay-209-210",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-callback-relay-209-210-20261204T070517Z.json",
+      "json": {
+        "module": "callback",
+        "gap_id": "P0-03",
+        "mode": "relay-server",
+        "evidence_valid_for_pass": false,
+        "source": "受控 eD2k relay（按 eMule 0.60d 0x1C→0x35 语义）；非公网 eMule server",
+        "listen": "0.0.0.0:47851",
+        "assigned_low_id": "0x00abcdef",
+        "assigned_high_id": "0x01000002",
+        "a": {
+          "peer": "192.168.1.209:5853",
+          "observed_ip": "192.168.1.209",
+          "declared_id": "0x5a5a0001",
+          "login_tcp_port": 47852,
+          "user_hash": "11111111111111111111111111111111"
+        },
+        "b": {
+          "peer": "127.0.0.1:53606",
+          "declared_id": "0x5a5a0002"
+        },
+        "callback_request": {
+          "opcode": "0x1c",
+          "target_id": "0x01000002",
+          "target_matches_b": true,
+          "frame_len": 4
+        },
+        "callback_requested": {
+          "opcode": "0x35",
+          "form": "extended-23B",
+          "payload_len": 23,
+          "frame_len": 29,
+          "carried_ip": "192.168.1.209",
+          "carried_port": 47852
+        },
+        "boundary_note": "relay 是本项目受控实现；0x35 被真实发到 B 的 socket。不判 pass，不证明公网 server 行为。",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": ""
+    },
+    {
+      "name": "compat-p0-callback-lowid-209",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-callback-lowid-209-20261204T070517Z.json",
+      "json": {
+        "module": "callback",
+        "gap_id": "P0-03",
+        "mode": "lowid-client",
+        "evidence_valid_for_pass": false,
+        "source": "真实 TCP：登录 relay 取 LowID → 发 0x1C(B) → 等 B 跨机回连 → 0x01/0x4C hello 握手",
+        "relay": "192.168.1.210:47851",
+        "assigned_low_id": "0x00abcdef",
+        "is_low_id": true,
+        "callback_listen_port": 47852,
+        "target_id": "0x01000002",
+        "callback_request_frame_len": 10,
+        "elapsed_ms": 11,
+        "callback_peer": "192.168.1.210:53607",
+        "callback_connected": true,
+        "hello": {
+          "opcode": "0x01",
+          "peer_user_hash": "22222222222222222222222222222222",
+          "peer_hash_matches": true,
+          "peer_user_hash_expected": "22222222222222222222222222222222",
+          "peer_tcp_port": 4662,
+          "tag_count": 7,
+          "frame_len": 96
+        },
+        "hello_answer_sent": true,
+        "read_stopped": "",
+        "boundary_note": "relay 为受控实现；0x1C→0x35 与跨机回连是真实 socket。不判 pass，不外推公网 server。",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": "** WARNING: connection is not using a post-quantum key exchange algorithm.\n** This session may be vulnerable to \"store now, decrypt later\" attacks.\n** The server may need to be upgraded. See https://openssh.com/pq.html"
+    },
+    {
+      "name": "compat-p0-callback-target-210",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-callback-target-210-20261204T070517Z.json",
+      "json": {
+        "module": "callback",
+        "gap_id": "P0-03",
+        "mode": "callback-target",
+        "evidence_valid_for_pass": false,
+        "source": "真实 TCP：登录 relay 取 HighID → 收 0x35 → CallbackController 连接提示 → 跨机回连 A 并 0x01/0x4C 握手",
+        "relay": "127.0.0.1:47851",
+        "assigned_id": "0x01000002",
+        "is_high_id": true,
+        "expect_id_matches": "true",
+        "callback_frame_opcode": "0x35",
+        "callback_frame_len": 23,
+        "callback_event": "ServerCallbackRequested(CallbackRequested { ip: [192, 168, 1, 209], port: 47852, crypt_options: Some(3), userhash: Some([17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17]) })",
+        "connection_hint_kind": "server-callback",
+        "callback_dest": "192.168.1.209:47852",
+        "hello_frame_len": 102,
+        "hello_answer_opcode": "0x4c",
+        "hello_answer_ok": true,
+        "hello_answer_peer_hash": "11111111111111111111111111111111",
+        "hello_answer_peer_hash_matches": true,
+        "controller_state": "ServerCallbackRequested(CallbackRequested { ip: [192, 168, 1, 209], port: 47852, crypt_options: Some(3), userhash: Some([17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17]) })",
+        "boundary_note": "relay 为受控实现；0x35 解析与跨机回连是真实 socket。不判 pass，不外推公网 server。",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": ""
+    },
+    {
+      "name": "compat-p0-secure-ident-responder-209",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-secure-ident-responder-209-20261204T070517Z.json",
+      "json": {
+        "module": "secure-ident",
+        "gap_id": "P0-04",
+        "mode": "handshake-responder",
+        "evidence_valid_for_pass": false,
+        "source": "真实 TCP 0x87/0x85/0x86 双向 secure ident；密钥为注入测试向量，非 CSPRNG 生成",
+        "peer": "192.168.1.210:53609",
+        "sent_public_key": {
+          "opcode": "0x85",
+          "payload_len": 77,
+          "key_der_len": 76
+        },
+        "sent_signature": {
+          "opcode": "0x86",
+          "payload_len": 49
+        },
+        "sent_challenge": "0x13579bdf",
+        "received_public_key": {
+          "opcode": "0x85",
+          "key_der_len": 76
+        },
+        "signature_verified": true,
+        "ident_state": "Identified",
+        "read_stopped": "",
+        "boundary_note": "密钥 from_components 注入、非 CSPRNG；不是真 eMule credit 互认。challenge 固定仅用于可复现观测。",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": "** WARNING: connection is not using a post-quantum key exchange algorithm.\n** This session may be vulnerable to \"store now, decrypt later\" attacks.\n** The server may need to be upgraded. See https://openssh.com/pq.html"
+    },
+    {
+      "name": "compat-p0-secure-ident-initiator-210",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-secure-ident-initiator-210-20261204T070517Z.json",
+      "json": {
+        "module": "secure-ident",
+        "gap_id": "P0-04",
+        "mode": "handshake-initiator",
+        "evidence_valid_for_pass": false,
+        "source": "真实 TCP 0x87/0x85/0x86 双向 secure ident；密钥为注入测试向量，非 CSPRNG 生成",
+        "host": "192.168.1.209:47861",
+        "sent_challenge": "0x2468ace1",
+        "received_public_key": {
+          "opcode": "0x85",
+          "payload_len": 77
+        },
+        "signature_verified": true,
+        "sent_signature": true,
+        "ident_state": "Identified",
+        "read_stopped": "",
+        "boundary_note": "密钥 from_components 注入、非 CSPRNG；不是真 eMule credit 互认。challenge 固定仅用于可复现观测。",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": ""
+    },
+    {
+      "name": "compat-p0-queue-rank-server-209",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-queue-rank-server-209-20261204T070517Z.json",
+      "json": {
+        "module": "emule-queue",
+        "gap_id": "P0-07",
+        "mode": "rank-server",
+        "evidence_valid_for_pass": false,
+        "source": "真实 TCP 发 12B OP_QUEUERANKING；rank 由受控 EmuleUploadQueue 口径给出",
+        "peer": "192.168.1.210:53611",
+        "sent_rank": 3,
+        "sent_payload_len": 12,
+        "sent_payload_hex": "030000000000000000000000",
+        "queue_add_result": "Queued(1)",
+        "computed_rank": 1,
+        "computed_payload_hex": "010000000000000000000000",
+        "boundary_note": "受控上传端，不是真 eMule UploadQueue；不判 pass",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": "** WARNING: connection is not using a post-quantum key exchange algorithm.\n** This session may be vulnerable to \"store now, decrypt later\" attacks.\n** The server may need to be upgraded. See https://openssh.com/pq.html"
+    },
+    {
+      "name": "compat-p0-queue-rank-client-210",
+      "rc": 0,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-queue-rank-client-210-20261204T070517Z.json",
+      "json": {
+        "module": "emule-queue",
+        "gap_id": "P0-07",
+        "mode": "rank-client",
+        "evidence_valid_for_pass": false,
+        "source": "真实 TCP 收 12B OP_QUEUERANKING；QueueRank::decode 严格校验长度",
+        "host": "192.168.1.209:47862",
+        "opcode": "0x5c",
+        "opcode_ok": true,
+        "payload_len": 12,
+        "payload_hex": "030000000000000000000000",
+        "decoded_rank": "3",
+        "decode_ok": true,
+        "boundary_note": "受控下载端；不判 pass，不外推真 eMule 排队位置",
+        "note": "仅记录真实观测/本地诊断；不判 pass、不报可达率、不外推公网普遍可用。"
+      },
+      "stderr": ""
+    },
+    {
+      "name": "compat-p0-callback-probe-server-recheck",
+      "rc": 1,
+      "file": "tests\\e2e\\w25-daemon\\reports\\compat-p0-callback-probe-server-recheck-20261204T070517Z.json",
+      "json": null,
+      "stderr": "coldrevive-ed2k: --login 已开启但未从 OP_IDCHANGE 取得 server 分配的 client ID"
+    }
+  ]
+}

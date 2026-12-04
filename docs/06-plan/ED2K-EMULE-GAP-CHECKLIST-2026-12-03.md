@@ -2,7 +2,7 @@
 doc_id: DOC-49
 title: eMule 0.60d → ColdRevive eD2k 缺口清单（2026-12-03）
 category: 计划
-version: 1.7
+version: 1.8
 status: 持续维护
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -56,9 +56,9 @@ updated: 2026-12-04
 | 模块 | GAP ID | 已接命令（子命令） | 当前证据层级 | 仍未闭合边界 |
 |---|---|---|---|---|
 | `kad_source` | P0-02 | `compat kad-source check\|nodes\|probe` | 本地编解码/routing/nodes.dat 自检；可选真实 UDP 帧观测 | 未替换既有 KAD 客户端，ACK/反向可检索闭环未验证 |
-| `callback` | P0-03 | `compat callback check\|probe-server\|probe-harness\|reask-probe` | 七种 opcode 全帧自检；`CallbackSession` 状态迁移；回环 0x35/0x36 三模式；真 server 低 ID 登录与 0x1C 无 0x35/0x36；真 eMule 0x94 无 0x9A 回连 | 未接 `stack.rs` 连接状态机；低 ID 双机 callback 未闭合 |
-| `secure_ident` | P0-04 | `compat secure-ident check\|inspect-key` | 固定 seed 签名/验签、v1/v2 IP 绑定、0x85/0x86/0x87 往返 | keygen 仍为注入熵；真 eMule credit 互认未闭合 |
-| `emule_queue` | P0-07 | `compat emule-queue simulate` | score/friend slot/bonus/dynamic slot/QueueRank 真实计算 | 未替换 `stack.rs::UploadQueue`；真机排队对拍未做 |
+| `callback` | P0-03 | `compat callback check\|probe-server\|probe-harness\|reask-probe`；`callback-live relay-server\|lowid-client\|callback-target` | 七种 opcode 全帧自检；`CallbackSession` 状态迁移；回环 0x35/0x36 三模式；209↔210 真实跨机 `0x1C→extended 0x35→CallbackController→0x01/0x4C` 回连；真 server 低 ID 登录仍无 0x35/0x36 | relay 是本项目受控实现，不是公网 eMule server；未接 `stack.rs` 连接状态机；KAD buddy / UDP reask 仍未闭合 |
+| `secure_ident` | P0-04 | `compat secure-ident check\|inspect-key`；`secure-ident-live handshake-responder\|handshake-initiator` | 固定 seed 签名/验签、v1/v2 IP 绑定；209↔210 真实 TCP `0x87/0x85/0x86` 双向 `Identified` | RSA 由 `from_components` 注入、非 CSPRNG 生成；不是真 eMule `cryptkey.dat` credit 互认 |
+| `emule_queue` | P0-07 | `compat emule-queue simulate`；`queue-live rank-server\|rank-client` | score/friend slot/bonus/dynamic slot/QueueRank 真实计算；209↔210 真实 TCP 12 B `0x5C` rank 3 发收并严格解码 | 受控上传端不是真 eMule `UploadQueue`；未替换 `stack.rs::UploadQueue`；真机排队位置对拍未做 |
 | `i64wire`（P0-08/P1-04） | P0-08 / P1-04 | `compat i64wire check --size N` | 0xA1/0xA2/0xA3、FileIdentifier、multipacket 字节自检 | 未接下载/上传状态机；>4 GiB 真机双向传输未做 |
 | `a4af` | P1-02 | `compat a4af parse-link\|simulate` | 链接/source/hostname 解析与 swap 评分真实计算 | 未接真实 DNS/下载调度；无多文件同源真机下载 |
 | `comments` | P1-03 | `compat comments check` | rating/spam/notes tag 编解码自检 | KAD notes 真机发布/读取未闭合 |
@@ -151,6 +151,24 @@ updated: 2026-12-04
 > `kad-source-*-ackfix-20261204.json`、`TEST-RUNS-2026-12-04.md`（KAD-HELLO-ACKFIX，INFO）。
 > 回归 909 passed / 0 failed，docs `--check` 通过。门禁与 G4/R-02 不变。
 
+### 0.1.7 P0-03/P0-04/P0-07 跨机真实 socket 推进（2026-12-04）
+
+> 新增三组 `compat` live harness，只在真实 socket 上跑源码 pin 状态机；所有输出经
+> `module_json` 统一带 `evidence_valid_for_pass=false`。受控 relay / 注入密钥 / 受控上传端
+> 都不能写成 eMule 运行时替换，也不产生 pass。
+
+| 观测 | 命令/目标 | 结果 | 边界 |
+|---|---|---|---|
+| 双机 LowID 回调 | 210 `callback-live relay-server --listen 0.0.0.0:47851 --extended`；209 `lowid-client --callback-port 47852 --target-id 0x01000002`；210 `callback-target --relay 127.0.0.1:47851` | relay 读到 `0x1C` 的 target=`0x01000002` 与 B 一致，发出 extended 23 B `0x35`（IP `192.168.1.209`、端口 `47852`）；B 得 `connection_hint_kind=server-callback` 并真实回连 209；A 见 `callback_connected=true`，双方 `0x01/0x4C` userhash 一致 | relay 是本项目受控实现；回连是真跨机 TCP；不是公网 server 的行为证明 |
+| Secure ident | 209 `secure-ident-live handshake-responder --listen 192.168.1.209:47861`；210 `handshake-initiator --host 192.168.1.209:47861` | 真 TCP `0x87/0x85/0x86` 双向完成，双方 `signature_verified=true`、`ident_state=Identified` | 384-bit RSA 由 `from_components` 注入，challenge 固定；不是真 eMule `cryptkey.dat` credit 互认 |
+| QueueRank | 209 `queue-live rank-server --listen 192.168.1.209:47862 --rank 3`；210 `rank-client --host 192.168.1.209:47862` | 12 B payload `030000000000000000000000` 跨机送达，`QueueRank::decode` 得 rank 3、`decode_ok=true` | 受控上传端跑 `EmuleUploadQueue`，不是真 eMule `UploadQueue`；未替换 `stack.rs::UploadQueue` |
+| 真实 server 重采 | `compat callback probe-server --host 85.121.5.137:4232 --login --public --timeout-ms 15000` | 首次默认 5 s 超时未取到 IDCHANGE；15 s 重试取到 LowID `0x001c60fc`，仍只回 `0x34/0x38`、`connection_hint=null` | 负面观测如实保留；不外推公网普遍可用 |
+
+> 证据：`tests/e2e/w25-daemon/reports/compat-p0-*-20261204T070517Z.json`、
+> `p0-live-summary-20261204T070517Z.json`，归档 `TEST-RUNS-2026-12-04.md`
+> （P0-LIVE-209-210，INFO）。全量回归 909 passed / 0 failed，docs `--check` 通过。
+> 因此 P0-03 的受控双机 LowID 回调链路已走通，但 P0-03/P0-04/P0-07 仍按后文「未闭合边界」判定。
+
 ### 0.2 WebUI 页面覆盖核对（2026-12-03）
 
 > 范围：所有者要求的「搜索 / 传输 / 共享文件 / KAD / 服务器 / eMule 连接与端口 / 目录 / 限速」八类页面；
@@ -205,11 +223,11 @@ WebUI 本身也未引入新判据或新 pass，六字段门禁与 G4/R-02 不变
 |---|---|---|---|---|---|
 | P0-01 | Server 文件源发现 `0x19 GETSOURCES` / `0x42 FOUNDSOURCES`，混淆变体 `0x23/0x44` | `Opcodes.h:164,184-187`；`ServerSocket.cpp:368-380`；`DownloadQueue.cpp::CheckAndAddSource` | 源码 pin + CLI `get-sources` 接线；真实 server 已回 0x42/0x44，候选未验证 | 请求/应答字节、source count 与 hybrid ID 解析、0x23/0x44 的 userhash/obf 字段、错误包/空结果分支逐项一致 | 单元对拍 + 真实 server 请求同一已索引文件（见 §0.1.1）；仍未验证候选可达 |
 | P0-02 | KAD 源发布/搜索完整闭环：`0x44/0x34/0x4B/0x3B`、routing zone、nodes.dat、UDP key、firewall check | `KademliaUDPListener.cpp:189,1094,1187,1286,1409,1438,1588-1676,1855`；`RoutingZone.cpp:87,164,262,449,691,758,808`；`Search.cpp:473-514,1072,1238` | E4 帧修复后已有真 eMule 0.60d 与 222 aMule 的 ACK+反向检索闭环（§0.1.5）；公网 aMule 与路由维护仍未闭合 | 发布/搜索 tag 顺序、0x4B 负载字段、0x3B 结果解码、FIND_VALUE_MORE、UDP key 版本、nodes.dat 读写与 bootstrap 定时器一致 | 真 eMule/aMule ACK + 反向可检索已归档；公网普遍可用仍需独立证据 |
-| P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 未实现；仅 `is_low_id()` 判定与 SX2 低 ID 过滤 | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 双机 LowID 场景真机闭环 |
-| P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 未实现；`codecs.rs` 返回 `Unsupported` | 384-bit RSA 密钥生成、PKCS#1 v1.5 SHA-1 签名、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | 真 eMule credit 互认：改 IP 后 score 仍归属同一 userhash |
+| P0-03 | 低 ID callback：server `0x1C/0x35/0x99/0x9A`、KAD buddy callback、direct UDP `0x94/0x95` | `ServerSocket.cpp:254-355,513,569`；`BaseClient.cpp:1284,1445-1495`；`ClientUDPSocket.cpp:202,227,367`；`ListenSocket.cpp:1479,1515`；`KademliaUDPListener.cpp:1774` | 源码 pin + `CallbackController`；209↔210 受控 relay 双机 LowID 回连已走真 TCP，公网 server 仍无 `0x35/0x36`（§0.1.7） | callback 请求/响应字节、userhash 与 connect options、buddy ping/pong、UDP reask 重试与超时分支一致 | 受控双机 LowID 已归档；KAD buddy / UDP reask 与真 server callback 仍未闭合 |
+| P0-04 | Secure identification / RSA：`0x85/0x86/0x87` | `ClientCredits.cpp:330-555`（`VerifyIdent`、`CreateSignature`、`RSAKEYSIZE 384`）；`BaseClient.cpp:1867-2077,2918` | 源码 pin；209↔210 真实 TCP 双向 `0x87/0x85/0x86` 验签通过，但密钥为注入向量（§0.1.7） | 384-bit RSA 密钥生成、PKCS#1 v1.5 SHA-1 签名、随机 challenge、v2 IP 绑定、IDBADGUY 路径一致 | 真 eMule credit 互认：改 IP 后 score 仍归属同一 userhash |
 | P0-05 | eD2k TCP 混淆（RC4 + DH + 半随机 marker）与 server UDP key 轮换 | `EncryptedStreamSocket.cpp:147,329,378,436,665`；`EncryptedDatagramSocket.cpp:149,288,375,421`；`ServerList.cpp:926`；`Server.cpp:279` | 源码 pin + CLI `obfuscated-handshake`；真 eMule 0.60d 接受 client↔client basic 握手（见 §0.1.1）；client↔server DH 仍为注入 S | marker/key part/MAGICVALUE_SYNC、MD5(userhash+magic+random)、768-bit DH、method/padding、fallback 顺序、UDP 三候选 key 一致 | 真 eMule 强制加密连接与 UDP 包；本轮只闭合 basic client↔client 握手 |
 | P0-06 | 共享目录扫描、后台 hash、hash 库持久化与主动发布 `OP_OFFERFILES 0x15` | `SharedFileList.cpp:412,753,791,1215,1377`；`KnownFile.cpp:348,497,943`；`AICHSyncThread.cpp:48`；`Opcodes.h:161` | 源码 pin + CLI `offer-files`；真实文件扫描/hash、known.met 往返、真实 server 0x15 已观测（见 §0.1.1）；一次登记被独立连接看到、另一次 A/B 未复现 | `.met`/`known.met`/`known2.64` 兼容、单 hash 线程互斥、懒生成 hashset、发布包 tag 顺序一致 | 重启后共享集与 hashset 保持；已知发布登记不稳定，未闭合 |
-| P0-07 | 完整上传队列：QueueScore、好友槽、文件优先级、动态槽位、QueueRank | `UploadQueue.cpp:307,388,423,538,693,807,868,1080`；`UploadClient.cpp:144,157,193`；`UploadBandwidthThrottler.cpp:312` | 部分：N 槽 + FIFO/本地 credit，无好友槽/文件优先级/完整 QueueRank | score = 等待秒数 × credit ratio × file-prio 因子、15 分钟 bonus cap、friend slot `0x0FFFFFFF`、LowID offline=0、动态 slot 公式一致 | 真 eMule 排队位置与本项目计算值逐项对拍 |
+| P0-07 | 完整上传队列：QueueScore、好友槽、文件优先级、动态槽位、QueueRank | `UploadQueue.cpp:307,388,423,538,693,807,868,1080`；`UploadClient.cpp:144,157,193`；`UploadBandwidthThrottler.cpp:312` | `emule_queue.rs` 源码 pin + `EmuleUploadQueue`；209↔210 真 TCP 12 B `0x5C` rank 3 发收并严格解码（§0.1.7），运行时的 `stack.rs::UploadQueue` 未替换 | score = 等待秒数 × credit ratio × file-prio 因子、15 分钟 bonus cap、friend slot `0x0FFFFFFF`、LowID offline=0、动态 slot 公式一致 | 真 eMule 排队位置与本项目计算值逐项对拍 |
 | P0-08 | >4 GiB：I64 包 `0xA1/0xA2/0xA3`、FileIdentifier `0xA9/0xB0`、64-bit tag | `Opcodes.h:277-286`；`ListenSocket.cpp:544-584,930-1128`；`PartFile.cpp` | 未实现；`lib.rs:12` 明确排除 | 64-bit offset 字节序、FileIdentifier(MD4+size+AICH)、multipacket 嵌套与边界一致 | >4 GiB 测试文件真机双向传输 |
 | P0-09 | server.met 自动更新、dynIP、UDP global search `0x98/0x92/0x90`、Search More `0x21`、UDP ping/UDP key | `ServerList.cpp:66,104,128,258,599,778,926`；`ServerSocket.cpp:71,206-233,408,475`；`UDPSocket.cpp:224,314,420,432,557`；`SearchResultsWnd.cpp:271-311,1278` | 源码 pin + CLI `udp-server`；真实 server UDP 0x97/0x99 与版本自动选择已观测（见 §0.1.1）；server.met 自动更新/dynIP/0x21 仍未闭合 | server.met v0x0E/0x0F tags、dynIP 解析、UDP 三 opcode 选择、challenge、0x21 最多 5 次一致 | 多 server 真机搜索，归档结果数与解析树 |
 

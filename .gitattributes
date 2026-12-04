@@ -62,3 +62,8 @@ tests/e2e/w25-daemon/reports/regression-hello-misc-fix-*.log -text
 tests/e2e/w25-daemon/reports/build-hello-*-20261204.log -text
 tests/e2e/w25-daemon/reports/build-callback-controller-20261204.log -text
 tests/e2e/w25-daemon/reports/regression-full-20261204-ackfix.log -text
+
+# 2026-12-04 P0-03/P0-04/P0-07 跨机 socket harness；sha256 归档在 TEST-RUNS。
+tests/e2e/w25-daemon/reports/p0-live-summary-*.json -text
+tests/e2e/w25-daemon/reports/compat-p0-*-20261204T070517Z.err.log -text
+tests/e2e/w25-daemon/reports/regression-full-p0-live-*.log -text

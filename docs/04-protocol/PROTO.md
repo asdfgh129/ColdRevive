@@ -2,7 +2,7 @@
 doc_id: DOC-09
 title: 协议规范（PROTO）
 category: 协议
-version: 2.16
+version: 2.17
 status: 待评审
 owner: 架构组 / 内核组
 updated: 2026-12-04
@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # 协议规范（PROTO）
 
-> 编号 DOC-09 · 版本 2.16 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
+> 编号 DOC-09 · 版本 2.17 · 状态 待评审 · 责任人 架构组 / 内核组 · 更新 2026-12-04
 > **本协议是私有控制面契约**。数据面 100% 使用标准 BT / eD2K 协议，不受本文约束。
 > 任何字段变更必须递增 `PROTOCOL_VERSION` 并新增 [ADR](../02-architecture/adr/README.md)，禁止静默修改。
 > **v2.1 只修正 §1/§2 的 eMule KAD 集成映射（外部协议映射）**，§3 私有唤醒报文的字段一字未改，
@@ -47,6 +47,12 @@ updated: 2026-12-04
 > 曾误套 eD2k TCP `<0xE3><len32><opcode>`，现统一为 KAD UDP `<0xE4><opcode>`；真 eMule 0.60d
 > 与 222 aMule 已取得 `0x4B` ACK + 反向 `0x3B` 命中，aMule 回显源 IP tag 名为 `0xFE`。
 > 公网 aMule 仍无 ACK，`PROTOCOL_VERSION = 1`、`§3` 私有字段与 T0 golden 不变。
+> **v2.17 只追加 P0-03/P0-04/P0-07 的跨机真实 socket 观测，不改外部协议字节**：
+> `0x1C` 负载是目标客户端 ID，extended `0x35` 为 23 B；209↔210 受控 relay 上 B 解析连接提示
+> 后真实 TCP 回连并完成 `0x01/0x4C`。`0x87/0x85/0x86` 双向验签与 12 B `0x5C` QueueRank
+> 也走了真实跨机 socket；前者的 RSA 密钥为注入向量，后者上传端为受控实现。
+> 公网 server 重采仍无 `0x35/0x36`，不能写成公网 callback 可用；`PROTOCOL_VERSION = 1`、
+> `§3` 私有字段与 T0 golden 不变。
 > **v2.13 只追加三项 CLI 接线说明，不改外部协议字节**：`server_sources` 与
 > `shared_browse` 已接入 `coldrevive-ed2k get-sources` / `shared-browse`，
 > 分别在真实公网 server 与 209 真 eMule 0.60d 上收到对应 opcode 的真实应答；
@@ -285,14 +291,20 @@ ADR-011 已把标准 eD2k 传输栈排入 v1，而 [ADR-004](../02-architecture/
 | 共享发布（v2.13 接线） | `OP_OFFERFILES (0x15)` TCP 帧 `<0xE3><u32 payload_len+1><0x15><payload>`；payload `<count u32>(<hash16><clientID u32><port u16><tagcount u32><tags...>)`，tag 顺序 filename → filesize (+hi)。server 支持 TCP 压缩（`SRV_TCPFLG_COMPRESSION=0x01`）时 clientID/port 用 `0xFBFBFBFB/0xFBFB`（完整），否则 HighID 用真实 IP/port，LowID 用 0。`known.met` = `<0x0E><count u32>(<date u32><hash16><partcount u16><parts><tagcount u32><tags>)`；本项目为字节兼容子集。0x15 无帧应答，2026-12-03 真实 server 登记观测正反不一致 | `SharedFileList.cpp`, `KnownFile.cpp`, `KnownFileList.cpp`, `Server.h`, `Opcodes.h` |
 | TCP basic obfuscation（v2.13 接线） | client A→B：`<non-protocol marker 1 clear><randomKeyPart u32 clear><MAGICVALUE_SYNC 0x835E6FC4 RC4><methods u8><preferred u8><padlen u8><padding>`；发送密钥 `MD5(userhashB\|\|34\|\|randomKeyPart)`、接收 `MD5(userhashB\|\|203\|\|randomKeyPart)`，RC4 丢弃前 1024 字节。2026-12-03 真 eMule 0.60d 接受握手并回 RC4 sync，加密 0x01 得到加密应答；client↔server 的 768-bit DH 共享秘密 S 仍是外部注入，不是 1:1 | `EncryptedStreamSocket.cpp`, `OtherFunctions.cpp`, `Opcodes.h` |
 
+| LowID callback（v2.17 跨机观测） | `OP_CALLBACKREQUEST (0x1C)` 的 u32 是**目标客户端 ID**，不是发起方自有 ID；服务器回 `OP_CALLBACKREQUESTED (0x35)`，extended 形式为 23 B（观测 IP/port + crypt options + 发起方 userhash）。`CallbackController` 只把帧转成连接提示，`TryToConnect()` 成功需另证。209↔210 受控 relay 上取得跨机回连与 `0x01/0x4C`，公网 server 重采仍只回 `0x34/0x38` | `ServerSocket.cpp`, `ClientUDPSocket.cpp`, `ListenSocket.cpp`, `Opcodes.h` |
+| Secure identification（v2.17 跨机观测） | `OP_SECIDENTSTATE (0x87)` ↔ `OP_PUBLICKEY (0x85)` ↔ `OP_SIGNATURE (0x86)`；RSAKEYSIZE 384、PKCS#1 v1.5 SHA-1、v1/v2 IP 绑定按源码 pin。跨机双向验签通过，但密钥由 `from_components` 注入、challenge 固定，不是真 eMule `cryptkey.dat` | `ClientCredits.cpp`, `BaseClient.cpp`, `Opcodes.h` |
+| QueueRank（v2.17 跨机观测） | `OP_QUEUERANKING (0x5C)` 为 12 B payload，`QueueRank::encode/decode` 严格校验长度；209↔210 受控上传端发 rank 3 `030000000000000000000000`，客户端解析 rank 3。未替换 `stack.rs::UploadQueue` | `UploadQueue.cpp`, `UploadClient.cpp`, `Opcodes.h` |
+
 > **实现边界**：`cr_ed2k::server::login_and_search` 只记录真实 server 应答；搜索结果里的
 > `clientID/port` 是服务器声称的候选源，未验证可达，不能写成"已验证可下载源"。
 > 2026-12-01 对 4 台 server 的尝试 BLOCKED 是历史时点；2026-12-03 从 209 对
 > `85.121.5.137:4232` 取得真实 `0x40` IDCHANGE 与一帧 `0xD4` zlib 压缩 `0x33`，
 > 生产 CLI 解析 300 条结果。SX2 的 `0x84` 也已在真 eMule 0.60d 上取得（活动上传关系下），
 > 候选仍只是对端声称。观测不判 pass、不报成功率/可达率，也不代表公网普遍可用；
-> TCP 混淆与 secure identification/RSA 目前只有源码 pin 模块，未真机闭环；server 文件源发现
-> 已接 CLI 并在真实 server 上收到 `0x42/0x44`，但候选源未验证可达（§2.2.5）。
+> TCP 混淆仍只有 basic client↔client 真机握手；secure identification/RSA 已有跨机注入密钥验签，
+> 未取得真 eMule credit 互认；callback 已有受控双机回连，公网 server 仍无 callback；
+> QueueRank 已有受控跨机发收，未替换运行时上传队列。server 文件源发现已接 CLI 并在真实 server
+> 上收到 `0x42/0x44`，但候选源未验证可达（§2.2.5）。
 
 ## 3. 私有唤醒协议（PROTOCOL_VERSION = 1）
 

@@ -1341,6 +1341,18 @@ impl ClientCredits {
         self.challenge_from
     }
 
+    /// `m_dwCryptRndChallengeFor`: the challenge we generated in `OP_SECIDENTSTATE`
+    /// (state 2) and require the peer to sign. Production callers that generated
+    /// the challenge themselves set this after building the `0x87` packet, exactly
+    /// as `CUpDownClient::SendSecIdentStatePacket` stores it on the credit record.
+    pub fn set_challenge_for(&mut self, challenge: u32) -> Result<()> {
+        if challenge == 0 {
+            return Err(SecureIdentError::InvalidChallenge);
+        }
+        self.challenge_for = challenge;
+        Ok(())
+    }
+
     /// `CClientCredits::SetSecureIdent`: only while no key is pinned; an
     /// already-pinned public key can never be replaced.
     pub fn set_secure_ident(&mut self, key: &[u8]) -> Result<()> {
