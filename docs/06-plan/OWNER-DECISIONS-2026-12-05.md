@@ -3,7 +3,7 @@ doc_id: DOC-51
 title: 所有者决定（2026-12-05）
 category: 计划
 version: 0.1
-status: 已决定（K-03 单项 pass：所有者授权助手按真实证据代判；不代表 G4 第二句）
+status: 已决定（K-03 单项 pass；后续测试直接判 pass 规则；不代表 G4 第二句）
 owner: 项目所有者
 updated: 2026-12-05
 ---
@@ -46,6 +46,20 @@ updated: 2026-12-05
   `auto_pass=false`、`runtime_verified=false`、`counts_toward_nfr02=false`）。
 - 这是**人工结论**，不是脚本自动置位；脚本与判定记录本身永不写 pass（DOC-43 §3、ADR-012）。
 - 不报成功率／可达率；不外推公网；不改判据阈值解释数据。
+
+## 程序决定（2026-12-05 09:13 +08）— 后续测试的判 pass 规则
+
+所有者修正此前「不代判、逐项等授权」的口径，确立今后默认程序：
+
+- **达到判据且复核无问题的，直接判 pass**：按冻结判据与真实证据复核，全部合格线满足、
+  无 `unavailable`/`BLOCKED`、无口径或证据缺口时，助手直接回填该项 pass，
+  不必再逐项等所有者明示授权。本日 K-03 单项 pass 即按此规则执行。
+- **有争议的列点上报**：出现判据冲突、证据缺口、`unavailable`/`BLOCKED`、
+  判据 sha 变更、结果不可外推或任何复核存疑时，不自行拍板；
+  写清**具体争议点**、可选处置与建议，交所有者决定（五段式见文末沟通约定）。
+- **红线不变**：六个门禁机器字段不代签；工具 verdict/observation 与原始证据原样保留，
+  人工结论另记；不写 G4 第二句整体达标（单项 pass 不等于整体通过）；
+  不报成功率/可达率，不外推公网；脚本永不置 pass（ADR-012、DOC-43 §3）。
 
 相关：[DOC-43 判据](PUBLIC-BETA-KPI-2026-11-30.md) ·
 [证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k03-soak-complete-20261204T150022Z/RUN-STATEMENT.md) ·
