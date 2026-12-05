@@ -2,8 +2,8 @@
 doc_id: DOC-51
 title: 所有者决定（2026-12-05）
 category: 计划
-version: 0.3
-status: 已决定（K-03/K-01/K-04 单项 pass；直接判 pass 规则；G4 第二句选 A 维持不判，待 K-07 上传+K-08 导出后复核）
+version: 0.4
+status: 已决定（K-03/K-01/K-04 单项 pass；直接判 pass 规则；G4 第二句选 A；K-07 发布组合口径）
 owner: 项目所有者
 updated: 2026-12-05
 ---
@@ -150,6 +150,40 @@ K-07 的「无正式产物记 `not_verified`」是 DOC-43 v1.0 已签排除规�
      按 DOC-48 v1.2 与 ADR-012 只作描述性记录，不设数值合格率。
 - 六字段与工具证据零改动；脚本永不置 pass。复查时若出现新的 `unavailable`/`BLOCKED`、
   判据 sha 变更或口径冲突，按新规则列点上报，不直接判整体通过。
+
+## 所有者决定（2026-12-05 11:00 +08）— K-07 实际发布组合口径
+
+所有者明示「macOS amd64 是要做的，arm 平台暂不做，要按这个口径执行」。据此把
+DOC-43 v1.0 K-07 里未签死的「实际发布组合」具体化：
+
+| 组合 | 本次是否发布 | K-07 口径 |
+| :--- | :--- | :--- |
+| Windows x86_64 | 是（已有正式格式包） | 上传后纳入体积量测 |
+| Linux x86_64 | 是（已有正式格式包） | 上传后纳入体积量测 |
+| **macOS x86_64（amd64，Intel）** | **是（新增）** | 需在本机构建并打包，加入本轮 |
+| macOS aarch64（Apple Silicon） | 否 | `not_verified`，不算 FAIL、不进分母 |
+| Linux aarch64 / Windows aarch64 | 否 | `not_verified`，不算 FAIL、不进分母 |
+
+- **版本/commit 冻结**：沿用现有两包的 `v2.4.191` / `14282235858d98e581a29951086004ee6776b5f5`。
+  已核实该 commit 含全部 Darwin 修复（`e281a5b`、`606c914` 均为其祖先），无需重打 Windows/Linux 包；
+  新 macOS 包必须与两包同版本同 commit，否则三个正式包版本不一致，会形成新的口径争议。
+- **不改判据**：DOC-43 v1.0 sha `25630fb3…1df50` 原样不动；本决定只填实「实际发布组合」，
+  不调阈值、不改六个门禁机器字段、不自动判 pass。
+- **不可写**：「macOS arm 已发布」「三平台/全架构达标」「NFR-02 三平台达标」；
+  aarch64 一律 `not_verified`，与 NFR-02  macOS 5 pass / 1 not_verified 的口径一致。
+
+### 下一步执行序列（助手决策，按所有者口径）
+
+1. **先补 macOS x86_64 发布包**：因本机无 Mac SSH，需把冻结 commit 的源码包交所有者在
+   Mac mini（macOS 26.5.2 / Intel i5-9500 / rustc 1.100.0）构建；用同一 `package_release.py`
+   量具产出 `coldrevive-2.4.191-macos-x86_64.tar.gz` + `.manifest.json`，逐文件 sha256。
+2. **归档 K-07 证据**：新目录 `kpi-k07-release-*` 收三包 + 三 manifest + RUN-STATEMENT + MANIFEST，
+   `.gitattributes` 加 `-text`；脚本只输出观测，人工结论另记。
+3. **上传正式发布**：`gh release create v2.4.191` 上传三个 x86_64 包与 manifest（gh 已登录且有 repo 权限），
+   上传成功后 K-07 才具备判 pass 条件；上传前不得判。
+4. **按新规则复核 K-07**：三包体积均 ≤ 60 MB、sha256 齐全、实际发布组合全覆盖且 arm 显式
+   `not_verified`，复核无问题即判 K-07 单项 pass（人工结论）。
+5. **G4 第二句**：等 K-08 12-07 11:30 +08 导出后，与 K-07 一起整体复核，届时另记结论。
 
 相关：[DOC-43 判据](PUBLIC-BETA-KPI-2026-11-30.md) ·
 [K-03 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k03-soak-complete-20261204T150022Z/RUN-STATEMENT.md) ·

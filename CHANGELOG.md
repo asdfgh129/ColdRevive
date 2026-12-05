@@ -1,3 +1,20 @@
+## [2.4.225c] - 2026-12-05 — K-07 实际发布组合口径签署 + macOS x86_64 构建包就绪
+
+> 所有者明示「macOS amd64 是要做的，arm 平台暂不做，要按这个口径执行」。DOC-51 v0.4
+> 把 DOC-43 v1.0 K-07 未签死的「实际发布组合」具体化：Windows x86_64 / Linux x86_64 /
+> macOS x86_64 三组为本次发布；macOS aarch64 与 Linux/Windows aarch64 记 `not_verified`
+> （不算 FAIL、不进分母）。判据 sha `25630fb3…1df50` 与六个门禁机器字段零改动。
+- 版本/commit 冻结：沿用现有两包 `v2.4.191` / `1428223`。已核实该 commit 含全部 Darwin
+  修复（`e281a5b`、`606c914` 为祖先），**不重打** Windows/Linux 包；macOS 包必须同版本同
+  commit，否则三包版本不一致会造成新口径争议。
+- 交付：`dist/coldrevive-k07-macos-x86_64-kit-v1.zip`（944 KB）——冻结源码 +
+  `package_release.py` 量具 + `build_release.sh` 一键脚本，脚本经 `bash -n` 校验；
+  本机无 Mac SSH，由所有者在 Mac mini（Intel x86_64 / rustc 1.100.0）执行并回传
+  `.tar.gz` + `.manifest.json`。脚本只输出观测，不判 pass。
+- 下一步序列：回传产物 → 归档 K-07 证据 → `gh release create v2.4.191` 上传三包 →
+  按新规则复核 K-07 单项 pass → 等 12-07 K-08 导出后整体复核 G4 第二句。
+  上传成功前 K-07 不判 pass；不写「macOS arm 已发布」「全架构达标」。
+
 ## [2.4.225b] - 2026-12-05 — G4 第二句所有者决定 A：维持不判，待余项收口后复核
 
 > 所有者明示「就按 A 来，等 K-08 导出和 K-07 上传后复核」。DOC-51 v0.3 签署决定 A：
