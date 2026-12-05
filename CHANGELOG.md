@@ -1,3 +1,21 @@
+## [2.4.224] - 2026-12-05 — 所有者授权代判 K-03 单项 pass（仅单项）
+
+> 所有者明示「你帮我判断一下，如果可以判 pass，那就判 pass」。这是对 K-03 的
+> **授权代判**：助手按 DOC-43 v1.0（sha `25630fb3…1df50`）复核 221 回传的真实报告，
+> 五项合格线全部满足、无 `unavailable`/`BLOCKED`，回填 **K-03 单项 pass**。
+> 这是**人工结论，不是脚本置位**；只覆盖 K-03 一项，不代表 G4 第二句或整体通过。
+
+- 判断依据（归档 `kpi-k03-soak-complete-20261204T150022Z/`，report sha `bf9c3460…d1f8`）：
+  `rss_max=99053568 B`（99.05 MB SI / 94.47 MiB）≤ 100 MB、硬上限 200 MB；
+  末12h 均值比首12h 仅高 `104503 B` ≤ 5 MB；`open_fds 10011→10011`；
+  `crashes=0`；`gaps_gt_2s=0`、`max_gap_sec=0.0`；`unavailable_rss/fds=0`。
+  `window_complete=true`、72 h、10000 文件、259041 采样点，判据 sha 采样前已冻结。
+- 留痕：`docs/06-plan/OWNER-DECISIONS-2026-12-05.md`（DOC-51）人工结论；
+  `RUN-STATEMENT.md` 回填结论段并同步 MANIFEST/TEST-RUNS 哈希；docs check 78 份通过。
+- 边界：归档 `report.json` 的 `verdict=observation_only` 与 observation 原样保留，
+  六个门禁机器字段零改动；G4 第二句仍不可宣布（K-04/K-07/K-08 未收口）；
+  K-08 72 h 窗口不受影响，不报成功率、不外推公网。
+
 ## [2.4.223a] - 2026-12-05 — K-03 归档验收结论补记（不变更证据）
 
 > 恢复会话复核：提交 `6768c9f` 已 push 到 origin/main。归档 `report.json` 的

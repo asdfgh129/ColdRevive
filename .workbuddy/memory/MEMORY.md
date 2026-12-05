@@ -19,8 +19,12 @@
   K-06 `g3_status=not_run`、6 条例外，不写 100%；K-07 包已构建未上传，macOS/aarch64 not_verified。
 - K-03 干净 soak 已于 12-04 23:00 +08 收口归档：`window_complete=true`/`gaps_gt_2s=0`/
   `crashes=0`/`sample_count=259041`/`rss_max=99053568 B`/fds 10011→10011；证据
-  `kpi-k03-soak-complete-20261204T150022Z/`，工具 verdict=observation_only，六字段不动，
-  不写 G4 第二句达标。
+  `kpi-k03-soak-complete-20261204T150022Z/`。**12-05 09:01 +08 所有者明示授权代判
+  （「如果可以判 pass，那就判 pass」），助手按 DOC-43 v1.0 复核五项合格线全部满足、无
+  unavailable/BLOCKED，回填 K-03 单项 pass（人工结论，非脚本置位）；留痕
+  DOC-51 `OWNER-DECISIONS-2026-12-05.md`、CHANGELOG 2.4.224。** 工具 verdict 仍
+  observation_only、report 的 observation 与六字段不动；**不写 G4 第二句达标**
+  （K-04/K-07/K-08 未收口）。
   K-08 72 h 采集中，P01/P02/P03/P04/P05 均已起（P02 12-04 11:02 +08 启动）；12-07 11:30 +08 导出描述性报告，窗口未满仍 not_verified。
 - R-02 未关：v4 判据 `0ec153f8…6483` inconclusive；重采须新判据+新 sha。
 - eD2k 已按 eMule 0.60d/aMule 2.3.3 pin 完成 AICH、SX2、LoginServer、KAD E4、TAG_SOURCEIP=0xFE、

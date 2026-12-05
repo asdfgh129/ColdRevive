@@ -32,5 +32,11 @@
 200 MB 硬上限），末 12 h 均值仅比首 12 h 高 `104503 B`（低于 5 MB），`unavailable_rss=0`、
 `open_fds 10011→10011`、`unavailable_fds=0`、`crashes=0`；三个证据文件 sha256 与 MANIFEST
 一致、判据文档 sha256 `25630fb3…1df50` 未变、`python3 scripts/build_docs.py --check` 通过
-（77 份 Markdown），提交 `6768c9f` 已 push 到 origin/main。上述数值判据均在阈值内，
-但工具 verdict 仍为 observation_only，工具与代理均不判 pass，不写 G4 第二句达标，K-08 不受影响。
+（78 份 Markdown），提交 `6768c9f` 已 push 到 origin/main。
+
+**人工结论（2026-12-05 09:01 +08，所有者授权代判）：K-03 单项 `pass`。**
+所有者明示「你帮我判断一下，如果可以判 pass，那就判 pass」；助手按该授权复核上述真实
+观测，DOC-43 v1.0 五项合格线全部满足且无 `unavailable`/`BLOCKED`，故回填 K-03 单项 pass。
+这是人工结论，不是脚本置位：`report.json` 的 verdict/observation 原样保留，六个门禁机器
+字段零改动，不写 G4 第二句达标（K-04/K-07/K-08 等未收口），不报成功率、不外推公网。
+决定留痕见 `docs/06-plan/OWNER-DECISIONS-2026-12-05.md`（DOC-51）。
