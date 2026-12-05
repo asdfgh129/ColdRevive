@@ -1,10 +1,14 @@
 # ColdRevive K-07 macOS x86_64 发布包构建包 v1
 
 用途：为公测 KPI K-07 补一个 **macOS x86_64（Intel）** 正式发布包，与已有的
-Windows x86_64 / Linux x86_64 包同版本、同 commit，保持证据链一致。
+Windows x86_64 / Linux x86_64 包同版本（v2.4.191）。
 
 - **源码冻结**：`git commit 14282235858d98e581a29951086004ee6776b5f5`（v2.4.191），
   已核实含全部 Darwin 修复（`e281a5b`、`606c914` 是其祖先）。
+- **事实校订**：既有两包 manifest 的 commit 不同——Windows 记
+  `7383eadc30a522fa63dceb7292e8217ded0ecb44`，Linux 记 `1428223…`（与本次 macOS 包一致），
+  两者 `version` 均为 `2.4.191`。不要写成「三包同 commit」；K-07 ≤60 MB 判据不以此为前提。
+  详见 `docs/06-plan/K07-MACOS-BUILD-REQUEST-2026-12-05.md`（DOC-52）。
 - **判据**：`docs/06-plan/PUBLIC-BETA-KPI-2026-11-30.md` v1.0 K-07，
   sha256 `25630fb3…1df50`（未改）；包体 ≤ 60,000,000 B（SI），逐文件 sha256。
 - **范围**：只做 x86_64。macOS aarch64、Linux aarch64、Windows aarch64 不在本次发布组合，

@@ -185,7 +185,22 @@ DOC-43 v1.0 K-07 里未签死的「实际发布组合」具体化：
    `not_verified`，复核无问题即判 K-07 单项 pass（人工结论）。
 5. **G4 第二句**：等 K-08 12-07 11:30 +08 导出后，与 K-07 一起整体复核，届时另记结论。
 
+## 事实校订（2026-12-05 11:10 +08）— K-07 既有两包 commit 记录
+
+上午 11:00 节写「沿用现有两包的 `v2.4.191` / `142822358…`」，其中「两包同 commit」
+是助手归纳，与 manifest 实际记录不符。复核 `kpi-k07-package-20261130T145400Z/`：
+
+- Windows 包 manifest：`version=2.4.191`，`git_commit=7383eadc30a522fa63dceb7292e8217ded0ecb44`
+- Linux 包 manifest：`version=2.4.191`，`git_commit=14282235858d98e581a29951086004ee6776b5f5`
+- `1428223` 是 `7383ead` 的祖先；两包体积量测照旧有效，K-07 ≤60 MB 判据不以 commit 一致为条件。
+
+据此按「已有正式格式包 + 同版本 v2.4.191」执行，不重打 Windows 包；下午新增的 macOS x86_64 包
+用 `1428223`（与 Linux 包一致），该差异作为观察如实保留，**不写成三包同 commit**。
+详细执行要求见 [DOC-52](K07-MACOS-BUILD-REQUEST-2026-12-05.md)。本校正不改判据、不改口径、
+不判 pass、不动六字段。
+
 相关：[DOC-43 判据](PUBLIC-BETA-KPI-2026-11-30.md) ·
+[DOC-52 K-07 macOS 构建要求](K07-MACOS-BUILD-REQUEST-2026-12-05.md) ·
 [K-03 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k03-soak-complete-20261204T150022Z/RUN-STATEMENT.md) ·
 [K-01 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k01-complete-20261130T141044Z/RUN-STATEMENT.md) ·
 [K-04 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k04-v2-uplink-20261201T020900Z/RUN-STATEMENT.md) ·

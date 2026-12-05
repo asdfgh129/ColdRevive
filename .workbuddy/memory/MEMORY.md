@@ -19,7 +19,11 @@
   pass 新规回填单项 pass（人工结论）**；K-04 同批回填单项 pass（配置上限 20 MB/s 越限 0、
   劣化 ≤1.99%、unavailable=0；保守代理突发与 foreground_full_window=false 保留为非争议观察）；
   K-02 继承 NFR-04；K-05 已按 v1.1（sha `160bce3b…adec`）由所有者判单项 pass；
-  K-06 `g3_status=not_run`、6 条例外，不写 100%；K-07 包已构建未上传，macOS/aarch64 not_verified。
+  K-06 `g3_status=not_run`、6 条例外，不写 100%；K-07 实际发布组合 = Win/Linux/macOS x86_64
+  （所有者 12-05 11:00 签，arm 暂不做、记 not_verified），Win/Linux 两包已构建未上传，
+  macOS 包待 12-05 下午 Mac mini 构建回传；执行要求见 DOC-52
+  `docs/06-plan/K07-MACOS-BUILD-REQUEST-2026-12-05.md`。既有两包 manifest commit 不同
+  （Windows `7383ead…` / Linux `1428223…`，均 v2.4.191），不写「三包同 commit」。
 - K-03 干净 soak 已于 12-04 23:00 +08 收口归档：`window_complete=true`/`gaps_gt_2s=0`/
   `crashes=0`/`sample_count=259041`/`rss_max=99053568 B`/fds 10011→10011；证据
   `kpi-k03-soak-complete-20261204T150022Z/`。**12-05 09:01 +08 所有者明示授权代判
