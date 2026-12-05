@@ -1,3 +1,10 @@
+## [2.4.223a] - 2026-12-05 — K-03 归档验收结论补记（不变更证据）
+
+> 恢复会话复核：提交 `6768c9f` 已 push 到 origin/main。归档 `report.json` 的
+> verdict/observation 与六个门禁机器字段原样保留（工具仍 `observation_only`）；
+> 人工验收结论另记于 `RUN-STATEMENT.md` 新段落，MANIFEST 与 TEST-RUNS 哈希同步更新。
+> 不写 G4 第二句达标，不判 pass。
+
 ## [2.4.223] - 2026-12-04 — P1-06 daemon gate / P0-05 强制入站混淆接线
 
 > 在未到点的 K-03/K-08 定时窗口之外，继续补两项生产接线：P1-06 把
