@@ -12,7 +12,7 @@
 | T1（`t1-real.json`） | `--mode real --refresh-nat`，11/11 PASS，0 FAIL / 0 BLOCKED / 0 SKIP，`evidence_valid=true`，`reason=真实双机 + 真实 NAT 全链路通过` |
 | K-01 分母 | T0 与 T1 用例集内「应复活」用例，按 ID 唯一计数：21 + 11 = **32** |
 | 观测结果 | **32/32 满足合格线，BLOCKED=0**；按已签口径不再是 `not_verified` |
-| 人工结论 | 留空：脚本只输出观测值；本记录不代所有者写「G4 第二句达标 / 公测 KPI 达标」 |
+| 人工结论 | 原留空（2026-11-30）；2026-12-05 按 DOC-51 程序决定回填单项 pass（见 §7）。仍不写「G4 第二句达标 / 公测 KPI 达标」 |
 
 T1 早前那次 nic 单机预检（`evidence_valid=false`）原样保留在
 `tests/ARCHIVE/evidence/kpi-sampling-20261130T134116Z/`，未被本轮结果回写或抹除。
@@ -74,3 +74,20 @@ T1 早前那次 nic 单机预检（`evidence_valid=false`）原样保留在
 - K-02 继承已关闭证据；K-03～K-08 本轮未采，状态不变。
 - 法务结案按 22:01 所有者决定另记在
   `tests/ARCHIVE/evidence/kpi-sampling-20261130T134116Z/LEGAL-ADDENDUM.md`。
+
+## 7. 人工结论（2026-12-05 09:48 +08）— K-01 单项 pass
+
+按所有者 09:13 +08 确立的程序决定（达标且复核无问题直接判 pass），复核本目录
+sha 验证过的真实证据后回填：**K-01 单项 = `pass`（人工结论，非脚本置位）**。
+
+- 判断依据：判据 DOC-43 v1.0 K-01（sha `25630fb3…1df50`，采样前冻结）要求
+  「分母内 100% 复活；`BLOCKED>0` 整项记 `not_verified`」。T0 21/21、T1 11/11
+  共 32/32 全部 PASS，两份 `evidence_valid=true`，`failed=0`、`blocked=0`、
+  `skipped=0`；真实双机 + 真实 NAT，公网不进分母。MANIFEST 七个文件 sha256
+  与判据文档 sha 均复核一致，无 `unavailable`/`BLOCKED`、无口径或证据缺口。
+- 留痕：`docs/06-plan/OWNER-DECISIONS-2026-12-05.md`（DOC-51 §人工结论）。
+- 边界：只覆盖 K-01 一项；**不写 G4 第二句达标**（K-07/K-08 未收口）。
+  `t01-real.json` / `t1-real.json` 原始报告与工具字段未改，六个门禁机器字段零改动
+  （`g2_claim=true`、`s6_status=not_run`、`evidence_valid_for_pass=false`、
+  `auto_pass=false`、`runtime_verified=false`、`counts_toward_nfr02=false`）。
+  不外推公网、不报成功率；单项 pass 不代表整体通过。

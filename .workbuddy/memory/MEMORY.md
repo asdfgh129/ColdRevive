@@ -15,7 +15,10 @@
 ## 当前状态
 - G4 三句整体不可宣布通过：S-1～S-8 按 v2 判据（sha `a1ad7c18…80065`）成立、第三句已结案，
   但公测 KPI 未整体收口。DOC-43 v1.0 已冻结（sha `25630fb3…1df50`），勿改。
-- K-01 32/32 仅观测；K-02 继承 NFR-04；K-05 已按 v1.1（sha `160bce3b…adec`）由所有者判单项 pass；
+- K-01 32/32（T0 21/21+T1 11/11，BLOCKED=0，真实双机+真实 NAT）**12-05 09:48 +08 按直接判
+  pass 新规回填单项 pass（人工结论）**；K-04 同批回填单项 pass（配置上限 20 MB/s 越限 0、
+  劣化 ≤1.99%、unavailable=0；保守代理突发与 foreground_full_window=false 保留为非争议观察）；
+  K-02 继承 NFR-04；K-05 已按 v1.1（sha `160bce3b…adec`）由所有者判单项 pass；
   K-06 `g3_status=not_run`、6 条例外，不写 100%；K-07 包已构建未上传，macOS/aarch64 not_verified。
 - K-03 干净 soak 已于 12-04 23:00 +08 收口归档：`window_complete=true`/`gaps_gt_2s=0`/
   `crashes=0`/`sample_count=259041`/`rss_max=99053568 B`/fds 10011→10011；证据
@@ -24,7 +27,7 @@
   unavailable/BLOCKED，回填 K-03 单项 pass（人工结论，非脚本置位）；留痕
   DOC-51 `OWNER-DECISIONS-2026-12-05.md`、CHANGELOG 2.4.224。** 工具 verdict 仍
   observation_only、report 的 observation 与六字段不动；**不写 G4 第二句达标**
-  （K-04/K-07/K-08 未收口）。
+  （K-04 已于 12-05 09:48 单项 pass，但 K-07/K-08 未收口）。
   K-08 72 h 采集中，P01/P02/P03/P04/P05 均已起（P02 12-04 11:02 +08 启动）；12-07 11:30 +08 导出描述性报告，窗口未满仍 not_verified。
 - R-02 未关：v4 判据 `0ec153f8…6483` inconclusive；重采须新判据+新 sha。
 - eD2k 已按 eMule 0.60d/aMule 2.3.3 pin 完成 AICH、SX2、LoginServer、KAD E4、TAG_SOURCEIP=0xFE、

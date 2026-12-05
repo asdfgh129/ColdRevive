@@ -45,3 +45,26 @@
 单一下载端**的观测；按项目纪律脚本不置 pass，最终判定由执行人/所有者回填。
 证据 `k04-isolated.json` 为原始报告，`qos-cap-analysis.json` 是只读取原始样本的复算，
 不覆盖原报告。
+
+## 人工结论（2026-12-05 09:48 +08）— K-04 单项 pass
+
+按所有者 09:13 +08 确立的程序决定（达标且复核无问题直接判 pass），复核本目录
+sha 验证过的真实证据后回填：**K-04 单项 = `pass`（人工结论，非脚本置位）**。
+
+- 判断依据：判据 DOC-43 v1.0 K-04（sha `25630fb3…1df50`，采样前冻结）的两条
+  已签合格线——① 3 轮 ×600 s + 1 基准轮，逐点 `up_bps` ≤ 配置阈值
+  （`reference_link_bps 100000000 × ratio 0.2 = 20000000 B/s`），
+  `qos-cap-analysis.json` 逐点复算四轮越限均为 **0**；② 前台吞吐劣化
+  0.18% / 0.69% / 1.99% ≤ 5%。四轮 `unavailable_up_bps=0`、首差分窗口已排除、
+  每轮 `attribution_ok=true`、均 50 个后台做种。MANIFEST 三个文件 sha256 与
+  判据文档 sha 均复核一致，无 `unavailable`/`BLOCKED`、无口径或证据缺口。
+- 保守观察（非争议点，保留不改结论）：量具自带「前台速率 ×20%」代理阈值约
+  4.6 KB/s 下 3/3/6 个瞬时突发不是已签的配置阈值；`foreground_full_window=false`
+  如实保留，前台速率取守护进程逐任务计数覆盖整个窗口，下载端限速 24K 以维持
+  10 min 窗口，不外推「无限制满速」或公网行为。
+- 留痕：`docs/06-plan/OWNER-DECISIONS-2026-12-05.md`（DOC-51 §人工结论）。
+- 边界：只覆盖 K-04 一项；**不写 G4 第二句达标**（K-07/K-08 未收口）。
+  `k04-isolated.json` 与 `qos-cap-analysis.json` 原始报告未改，六个门禁机器字段零改动
+  （`g2_claim=true`、`s6_status=not_run`、`evidence_valid_for_pass=false`、
+  `auto_pass=false`、`runtime_verified=false`、`counts_toward_nfr02=false`）。
+  不外推公网、不报成功率；单项 pass 不代表整体通过。

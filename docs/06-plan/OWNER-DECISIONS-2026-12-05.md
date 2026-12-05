@@ -2,8 +2,8 @@
 doc_id: DOC-51
 title: 所有者决定（2026-12-05）
 category: 计划
-version: 0.1
-status: 已决定（K-03 单项 pass；后续测试直接判 pass 规则；不代表 G4 第二句）
+version: 0.2
+status: 已决定（K-03/K-01/K-04 单项 pass；后续测试直接判 pass 规则；不代表 G4 第二句）
 owner: 项目所有者
 updated: 2026-12-05
 ---
@@ -61,6 +61,47 @@ updated: 2026-12-05
   人工结论另记；不写 G4 第二句整体达标（单项 pass 不等于整体通过）；
   不报成功率/可达率，不外推公网；脚本永不置 pass（ADR-012、DOC-43 §3）。
 
+## 人工结论（2026-12-05 09:48 +08）— K-01 / K-04 单项 pass
+
+按上节程序决定首次执行：两项均按 DOC-43 v1.0（sha `25630fb3…1df50`，采样前冻结）
+以真实证据复核，合格线全部满足、无 `unavailable`/`BLOCKED`、无口径或证据缺口，
+**直接判单项 pass（人工结论，非脚本自动置位）**。
+
+### K-01 受控环境死种复活
+
+| DOC-43 v1.0 判据 | 真实观测 | 判定 |
+| :--- | :--- | :--- |
+| 分母内 100% 复活、按 ID 唯一计数 | T0 `21/21`、T1 `11/11` = **32/32**，全部 PASS | 满足 |
+| `BLOCKED>0` 整项记 `not_verified` | T0/T1 均 `failed=0`、`blocked=0`、`skipped=0`；两份 `evidence_valid=true` | 不触发 |
+| 受控双节点、真实 NAT | `two_distinct_hosts=true`、`real_nat=true`、`observation_source=real`，A/B 机器 ID 与 IP 互异 | 满足（不外推公网） |
+
+证据完整性：MANIFEST 七个文件 sha256 全部一致，`criteria_sha256` 与判据文档当前 sha 一致；
+早前 nic 单机预检（`evidence_valid=false`）原样保留，未回写。
+
+### K-04 后台上行占用
+
+| DOC-43 v1.0 判据 | 真实观测 | 判定 |
+| :--- | :--- | :--- |
+| 3 轮 ×10 min + 前台单独基准 | 1 基准轮 + 3 正式轮，各 600 s；四轮 51/1 个做种、归因 `attribution_ok=true` | 满足 |
+| 每采样点 `up_bps` ≤ 配置阈值（总上行 20%） | 配置 20 000 000 B/s，逐点复算四轮越限均为 **0**；后台峰值 0 / 227399 / 32536 / 4118714 B/s | 满足 |
+| 前台吞吐劣化 ≤ 5% | 0.18% / 0.69% / 1.99%，上限 5% | 满足 |
+| `unavailable` 不当 0、首个差分窗口不计入 | 四轮 `unavailable_up_bps=0`，首窗口已按 `sysres::observe` 排除 | 不触发 |
+
+**保留的保守观察（非争议点）**：量具自带「前台速率 ×20%」代理阈值约 4.6 KB/s，
+三轮分别有 3/3/6 个瞬时突发点；它不是已签的「配置阈值」，RUN-STATEMENT 已明确
+不用来改结论。`foreground_full_window=false` 亦如实保留：前台速率取守护进程逐任务计数，
+覆盖整个窗口，但落地文件名进度不能证明「全程满速」；下载端限速 24K 以维持 10 min 窗口，
+不外推「无限制满速」或公网行为。两项均按已签口径判，不把这些保守观察当合格线。
+
+### 结论边界
+
+- 两项**只覆盖各自单项**，不代表 G4 第二句达标：K-07、K-08 仍未收口。
+- 原始报告（`t01-real.json`、`t1-real.json`、`k04-isolated.json`）与工具字段未改；
+  只在人工记录 `RUN-STATEMENT.md` 回填结论，MANIFEST / TEST-RUNS 哈希同步更新。
+- 六个门禁机器字段零改动；脚本永不置 pass；不报成功率、不外推公网。
+
 相关：[DOC-43 判据](PUBLIC-BETA-KPI-2026-11-30.md) ·
-[证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k03-soak-complete-20261204T150022Z/RUN-STATEMENT.md) ·
+[K-03 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k03-soak-complete-20261204T150022Z/RUN-STATEMENT.md) ·
+[K-01 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k01-complete-20261130T141044Z/RUN-STATEMENT.md) ·
+[K-04 证据与 RUN-STATEMENT](../../tests/ARCHIVE/evidence/kpi-k04-v2-uplink-20261201T020900Z/RUN-STATEMENT.md) ·
 [K-05 单项 pass 先例](OWNER-DECISIONS-2026-12-01.md)
